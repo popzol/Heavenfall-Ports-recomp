@@ -77,6 +77,7 @@ const char *title_error_text(int rc) {
     case TITLE_E_NO_UPDATE: return "this patch set needs the game's update, and none was given";
     case TITLE_E_NOT_UPDATE: return "the file given as the update is not an update of MH4U";
     case TITLE_E_OTHER_UPDATE: return "not the update this patch set was made with (another region or version)";
+    case TITLE_E_BASE: return "not the base set this variant was made over";
     default: return "unknown error";
     }
 }

@@ -95,8 +95,10 @@ struct Patchset {
     uint64_t shared_size;
     uint8_t stamp[32];                   /* format 3: the source stamp */
     uint32_t flags;                      /* format 3: PS_FLAG_* */
-    uint64_t update_title;               /* format 4: the update's title id and ExeFS superblock hash (0 otherwise) */
+    uint64_t update_title;               /* format 4 and 5: the update's title id and ExeFS superblock hash (0 otherwise) */
     uint8_t update_hash[32];
+    uint8_t base_sha[32];                /* format 5: the base set's whole file's SHA-256 and its file name */
+    char base_name[PS_BASE_NAME_SIZE];
     PsSrc *src;
     size_t nsrc;
     PsPart *parts;                       /* every base's parts (format 1: one per base, made at open) */
@@ -301,17 +303,24 @@ static int parse_file(Patchset *ps, Cur *fc, const Want *want, size_t cap) {
         return rc;
     if (ps->format != PS_FORMAT && ((rc = cur_u32(fc, &count)) || (rc = cur_u32(fc, &reserved)))) return rc;
     if ((rc = cur_name(fc, pathlen, &path))) return rc;
-    if (rec.kind > PS_FILE_ARC || !pathlen || rec.ops_off > ps->size || rec.ops_len > ps->size - rec.ops_off ||
-        (rec.kind == PS_FILE_PLAIN && rec.nent) || rec.nent > 65535u)
+    if (rec.kind > PS_FILE_REMOVE || (rec.kind == PS_FILE_REMOVE && ps->format != PS_FORMAT_DELTA) || !pathlen ||
+        rec.ops_off > ps->size || rec.ops_len > ps->size - rec.ops_off || (rec.kind != PS_FILE_ARC && rec.nent) ||
+        rec.nent > 65535u)
         return TITLE_E_FORMAT;
-    if (ps->format == PS_FORMAT_UPDATE && !path_inside(path, pathlen)) return TITLE_E_PATH;
+    if (rec.kind == PS_FILE_REMOVE) {   /* a path and nothing else: no size, hash, flags, base or operations */
+        static const uint8_t zero[32];
+        if (rec.size || rec.flags || rec.ops_off || rec.ops_len || rec.arc_version || base != PS_NONE || count ||
+            memcmp(sha, zero, 32))
+            return TITLE_E_FORMAT;
+    }
+    if (ps->format >= PS_FORMAT_UPDATE && !path_inside(path, pathlen)) return TITLE_E_PATH;
     keep = wanted(want, path, pathlen);
     if (keep) {         /* the set's from here: what it holds is freed with it */
         if (ps->nfiles == cap) return TITLE_E_FORMAT;       /* a file named twice */
         f = &ps->files[ps->nfiles++];
         *f = rec;
         memcpy(f->sha, sha, 32);
-        f->size_known = f->kind == PS_FILE_PLAIN;
+        f->size_known = f->kind != PS_FILE_ARC;
         if (!(f->path = name_keep(ps, path, pathlen))) return TITLE_E_MEM;
         if ((rc = record_base(ps, base, count, &f->part, &f->nparts))) return rc;
         if (f->kind == PS_FILE_ARC && !(f->ents = (PsEnt *)calloc(f->nent ? f->nent : 1, sizeof(PsEnt))))
@@ -441,9 +450,24 @@ static int update_known(const uint8_t *h) {
     return known && !memcmp(h + PS_HEADER2_SIZE + 40, zero, sizeof zero);
 }
 
+/* Format 5's base: a hash that is not zeros, and a file name: printable ASCII with no slash, backslash or colon, ended
+ * by a NUL with only NULs after it. */
+static int base_known(const uint8_t *h) {
+    static const uint8_t zero[32];
+    const uint8_t *name = h + PS_HEADER4_SIZE + 32;
+    uint32_t i = 0;
+    if (!memcmp(h + PS_HEADER4_SIZE, zero, 32)) return 0;
+    for (; i < PS_BASE_NAME_SIZE && name[i]; i++)
+        if (name[i] < 0x20 || name[i] > 0x7E || name[i] == '/' || name[i] == 0x5C || name[i] == ':') return 0;   /* 0x5C: a backslash */
+    if (!i || i == PS_BASE_NAME_SIZE) return 0;
+    for (; i < PS_BASE_NAME_SIZE; i++)
+        if (name[i]) return 0;
+    return 1;
+}
+
 /* patchset_open, keeping every file or (want) only those named, with no build data. */
 static int open_set(Patchset **out, TitleRead read, void *ctx, void *handle, uint64_t size, int check, const Want *want) {
-    uint8_t h[PS_HEADER4_SIZE];
+    uint8_t h[PS_HEADER5_SIZE];
     uint64_t tables_off, field, ops_off, total, build_off, build_len, at, stored, inflated, head_size;
     uint32_t format, nsrc, nfiles, nparts = 0, parts_at, files_at;
     uint8_t *tab = NULL;
@@ -456,8 +480,9 @@ static int open_set(Patchset **out, TitleRead read, void *ctx, void *handle, uin
     memset(h, 0, sizeof h);
     if (read(ctx, handle, 0, h, PS_HEADER_SIZE)) return TITLE_E_IO;
     format = get_le32(h + 4);
-    if (memcmp(h, MAGIC, 4) || format < PS_FORMAT || format > PS_FORMAT_UPDATE) return TITLE_E_FORMAT;
-    head_size = format == PS_FORMAT ? PS_HEADER_SIZE : format == PS_FORMAT_UPDATE ? PS_HEADER4_SIZE : PS_HEADER2_SIZE;
+    if (memcmp(h, MAGIC, 4) || format < PS_FORMAT || format > PS_FORMAT_DELTA) return TITLE_E_FORMAT;
+    head_size = format == PS_FORMAT ? PS_HEADER_SIZE : format == PS_FORMAT_DELTA ? PS_HEADER5_SIZE
+                : format == PS_FORMAT_UPDATE ? PS_HEADER4_SIZE : PS_HEADER2_SIZE;
     if (format != PS_FORMAT) {
         if (size < head_size) return TITLE_E_FORMAT;
         if (read(ctx, handle, PS_HEADER_SIZE, h + PS_HEADER_SIZE, (size_t)head_size - PS_HEADER_SIZE))
@@ -494,7 +519,8 @@ static int open_set(Patchset **out, TitleRead read, void *ctx, void *handle, uin
                 !memcmp(h + 0xB0, zero, 32) != !le64(h + 0xD0))
                 return TITLE_E_FORMAT;
         }
-        if (format == PS_FORMAT_UPDATE && (build_len || !update_known(h))) return TITLE_E_FORMAT;  /* no slot */
+        if (format >= PS_FORMAT_UPDATE && (build_len || !update_known(h))) return TITLE_E_FORMAT;  /* no slot */
+        if (format == PS_FORMAT_DELTA && !base_known(h)) return TITLE_E_FORMAT;
     }
     if (stored > MAX_TABLES || inflated > MAX_TABLES) return TITLE_E_FORMAT;
     if (check) {
@@ -536,9 +562,13 @@ static int open_set(Patchset **out, TitleRead read, void *ctx, void *handle, uin
         memcpy(ps->stamp, h + 0xD8, 32);
         ps->flags = get_le32(h + 0xF8);
     }
-    if (format == PS_FORMAT_UPDATE) {
+    if (format >= PS_FORMAT_UPDATE) {
         ps->update_title = le64(h + PS_HEADER2_SIZE);
         memcpy(ps->update_hash, h + PS_HEADER2_SIZE + 8, 32);
+    }
+    if (format == PS_FORMAT_DELTA) {
+        memcpy(ps->base_sha, h + PS_HEADER4_SIZE, 32);
+        memcpy(ps->base_name, h + PS_HEADER4_SIZE + 32, PS_BASE_NAME_SIZE);
     }
     ps->pc_file = (size_t)-1;
     ps->keep_budget = KEEP_BUDGET;
@@ -621,10 +651,44 @@ int patchset_shared(const Patchset *ps, uint8_t sha256[32], uint64_t *size) {
     return 1;
 }
 int patchset_update(const Patchset *ps, uint64_t *title_id, uint8_t exefs_hash[32]) {
-    if (ps->format != PS_FORMAT_UPDATE) return 0;
+    if (ps->format < PS_FORMAT_UPDATE) return 0;
     if (title_id) *title_id = ps->update_title;
     if (exefs_hash) memcpy(exefs_hash, ps->update_hash, 32);
     return 1;
+}
+int patchset_base(const Patchset *ps, char name[PS_BASE_NAME_SIZE], uint8_t sha256[32]) {
+    if (ps->format != PS_FORMAT_DELTA) return 0;
+    if (name) memcpy(name, ps->base_name, PS_BASE_NAME_SIZE);
+    if (sha256) memcpy(sha256, ps->base_sha, 32);
+    return 1;
+}
+int patchset_check_base(const Patchset *ps, TitleRead read, void *ctx, void *handle, uint64_t size) {
+    Sha256 sha;
+    uint8_t digest[32], *buf;
+    uint64_t at;
+    if (!ps || !read) return TITLE_E_ARG;
+    if (ps->format != PS_FORMAT_DELTA) return TITLE_OK;
+    if (!(buf = (uint8_t *)malloc(CHUNK))) return TITLE_E_MEM;
+    sha256_init(&sha);
+    for (at = 0; at < size;) {
+        size_t n = size - at < CHUNK ? (size_t)(size - at) : CHUNK;
+        if (read(ctx, handle, at, buf, n)) {
+            free(buf);
+            return TITLE_E_IO;
+        }
+        sha256_update(&sha, buf, n);
+        at += n;
+    }
+    free(buf);
+    sha256_final(&sha, digest);
+    return memcmp(digest, ps->base_sha, 32) ? TITLE_E_BASE : TITLE_OK;
+}
+long patchset_find_file(const Patchset *ps, const char *path) {
+    size_t i;
+    if (!ps || !path) return -1;
+    for (i = 0; i < ps->nfiles; i++)
+        if (!strcmp(ps->files[i].path, path)) return (long)i;
+    return -1;
 }
 const uint8_t *patchset_stamp(const Patchset *ps) { return ps->stamp; }
 uint32_t patchset_flags(const Patchset *ps) { return ps->flags; }
@@ -695,7 +759,7 @@ static int bind_code(Patchset *ps, size_t i, const Dump *d) {
 int patchset_bind_dump(Patchset *ps, const Dump *dump) {
     Dump *d = (Dump *)dump;
     size_t i;
-    int rc, own_code = ps && ps->format != PS_FORMAT_UPDATE;   /* format 4's code is the update's */
+    int rc, own_code = ps && ps->format < PS_FORMAT_UPDATE;   /* the code of format 4 and 5 is the update's */
     if (!ps || !d) return TITLE_E_ARG;
     if (d->region != (int)ps->region) return TITLE_E_GAME;
     if (own_code) {
@@ -716,7 +780,7 @@ int patchset_bind_update(Patchset *ps, const Dump *update) {
     size_t i;
     int rc;
     if (!ps) return TITLE_E_ARG;
-    if (ps->format != PS_FORMAT_UPDATE) return TITLE_OK;
+    if (ps->format < PS_FORMAT_UPDATE) return TITLE_OK;
     if (!update) return TITLE_E_NO_UPDATE;
     if (update->title_id != ps->update_title || memcmp(update->header + DUMP_EXEFS_HASH, ps->update_hash, 32))
         return TITLE_E_OTHER_UPDATE;
@@ -1383,7 +1447,7 @@ int patchset_set_size(Patchset *ps, size_t i, uint64_t size) {
     PsFile *f;
     if (!ps || i >= ps->nfiles) return TITLE_E_ARG;
     f = &ps->files[i];
-    if (f->kind == PS_FILE_PLAIN || f->sized) return size == f->size ? TITLE_OK : TITLE_E_HASH;
+    if (f->kind != PS_FILE_ARC || f->sized) return size == f->size ? TITLE_OK : TITLE_E_HASH;
     f->size = size;
     f->size_known = 1;
     return TITLE_OK;
@@ -1397,7 +1461,7 @@ int patchset_measure(Patchset *ps, size_t i, TitleProgress progress, void *progr
     PsFile *f;
     if (!ps || i >= ps->nfiles) return TITLE_E_ARG;
     f = &ps->files[i];
-    if (f->kind == PS_FILE_PLAIN || f->sized) return TITLE_OK;
+    if (f->kind != PS_FILE_ARC || f->sized) return TITLE_OK;
     parts_for_file(ps, i);
     return arc_size(ps, f, 0, 0, progress, progress_ctx);
 }
@@ -1491,6 +1555,7 @@ int patchset_apply_file(Patchset *ps, size_t i, const TitleOut *out, unsigned fl
     PsFile *f;
     if (!ps || !out || !out->write || i >= ps->nfiles) return TITLE_E_ARG;
     f = &ps->files[i];
+    if (f->kind == PS_FILE_REMOVE) return TITLE_E_ARG;      /* a file to delete: nothing to write */
     parts_for_file(ps, i);
     return f->kind == PS_FILE_PLAIN ? apply_plain(ps, f, out, flags) : apply_arc(ps, f, out, flags);
 }

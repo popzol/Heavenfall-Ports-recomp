@@ -14,7 +14,17 @@
       "update_title": "0004000E00126300",
       "sets": {
         "usa": "HeavenfallBeta-android-USA.hfpatch",
-        "usa_xx": "HeavenfallBeta-android-USA-XX.hfpatch"
+        "usa_xx": "HeavenfallBeta-android-USA-XX.hfpatch",
+        "usa.HUD90": "HeavenfallBeta-android-USA-HUD90.hfpatch",
+        "usa_xx.HUD90": "HeavenfallBeta-android-USA-XX-HUD90.hfpatch",
+        "usa.HUD80": "HeavenfallBeta-android-USA-HUD80.hfpatch",
+        "usa_xx.HUD80": "HeavenfallBeta-android-USA-XX-HUD80.hfpatch",
+        "usa.HUD70": "HeavenfallBeta-android-USA-HUD70.hfpatch",
+        "usa_xx.HUD70": "HeavenfallBeta-android-USA-XX-HUD70.hfpatch",
+        "usa.HUD60": "HeavenfallBeta-android-USA-HUD60.hfpatch",
+        "usa_xx.HUD60": "HeavenfallBeta-android-USA-XX-HUD60.hfpatch",
+        "usa.TwoScreens": "HeavenfallBeta-android-USA-TwoScreens.hfpatch",
+        "usa_xx.TwoScreens": "HeavenfallBeta-android-USA-XX-TwoScreens.hfpatch"
       },
       "shared_file": "HeavenfallBeta-3ds-shared.hfpack",
       "release_file": "HeavenfallBeta-android-release.json"
