@@ -30,4 +30,16 @@ public interface ModApplier {
      */
     Applied apply(JobPaths paths, File set, File shared, boolean withXx, Control control, Fraction progress)
             throws UpdateException;
+
+    // BEGIN heavenfall (A16)
+    /**
+     * The same with a variant's set ({@link Variants}) applied over {@code set}, the default's: the mod is the default
+     * set's files with the variant's written over them. {@code variant} null is {@link #apply} as it was.
+     */
+    default Applied apply(JobPaths paths, File set, File variant, File shared, boolean withXx, Control control,
+                          Fraction progress) throws UpdateException {
+        if (variant != null) throw new UpdateException(UpdateFailure.UNEXPECTED, "this applier has no variant sets");
+        return apply(paths, set, shared, withXx, control, progress);
+    }
+    // END heavenfall
 }

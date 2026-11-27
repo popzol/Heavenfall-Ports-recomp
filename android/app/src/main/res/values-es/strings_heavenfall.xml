@@ -306,4 +306,9 @@
     <string name="hf_cost_app">Se sustituye la aplicación.</string>
     <string name="hf_skip_reason_all">Sáltala si prefieres no esperar: esta compila todo de nuevo desde cero, unos %1$s min en este teléfono, y pide tenerlo enchufado y lo calienta. El juego que tienes sigue funcionando, y Más > Buscar actualizaciones vuelve a ofrecer esta actualización.</string>
     <string name="hf_skip_reason_big">Sáltala si usas datos móviles: la descarga es grande (unos %1$s MB). El juego que tienes sigue funcionando.</string>
+    <!-- (A16) Heavenfall's options: applying another version of the mod -->
+    <string name="hf_btn_apply_options">Aplicar tus opciones de Heavenfall</string>
+    <string name="hf_state_apply_options">Tus opciones de Heavenfall necesitan otra versión del mod</string>
+    <string name="hf_step_variant">Descargando la versión para tus opciones</string>
+    <string name="hf_note_variant_missing">Esta versión no tiene el mod para tu tamaño de HUD o tu elección de pantallas: se usa el normal.</string>
 </resources>

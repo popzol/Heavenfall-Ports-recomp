@@ -9,7 +9,7 @@ public final class ApplyError {
     /** The codes of heavenfall/c/title_io.h and heavenfall/jni/hf_core.h. */
     public static final int OK = 0, ARG = -1, MEM = -2, IO = -3, PATH = -4, SIZE = -5, FORMAT = -6, CANCEL = -7,
             ENCRYPTED = -8, GAME = -9, NOPATCH = -10, HASH = -11, DAMAGED = -12, NO_UPDATE = -13, NOT_UPDATE = -14,
-            OTHER_UPDATE = -15, NEWER = -100, NOT_ANDROID = -101, INCOMPLETE = -102, NO_XX = -103, NO_SHARED = -104,
+            OTHER_UPDATE = -15, BASE = -16, NEWER = -100, NOT_ANDROID = -101, INCOMPLETE = -102, NO_XX = -103, NO_SHARED = -104,
             READ = -105, WRITE = -106, SPACE = -107;
 
     /** Where in the run a code came from (hf_core.h's HF_STAGE_*). */
@@ -85,7 +85,7 @@ public final class ApplyError {
             case CANCEL: return Failure.CANCELLED;
             case NEWER: return Failure.NEEDS_NEWER_APP;
             case NOT_ANDROID: return Failure.SET_NOT_FOR_APP;
-            case INCOMPLETE: case PATH: case SIZE: return Failure.SET_DAMAGED;
+            case INCOMPLETE: case PATH: case SIZE: case BASE: return Failure.SET_DAMAGED;   // (BASE: a variant over another file than its default set: downloaded again)
             case NO_XX: return Failure.XX_NEEDED;
             case NO_SHARED: return Failure.SHARED_BAD;
             case READ: case IO: return Failure.READ_FAILED;

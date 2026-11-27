@@ -158,6 +158,7 @@ public final class UpdateRunner {
                 return;
             }
             File set = null;
+            File variantSet = null;   // heavenfall (A16)
             File shared = null;
             ReleaseRules.Release release = latest.mod.ok() ? latest.mod.release : null;
             for (index = 0; index < plan.steps().size(); index++) {
@@ -175,12 +176,15 @@ public final class UpdateRunner {
                     case SET:
                         set = download(step, label, 0, 1);
                         break;
+                    case VARIANT:   // heavenfall (A16): the set of the options' variant, applied over the default's
+                        variantSet = download(step, label, 0, 1);
+                        break;
                     case SHARED:
                         shared = download(step, label, 0, 1);
                         break;
                     case APPLY:
                         try {
-                            applyStep(edition, release, input, set, shared, label);
+                            applyStep(edition, release, input, set, variantSet, shared, label);
                         } catch (UpdateException e) {
                             if (!AppInstallRules.needsNewerApp(e) || !plan.has(UpdatePlan.StepKind.APP_INSTALL)) throw e;
                             // the set is made for the app that is waiting to be installed: it goes first, the rest after it
@@ -191,6 +195,7 @@ public final class UpdateRunner {
                             break;
                         }
                         set = null;
+                        variantSet = null;
                         shared = null;
                         break;
                     case BUILD:
@@ -266,11 +271,11 @@ public final class UpdateRunner {
         }
 
         void applyStep(Editions.Edition edition, ReleaseRules.Release release, UpdatePlan.Input input, File set,
-                       File shared, Text label) throws UpdateException {
+                       File variantSet, File shared, Text label) throws UpdateException {
             if (set == null || release == null) throw new UpdateException(UpdateFailure.UNEXPECTED, "apply without a set");
             ModApplier.Applied applied;
             try {
-                applied = parts.applier.apply(paths, set, shared, plan.withXx, control, new Fraction() {
+                applied = parts.applier.apply(paths, set, variantSet, shared, plan.withXx, control, new Fraction() {
                     @Override
                     public void fraction(double done) {
                         publishStep(done, label);
@@ -288,13 +293,15 @@ public final class UpdateRunner {
             ReleaseRules.Asset setAsset = release.asset(setName);
             installed = installed != null
                     ? installed.applied(release.tag, setName, setAsset.sha256, plan.withXx, applied.codeSha256,
-                            applied.modCodeSha256)
+                            applied.modCodeSha256, plan.variant)
                     : Installed.fresh(edition.id, release.tag, setName, setAsset.sha256, plan.withXx, applied.codeSha256,
-                            applied.modCodeSha256);
+                            applied.modCodeSha256, plan.variant);
             writeText(paths.installedFile, installed.toJson());
-            parts.log.line("update job: applied " + release.tag + (plan.withXx ? " with MH XX" : ""));
+            parts.log.line("update job: applied " + release.tag + (plan.withXx ? " with MH XX" : "")
+                    + (plan.variant.isEmpty() ? "" : ", variant " + plan.variant));
             deleteTree(paths.staging);
             delete(set);
+            if (variantSet != null) delete(variantSet);
             if (shared != null) delete(shared);
         }
 

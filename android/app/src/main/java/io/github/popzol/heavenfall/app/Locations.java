@@ -46,6 +46,11 @@ public final class Locations {
         return new File(base(c), "installed.json");
     }
 
+    /** (A16) Heavenfall's options ({@code heavenfall_options.json}): the app's files folder, where the native panel writes it. */
+    public static File optionsFile(Context c) {
+        return new File(c.getFilesDir(), io.github.popzol.heavenfall.HeavenfallOptions.FILE);
+    }
+
     /** The update the player skipped (skipped.json), written beside installed.json. */
     public static File skippedFile(Context c) {
         return new File(base(c), io.github.popzol.heavenfall.Skipped.FILE);

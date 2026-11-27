@@ -80,6 +80,7 @@
 #include "pc_input.h"  // (the PC's list of the controls: pc/pc_input.cpp)
 #endif
 #include "settings_locale.h"
+#include "heavenfall_options.h"  // heavenfall (A16): the Heavenfall page's options file
 #include "options_logic.h"  // (the search and Changed by you matching, and what Home's Options leaves out; host-tested)
 #include "shared_screens.h"
 #include "touch.h"
@@ -284,6 +285,7 @@ struct Draft {
     };
     std::vector<ModRow> mods;
     std::vector<char> cheats;
+    hfopt::Options hf;  // heavenfall (A16): the Heavenfall page's (heavenfall_options.json, not an ini)
 #ifndef __ANDROID__
     PcDraft pc;  // (MH4U for PC's own: pc/settings_pc.h)
 #endif
@@ -559,6 +561,8 @@ bool taps_ok() { return s.armed && !s.swallow; }
 bool g_started = false;  // (the FPS counter set from the saved options, once)
 // (Home's Options, settings_find.inc) the panel with no game under it: what needs the game is left out
 bool g_options_only = false;
+std::mutex g_jump_mutex;  // heavenfall (A16): the page settings_panel_jump asked for, taken by the frame
+std::string g_jump_page, g_jump_row;
 }  // namespace
 extern "C" volatile uint64_t g_present_count;  // (android_main.cpp: the game's frames shown)
 namespace {
@@ -1026,6 +1030,7 @@ Draft load() {
     g_mod_info = content_mods();
     g_mods_found_off = content_mods_found_off();
     for (const auto& m : g_mod_info) d.mods.push_back({m.name, m.on});
+    if (!hfopt::files_dir().empty()) d.hf = hfopt::read(hfopt::options_path());  // heavenfall (A16)
     g_cheat_names.clear();
     for (const ContentCheat& c : content_cheats()) {
         d.cheats.push_back(c.on);
@@ -1074,9 +1079,14 @@ void set_network(const Draft& d) {
 }
 
 bool dirty() { return !(s.draft == s.saved); }
+// heavenfall (A16): Layered Gear, the Jukebox and Cheats are read by the game when it starts
+bool hf_run_time_differs(const hfopt::Options& a, const hfopt::Options& b) {
+    return a.layered_gear != b.layered_gear || a.jukebox != b.jukebox || a.cheats != b.cheats;
+}
 // What needs the game to start again: the widescreen, the 3D resolution, the GPU driver, the mods
 bool cold_differs(const Draft& a, const Draft& b) {
-    return a.widescreen != b.widescreen || a.scale != b.scale || a.driver != b.driver || a.mods != b.mods;
+    return a.widescreen != b.widescreen || a.scale != b.scale || a.driver != b.driver || a.mods != b.mods ||
+           hf_run_time_differs(a.hf, b.hf);  // heavenfall (A16)
 }
 
 // The frame rate's cap to the screen's refresh rate (GameActivity.setFrameCap) and to the performance hints
@@ -1147,6 +1157,12 @@ bool save() {
     // (1.0.2) the Burst style sums a run of hits on one monster in one number: mh4n does the sum
     if (d.number_style != o.number_style)
         game_option_set("damage_number_burst", d.number_style == "burst" ? "on" : "off");
+    // BEGIN heavenfall (A16): the Heavenfall page's options: the file whole or not at all, then the game's two flag files
+    if (d.hf != o.hf && !hfopt::files_dir().empty()) {
+        if (hfopt::write(hfopt::options_path(), d.hf)) app_call_activity("writeHeavenfallFlags");
+        else std::fprintf(stderr, "[Info] App: Heavenfall's options: %s could not be written\n", hfopt::options_path().c_str());
+    }
+    // END heavenfall
     // (S45) the touch screen's corner follows single-screen mode turned on or off: hidden with the menus on the top
     // screen, shown again without them (as at the start, android_main.cpp)
     if (d.single_screen != o.single_screen) {
@@ -3350,7 +3366,8 @@ MENU_PAGE("mods/cheats", "Cheats", "mods", 20, []() { return !heavenfall_yields(
 });
 // END heavenfall
 MENU_PAGE("mods/dlc", "DLC and event quests", "mods", 30);  // (1.0: the qol group's, S37)
-MENU_PAGE("mods/heavenfall", "Heavenfall", "mods", 40);     // (1.0: the mods group's, S45)
+// (heavenfall, A16: the page of Heavenfall's own options, where the app keeps its files: heavenfall_rows below)
+MENU_PAGE("mods/heavenfall", "Heavenfall", "mods", 40, []() { return !hfopt::files_dir().empty(); });
 MENU_PAGE("mods/textures", "Texture packs", "mods", 50);    // (1.0: S26)
 MENU_PAGE("system/menu", "This menu", "system", 20);
 MENU_PAGE("system/game", "Your game", "system", 30);
@@ -4253,6 +4270,78 @@ void reset_mods_cheats_10() {
     for (char& on : s.draft.cheats) on = 0;
 }
 MENU_ENTRY("mods/cheats", 10, cheat_rows, reset_mods_cheats_10);
+
+// BEGIN heavenfall (A16): Mods & Cheats > Heavenfall, the mod's own options (heavenfall_options.h; the Java side reads the
+// same file). Single Screen Mode and the HUD size are in the mod's files: another version of it (a variant of the set), which
+// Home downloads and applies. Layered Gear, the Jukebox and Cheats are read by the game when it starts, from two small
+// files the Java side writes (GameActivity.writeHeavenfallFlags) every time they are saved and before every start.
+// The mod's variant installed, read at most every 2 s (the page's rows are made every frame)
+std::string hf_installed_variant() {
+    static std::string variant;
+    static Uint64 read_at;
+    const Uint64 now = SDL_GetTicks();
+    if (!read_at || now - read_at > 2000) variant = hfopt::installed_variant_now(), read_at = now;
+    return variant;
+}
+void hf_grey(Row& r) {  // (as yield_mark's: a row that has no effect now)
+    r.enabled = false, r.cold = false;
+    r.toggle = -1, r.number = false, r.menu = false, r.arrow = false;
+    r.adjust = nullptr, r.activate = nullptr, r.slide = nullptr;
+}
+void heavenfall_rows(std::vector<Row>& r) {
+    hfopt::Options& o = s.draft.hf;
+    add_bool(r, "hf.single", "Single Screen Mode", &o.single_screen);
+    r.back().help = say("The game's touch-screen menus are drawn on the top screen, so a phone needs no second screen. Off: the game "
+                        "keeps its two screens and the touch screen is shown. It needs another version of the mod.",
+                        "Los menús de la pantalla táctil del juego se dibujan en la pantalla de arriba, así que el teléfono no "
+                        "necesita una segunda pantalla. Apagado: el juego conserva sus dos pantallas y se muestra la pantalla "
+                        "táctil. Necesita otra versión del mod.");
+    std::vector<std::string> sizes;
+    int at = 0;
+    for (int i = 0; i < hfopt::kHudCount; i++) {
+        sizes.push_back(fmt("%d%%", hfopt::kHudSizes[i]));
+        if (hfopt::kHudSizes[i] == o.hud_size) at = i;
+    }
+    add_choice(r, "hf.hud", "HUD size", at, sizes, [](int v) { s.draft.hf.hud_size = hfopt::kHudSizes[std::clamp(v, 0, hfopt::kHudCount - 1)]; });
+    r.back().help = say("The size of the game's HUD with Single Screen Mode on, in percent of its own. It needs another version of the mod.",
+                        "El tamaño del HUD del juego con el Modo pantalla única activado, en porcentaje del suyo. Necesita otra "
+                        "versión del mod.");
+    if (!o.single_screen) {  // (the two-screen version has no HUD size: the game's own)
+        hf_grey(r.back());
+        r.back().value = say("The game's own size", "El tamaño del propio juego");
+    }
+    if (hfopt::needs_other_version(o, hf_installed_variant())) {
+        note(r, "hf.other", say("Needs another version of the mod: Heavenfall's home downloads it and prepares the game again (a few minutes).",
+                                "Necesita otra versión del mod: el inicio de Heavenfall la descarga y prepara el juego de nuevo "
+                                "(unos minutos)."));
+        action(r, "hf.home", say("Back to Home", "Volver al inicio"), []() { g_options_only ? ask_close(g_open) : push(View::Home, "dialog.cancel"); });
+        r.back().help = say("Closes these options and goes back to Heavenfall's home, which offers to apply them.",
+                            "Cierra estas opciones y vuelve al inicio de Heavenfall, que ofrece aplicarlas.");
+    }
+    add_bool(r, "hf.layered", "Layered Gear", &o.layered_gear);
+    r.back().help = say("The Smithy's Layered Gear line: looks bought with materials and money, worn without changing what you wear.",
+                        "La línea de Equipo superpuesto de la herrería: aspectos comprados con materiales y dinero, que se llevan "
+                        "sin cambiar lo que llevas puesto.");
+    add_bool(r, "hf.jukebox", "Jukebox", &o.jukebox);
+    r.back().help = say("The Housekeeper's Jukebox: pick one song of the game's music to play.",
+                        "La Caja de música del Ayudante: elige una canción de la música del juego.");
+    add_bool(r, "hf.cheats", "Cheats", &o.cheats);
+    r.back().help = say("The game gets a Cheats group in Mod Settings (START menu, third page). Never play with others, locally or "
+                        "online, without telling them you use cheats.",
+                        "El juego tendrá un grupo de trucos en Ajustes del mod (menú START, tercera página). Nunca juegues con "
+                        "otros, en local u online, sin decirles que usas trucos.");
+    note(r, "hf.cheats.warn", r.back().help);
+    note(r, "hf.later", say("Layered Gear, the Jukebox and Cheats apply when the game starts again.",
+                            "El Equipo superpuesto, la Caja de música y los trucos se aplican cuando el juego vuelve a iniciarse."));
+    if (hf_run_time_differs(s.draft.hf, s.boot.hf)) {  // (a running game: restarting it applies them; Home's Options has no game)
+        action(r, "hf.restart", tr("Restart the game"), []() { push(View::Restart, "dialog.cancel"); });
+        r.back().help = say("Closes the game and opens it again, which applies them. Save your hunt in the game first.",
+                            "Cierra el juego y lo abre de nuevo, con lo que se aplican. Guarda antes tu cacería en el juego.");
+    }
+}
+void reset_heavenfall() { s.draft.hf = defaults().hf; }
+MENU_ENTRY("mods/heavenfall", 10, heavenfall_rows, reset_heavenfall);
+// END heavenfall
 
 // ---- System
 void rows_system_10(std::vector<Row>& r) {
@@ -7510,6 +7599,15 @@ void settings_panel(bool* open) {
         if (g_chat_type.exchange(false)) pc_chat_say_now();  // (pc/settings_pc_net.inc)
 #endif
     }
+    {  // BEGIN heavenfall (A16): a page asked for (settings_panel_jump): its page, open at its row, as a hit of Search options
+        std::string page, row;
+        {
+            std::lock_guard<std::mutex> lock(g_jump_mutex);
+            page.swap(g_jump_page), row.swap(g_jump_row);
+            g_jump_page.clear(), g_jump_row.clear();
+        }
+        if (!page.empty() && find_page(page) && page_live(page)) find_jump(page, row);
+    }  // END heavenfall
     // (1.0.2, after tabarong's floating chat) what was asked of the chat window afloat (ui.cpp, the chat button:
     // settings_panel_chat_request)
     switch (request_chat.exchange(0)) {
@@ -7696,8 +7794,24 @@ bool settings_panel_is_options_only() { return g_options_only; }
 namespace {
 std::atomic<bool> g_open_requested{false};
 }
+// BEGIN heavenfall (A16): a page and a row to open on (settings_panel.h); the frame takes them (jump_taken)
+void settings_panel_jump(const char* page, const char* row) {
+    std::lock_guard<std::mutex> lock(g_jump_mutex);
+    g_jump_page = page ? page : "";
+    g_jump_row = row ? row : "";
+}
+// END heavenfall
 // Home's Options while the game is open: the game's loop opens its settings panel at its next turn
 bool settings_panel_open_requested() { return g_open_requested.exchange(false); }
 #ifdef __ANDROID__
 extern "C" JNIEXPORT void JNICALL Java_com_mh4u_port_GameActivity_nativeOpenOptions(JNIEnv*, jclass) { g_open_requested = true; }
+// (A16) the same on a page: Home's More > Controllers with the game open
+extern "C" JNIEXPORT void JNICALL Java_com_mh4u_port_GameActivity_nativeOpenOptionsAt(JNIEnv* env, jclass, jstring page, jstring row) {
+    const char* p = page ? env->GetStringUTFChars(page, nullptr) : nullptr;
+    const char* r = row ? env->GetStringUTFChars(row, nullptr) : nullptr;
+    settings_panel_jump(p, r);
+    if (p) env->ReleaseStringUTFChars(page, p);
+    if (r) env->ReleaseStringUTFChars(row, r);
+    g_open_requested = true;
+}
 #endif

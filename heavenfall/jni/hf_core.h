@@ -79,6 +79,10 @@ typedef int (*HfProgress)(void *ctx, uint64_t done, uint64_t total);
 typedef struct {
     int set_fd, game_fd, update_fd;
     int xx_fd, shared_fd;       /* -1: none */
+    /* A variant (patch set format 5: only what differs from `set_fd`'s set): with has_variant, `set_fd` is the default
+     * set (format 4) and `variant_fd` the variant's, which names that set by its hash. The mod is the default set's
+     * files, the variant's written over them, the files the variant removes taken out. */
+    int has_variant, variant_fd;
     const char *out_dir;        /* an existing, empty folder: the mod's files are made inside it */
     int verify_sources;         /* 1: every source file's recorded hash is checked before anything is written */
     HfProgress progress;

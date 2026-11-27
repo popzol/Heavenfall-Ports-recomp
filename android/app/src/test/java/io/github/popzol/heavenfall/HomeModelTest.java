@@ -323,6 +323,112 @@ public class HomeModelTest {
         assertTrue("the installed game still plays", out.canPlay);
     }
 
+    // ---- (A16) Heavenfall's options need another version of the mod
+
+    private static HomeModel.Input withVariants(String chosen) {
+        HomeModel.Input in = good();
+        in.chosenVariant = chosen;
+        in.setBytes = 40 * MB;
+        in.setXxBytes = 41 * MB;
+        in.sharedBytes = 300 * MB;
+        java.util.Map<String, Long> plain = new java.util.HashMap<>(), xx = new java.util.HashMap<>();
+        for (String v : Variants.others()) {
+            plain.put(v, 6 * MB);
+            xx.put(v, 7 * MB);
+        }
+        in.variantBytes = plain;
+        in.variantXxBytes = xx;
+        return in;
+    }
+
+    /** Catches the main button staying "Play" while the chosen options need a version of the mod that is not installed. */
+    @Test
+    public void aChosenVariantOtherThanTheInstalledOneOffersToApplyTheOptions() {
+        HomeModel.Output out = run(withVariants("HUD80"));
+        assertEquals(Action.APPLY_OPTIONS, out.action);
+        assertEquals("hf_btn_apply_options", out.button.key);
+        assertState("hf_state_apply_options", out);
+        assertTrue(out.enabled);
+        assertTrue("it prepares the game again", out.includesBuild);
+        assertTrue("the installed game still plays meanwhile", out.canPlay);
+        assertNotNull(out.cost);
+        assertFalse("the app is not replaced", out.cost.replacesApp);
+        assertEquals("the default set, the variant's and the shared file", 40 * MB + 6 * MB + 300 * MB, out.cost.downloadBytes);
+        assertEquals("a HUD size changes a few units of the code: a part is built", UpdateCost.Build.PART, out.cost.build);
+    }
+
+    /** Catches the Apply button staying after the mod was made for those options, and the default's installed record needing one. */
+    @Test
+    public void theInstalledVariantThatIsTheChosenOneNeedsNothing() {
+        HomeModel.Input in = withVariants("HUD80");
+        in.installed = Support.installed("beta", "0.2.3", "s.hfpatch", sha('a'), false, sha('b'), "tools-7", sha('b'))
+                .applied("0.2.3", "s.hfpatch", sha('a'), false, sha('b'), sha('b'), "HUD80");
+        assertEquals(Action.PLAY, run(in).action);
+        in.chosenVariant = "";      // the default is chosen again: back to the default's set
+        HomeModel.Output back = run(in);
+        assertEquals(Action.APPLY_OPTIONS, back.action);
+        assertEquals("going back downloads the default set only", 40 * MB + 300 * MB, back.cost.downloadBytes);
+        HomeModel.Input none = good();   // an installed mod with no variant is the default's
+        assertEquals(Action.PLAY, run(none).action);
+    }
+
+    /** Catches an install with the default's options being asked to apply options, and a first install ignoring the options. */
+    @Test
+    public void withTheDefaultOptionsAndNothingInstalledItStaysAnInstall() {
+        HomeModel.Input in = withVariants("");
+        in.installed = null;
+        in.library = Library.NONE;
+        assertEquals(Action.INSTALL, run(in).action);
+    }
+
+    /** Catches a mod update being hidden behind the options' Apply: the update brings the chosen variant along. */
+    @Test
+    public void aModUpdateComesBeforeApplyingOptions() {
+        HomeModel.Input in = withVariants("HUD70");
+        in.latestMod = "v0.3.0";
+        assertEquals(Action.UPDATE, run(in).action);
+    }
+
+    /** Catches the player being asked to apply options the latest release has no set for: they get the default with a note. */
+    @Test
+    public void aVariantTheReleaseLacksIsNotOfferedAndSaysSo() {
+        HomeModel.Input in = withVariants("HUD80");
+        in.variantBytes = new java.util.HashMap<>();   // the release carries no variant sets
+        HomeModel.Output out = run(in);
+        assertEquals("the default is installed already: nothing to apply", Action.PLAY, out.action);
+        boolean noted = false;
+        for (Text t : out.notes) noted |= t.key.equals("hf_note_variant_missing");
+        assertTrue(noted);
+        in = withVariants("");
+        for (Text t : run(in).notes) assertFalse("no note for the default", t.key.equals("hf_note_variant_missing"));
+    }
+
+    /** Catches the MH XX set's sizes used for a mod that has no MH XX (or the other way). */
+    @Test
+    public void theCostUsesTheSetsOfTheInstalledMhXxState() {
+        HomeModel.Input in = withVariants("HUD60");
+        in.installed = installed("0.2.3", true);
+        HomeModel.Output out = run(in);
+        assertEquals(Action.APPLY_OPTIONS, out.action);
+        assertEquals(41 * MB + 7 * MB + 300 * MB, out.cost.downloadBytes);
+    }
+
+    /** Catches Apply running with no network or no room when it downloads: it is blocked like an update. */
+    @Test
+    public void applyingOptionsIsBlockedLikeAnUpdate() {
+        HomeModel.Input in = withVariants("HUD80");
+        in.freeBytes = 100 * MB;
+        in.batteryPercent = 10;
+        HomeModel.Output out = run(in);
+        assertEquals(Action.APPLY_OPTIONS, out.action);
+        assertFalse(out.enabled);
+        assertTrue(blocked(out, "hf_block_space"));
+        assertTrue(blocked(out, "hf_block_battery"));
+        assertTrue("the installed mod still plays", out.canPlay);
+        in.job = Job.RUNNING;
+        assertEquals("while a job runs there is no button", Action.NONE, run(in).action);
+    }
+
     /** Only the app is new: no build, and the smaller room rule applies. */
     @Test
     public void appOnlyUpdate() {

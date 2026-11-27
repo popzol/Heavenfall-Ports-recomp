@@ -132,7 +132,7 @@ inline bool in_page(const std::string& page, const std::string& prefix) {
 //   pages: a page and the pages under it
 //   entries: an entry's page and its order (its rows go together)
 inline const std::vector<std::string>& hidden_row_ids() {
-    static const std::vector<std::string> ids = {"touch.edit", "restart", "exit", "back.game", "driver.restart", "mods.restart", "save.folder", "save.import"};
+    static const std::vector<std::string> ids = {"touch.edit", "restart", "exit", "back.game", "driver.restart", "mods.restart", "hf.restart", "save.folder", "save.import"};  // (hf.restart: heavenfall A16)
     return ids;
 }
 inline const std::vector<std::string>& hidden_page_ids() {

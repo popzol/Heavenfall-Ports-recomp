@@ -154,6 +154,7 @@ public final class HomePresenter {
             screen.skipReasons = out.cost.reasons();
             if (out.skipRecord != null) screen.skip = new Button(new Text("hf_btn_skip_update"), true, Command.SKIP_UPDATE);
         }
+        if (out.action == HomeModel.Action.APPLY_OPTIONS && out.cost != null) screen.cost = out.cost.lines();   // (A16)
         // END heavenfall
         return screen;
     }
@@ -164,6 +165,7 @@ public final class HomePresenter {
             case REINSTALL:
             case INSTALL:
             case UPDATE:
+            case APPLY_OPTIONS:
             case BUILD:
             case RESUME:
                 return true;
@@ -206,6 +208,8 @@ public final class HomePresenter {
             case INSTALL:
             case UPDATE:
                 return asksInstalls ? Command.ASK_ALLOW_INSTALLS : Command.START_JOB;
+            case APPLY_OPTIONS:   // (A16) the app is not replaced: nothing to allow
+                return Command.START_JOB;
             case RESUME:
                 return asksInstalls ? Command.ASK_ALLOW_INSTALLS : Command.RESUME_JOB;
             case BUILD:

@@ -37,6 +37,21 @@ public class InstalledTest {
         assertEquals(i.toJson(), back.toJson());
     }
 
+    /** (A16) The variant is kept, a record from before has none (the default's), and the library's record is kept with it. */
+    @Test
+    public void theVariantIsRecordedAndOlderRecordsHaveNone() {
+        Installed i = built().applied("0.2.3", "s.hfpatch", sha('a'), false, sha('b'), sha('c'), "HUD80");
+        Installed back = Installed.parse(i.toJson());
+        assertEquals("HUD80", back.variant);
+        assertEquals("the library stays recorded", "tools-7", back.libraryId);
+        assertEquals("", Installed.parse(built().toJson()).variant);
+        assertFalse("the default's record carries no variant key", built().toJson().contains("variant"));
+        // a name that is not letters and digits is read as the default's, never kept
+        assertEquals("", Installed.parse(i.toJson().replace("HUD80", "../x")).variant);
+        assertEquals("applied() without a variant is the default's", "",
+                i.applied("0.2.3", "s.hfpatch", sha('a'), false, sha('b'), sha('c')).variant);
+    }
+
     /** A mod with no library yet is written and read back with empty library fields. */
     @Test
     public void noLibraryYet() {

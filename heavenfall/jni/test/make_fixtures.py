@@ -110,10 +110,43 @@ def main() -> None:
     ps.write_patchset(game, mod, fixtures / "android.hfpatch", "HeavenfallBeta", "usa", "0.3.0", shared=SHARED,
                       stamp=STAMP, update=update)
     (fixtures / "shared.hfpack").write_bytes(SHARED)
+    # the same plain set under another version: another file, so a variant made over android.hfpatch is not for it
+    ps.write_patchset(game, mod, fixtures / "android_other.hfpatch", "HeavenfallBeta", "usa", "0.3.1", shared=SHARED,
+                      stamp=STAMP, update=update)
     tree = work / "tree_plain"
     reference_tree(exe, fixtures / "android.hfpatch", game, tree, shared=fixtures / "shared.hfpack", update=update)
     assert_tree_is_the_mod(tree, mod)
     manifest("android", tree, lines)
+
+    # a variant's set (format 5: only what differs from the plain set above, made over it) and the expected tree of the
+    # variant's mod, taken from a whole format 4 set of the same mod (the reference driver's own deflate for the ARCs):
+    # the code and a plain file changed, a file of the game new beside the default's, the recompiler's manifest changed,
+    # two files the default has taken out (what Single Screen off leaves out)
+    from test_patchset import GAME_FILES, patched, rand  # noqa: E402
+    from test_patchset_android import MOD_UPDATE_CODE, ROOT_JSON  # noqa: E402
+    from tools.release import build_android_sets as bas  # noqa: E402
+
+    variant_mod = work / "variant_mod"
+    shutil.copytree(work / "mod", variant_mod)
+    (variant_mod / "exefs" / "code.bin").write_bytes(patched(MOD_UPDATE_CODE, {500: b"\x09\x08\x07\x06", 21000: rand(95, 16)}))
+    plain = variant_mod / "romfs" / "data" / "plain.bin"
+    plain.write_bytes(patched(plain.read_bytes(), {5000: b"a variant!", 90_000: rand(97, 30)}))
+    (variant_mod / "romfs" / "data" / "other.bin").write_bytes(patched(GAME_FILES["data/other.bin"], {2000: rand(96, 40)}))
+    (variant_mod / "recomp.json").write_bytes(ROOT_JSON["recomp.json"].replace(b"0x1120000", b"0x1121000"))
+    for rel in ("romfs/new/fresh.bin", "romfs/new/text.bin"):
+        (variant_mod / rel).unlink()
+    changed, removed = bas.differences(work / "mod", variant_mod)
+    base_blob = (fixtures / "android.hfpatch").read_bytes()
+    delta = ps.Delta("android.hfpatch", hashlib.sha256(base_blob).digest(), frozenset(changed), tuple(removed))
+    ps.write_patchset(game, variant_mod, fixtures / "android_variant.hfpatch", "HeavenfallBeta", "usa", "0.3.0",
+                      shared=SHARED, stamp=STAMP, update=update, delta=delta)
+    ps.write_patchset(game, variant_mod, work / "variant_whole.hfpatch", "HeavenfallBeta", "usa", "0.3.0", shared=SHARED,
+                      stamp=STAMP, update=update)
+    tree = work / "tree_variant"
+    reference_tree(exe, work / "variant_whole.hfpatch", game, tree, shared=fixtures / "shared.hfpack", update=update)
+    manifest("variant", tree, lines)
+    for rel in removed:
+        lines.append(f"removed variant {rel}")
 
     # the set with MH XX (no shared file)
     xx_mod = make_xx_mod(work / "xx_mod")
@@ -130,7 +163,7 @@ def main() -> None:
 
     blob = (fixtures / "android.hfpatch").read_bytes()
     newer = bytearray(blob)
-    struct.pack_into("<I", newer, 4, ps.FORMAT_UPDATE + 1)           # a format this applier does not know
+    struct.pack_into("<I", newer, 4, ps.FORMAT_UPDATE + 2)           # (past format 5, a variant's set) a format this applier does not know
     (fixtures / "set_newer.hfpatch").write_bytes(bytes(newer))
     (fixtures / "set_cut.hfpatch").write_bytes(blob[:len(blob) * 6 // 10])
     (fixtures / "bad_path.hfpatch").write_bytes(retabled(blob, b"romfs/new/fresh.bin", b"../../new/fresh.bin"))

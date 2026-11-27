@@ -81,6 +81,25 @@ public final class UpdateCost {
     }
 
     /**
+     * (A16) The cost of "Apply your Heavenfall options": the installed mod's default set and the variant's (the default
+     * only, going back to it) and the shared file, and a part of the game's code built again (a HUD size changes a few
+     * of its units, Single Screen off most of its menus'); from zero only when the library is not good and the phone keeps
+     * no objects. The app is not replaced.
+     */
+    static UpdateCost ofVariant(HomeModel.Input in, Installed installed, String variant, boolean libraryBad, Tuning tuning) {
+        long bytes = 0;
+        long set = installed.withXx ? in.setXxBytes : in.setBytes;
+        if (set > 0) bytes += set;
+        java.util.Map<String, Long> sizes = installed.withXx ? in.variantXxBytes : in.variantBytes;
+        Long extra = variant.isEmpty() || sizes == null ? null : sizes.get(variant);
+        if (extra != null && extra > 0) bytes += extra;
+        if (in.sharedBytes > 0) bytes += in.sharedBytes;
+        Build build = libraryBad && in.objectCacheBytes <= 0 ? Build.ALL : Build.PART;
+        long seconds = installed.fullBuildSeconds > 0 ? installed.fullBuildSeconds : tuning.buildSeconds;
+        return new UpdateCost(bytes, false, build, Math.max(1, (seconds + 59) / 60), tuning.bigDownloadMb);
+    }
+
+    /**
      * The cost of an update from {@code in} (what the check found: sizes, the app's build file, the mod's code digest when
      * known) and {@code installed}. {@code appNewer}, {@code modNewer} and {@code xxCame} are the parts on offer;
      * {@code libraryBad} that the library is not good (it is built whatever the update is).

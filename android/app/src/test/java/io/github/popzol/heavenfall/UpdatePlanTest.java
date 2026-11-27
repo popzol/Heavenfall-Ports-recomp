@@ -102,6 +102,52 @@ public class UpdatePlanTest {
         assertFalse(make(in).has(StepKind.APP));
     }
 
+    // ---- (A16) the options' variant of the mod
+
+    private static UpdatePlan.Input withVariant(String variant) {
+        UpdatePlan.Input in = base();
+        in.variant = variant;
+        in.variantAsset = asset(REPO, "v0.3", "HeavenfallBeta-android-USA-" + variant + ".hfpatch", 6L << 20);
+        return in;
+    }
+
+    /** Catches the variant's set being downloaded before the default's it is applied over, or not at all. */
+    @Test
+    public void theVariantsSetIsDownloadedAfterTheDefaultSet() {
+        UpdatePlan p = make(withVariant("HUD80"));
+        assertEquals(Arrays.asList(StepKind.SET, StepKind.VARIANT, StepKind.SHARED, StepKind.APPLY, StepKind.BUILD), kinds(p));
+        assertEquals("HUD80", p.variant);
+        assertTrue(p.steps().get(1).asset.name.endsWith("-HUD80.hfpatch"));
+    }
+
+    /** Catches a plan without a variant carrying a variant step, and the release lacking the set still installing the variant. */
+    @Test
+    public void withoutAVariantOrItsSetThePlanIsTheDefaults() {
+        assertFalse(make(base()).has(StepKind.VARIANT));
+        assertEquals("", make(base()).variant);
+        UpdatePlan.Input in = base();
+        in.variant = "HUD80";       // chosen, but the release has no such set
+        UpdatePlan p = make(in);
+        assertFalse(p.has(StepKind.VARIANT));
+        assertEquals("the default is installed", "", p.variant);
+    }
+
+    /** Catches the installed variant being ignored: the same mod version of another variant is a job to do, the same one is not. */
+    @Test
+    public void aModOfAnotherVariantIsReappliedAndTheSameIsNot() {
+        UpdatePlan.Input in = withVariant("HUD80");
+        in.latestMod = "v0.2.3";                       // the installed version
+        UpdatePlan p = make(in);
+        assertEquals(UpdatePlan.Status.STEPS, p.status);
+        assertTrue(p.has(StepKind.SET) && p.has(StepKind.VARIANT) && p.has(StepKind.APPLY));
+        in.installed = Support.installed("beta", "0.2.3", "s.hfpatch", sha('a'), false, sha('b'), "tools-7", sha('b'))
+                .applied("0.2.3", "s.hfpatch", sha('a'), false, sha('b'), sha('b'), "HUD80");
+        assertEquals(UpdatePlan.Status.UP_TO_DATE, make(in).status);
+        in.variant = "";
+        in.variantAsset = null;
+        assertEquals("back to the default is a job", UpdatePlan.Status.STEPS, make(in).status);
+    }
+
     /** A set that names no shared file has no shared step. */
     @Test
     public void noSharedFile() {

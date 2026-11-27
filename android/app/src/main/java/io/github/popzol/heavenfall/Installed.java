@@ -43,6 +43,12 @@ public final class Installed {
      * here, said before an update that builds everything again. Kept across builds that compiled little.
      */
     public final long fullBuildSeconds;
+    /**
+     * BEGIN heavenfall (A16): the variant of the set the mod was made from ({@link Variants}: "" the default, "HUD80",
+     * "TwoScreens"); a record without it is the default. {@link #setName} stays the default set's name.
+     */
+    public final String variant;
+    // END heavenfall
 
     public Installed(String edition, String modVersion, String setName, String setSha256, boolean withXx,
                      String codeSha256, String modCodeSha256, String libraryId, String libraryCodeSha256,
@@ -54,6 +60,14 @@ public final class Installed {
     public Installed(String edition, String modVersion, String setName, String setSha256, boolean withXx,
                      String codeSha256, String modCodeSha256, String libraryId, String libraryCodeSha256,
                      LibraryFile libraryFile, String libraryKey, long fullBuildSeconds) {
+        this(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, libraryId, libraryCodeSha256,
+                libraryFile, libraryKey, fullBuildSeconds, "");
+    }
+
+    public Installed(String edition, String modVersion, String setName, String setSha256, boolean withXx,
+                     String codeSha256, String modCodeSha256, String libraryId, String libraryCodeSha256,
+                     LibraryFile libraryFile, String libraryKey, long fullBuildSeconds, String variant) {
+        this.variant = variant == null ? "" : variant;
         this.libraryKey = libraryKey == null || libraryFile == null ? "" : libraryKey;
         this.fullBuildSeconds = Math.max(0, fullBuildSeconds);
         this.edition = require(edition, "edition");
@@ -109,7 +123,7 @@ public final class Installed {
             throw new InvalidException("installed.json: a library needs its tools' id and its file");
         }
         return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, libraryId,
-                builtFrom, file, objectsKey, fullBuildSeconds > 0 ? fullBuildSeconds : this.fullBuildSeconds);
+                builtFrom, file, objectsKey, fullBuildSeconds > 0 ? fullBuildSeconds : this.fullBuildSeconds, variant);
     }
 
     /**
@@ -118,14 +132,27 @@ public final class Installed {
      */
     public Installed applied(String modVersion, String setName, String setSha256, boolean withXx, String codeSha256,
                              String modCodeSha256) {
+        return applied(modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, "");
+    }
+
+    /** The same for the set of {@code variant} ({@link Variants}), applied over the default set {@code setName}. */
+    public Installed applied(String modVersion, String setName, String setSha256, boolean withXx, String codeSha256,
+                             String modCodeSha256, String variant) {
         return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, libraryId,
-                libraryCodeSha256, libraryFile, libraryKey, fullBuildSeconds);
+                libraryCodeSha256, libraryFile, libraryKey, fullBuildSeconds, variant);
     }
 
     /** The record for an edition's first install. */
     public static Installed fresh(String edition, String modVersion, String setName, String setSha256, boolean withXx,
                                   String codeSha256, String modCodeSha256) {
-        return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, "", "", null);
+        return fresh(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, "");
+    }
+
+    /** The record for an edition's first install of the set of {@code variant}. */
+    public static Installed fresh(String edition, String modVersion, String setName, String setSha256, boolean withXx,
+                                  String codeSha256, String modCodeSha256, String variant) {
+        return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, "", "", null, "", 0,
+                variant);
     }
 
     /**
@@ -166,6 +193,7 @@ public final class Installed {
             if (!libraryKey.isEmpty()) Json.put(o, "library_key", libraryKey);
         }
         if (fullBuildSeconds > 0) Json.put(o, "full_build_s", fullBuildSeconds);
+        if (!variant.isEmpty()) Json.put(o, "variant", variant);   // heavenfall (A16): absent = the default's set
         return o.toString();
     }
 
@@ -194,7 +222,12 @@ public final class Installed {
         return new Installed(Json.string(o, "edition"), Json.string(o, "mod_version"), Json.string(o, "set_name"),
                 Json.string(o, "set_sha256"), xx, Json.string(o, "code_sha256"), Json.string(o, "mod_code_sha256"),
                 Json.string(o, "library_id"), Json.string(o, "library_code_sha256"), file, hint(Json.string(o, "library_key")),
-                seconds(Json.integer(o, "full_build_s")));
+                seconds(Json.integer(o, "full_build_s")), variantOf(Json.string(o, "variant")));
+    }
+
+    /** heavenfall (A16): a record's variant, read leniently (a name that is not letters and digits is the default). */
+    private static String variantOf(String name) {
+        return name != null && name.matches("[A-Za-z0-9]{1,24}") ? name : "";
     }
 
     /**

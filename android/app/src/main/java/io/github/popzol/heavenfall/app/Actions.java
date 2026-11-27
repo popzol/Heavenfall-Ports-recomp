@@ -46,7 +46,7 @@ final class Actions {
         JobPaths paths = Locations.paths(a, found.gameFile, found.updateFile, choice.xx ? found.xxFile : null);
         try {
             return UpdateService.start(a, new UpdateRequest(edition.id, paths, facts.appVersion, choice.xx, choice.forceMod,
-                    choice.forceBuild, 0));
+                    choice.forceBuild, 0, facts.options.variant()));   // heavenfall (A16): the options' variant
         } catch (IllegalArgumentException e) {
             // the request is not valid (the app's version could not be read): nothing starts
             Toast.makeText(a, Texts.resolve(a, "hf_fail_unexpected"), Toast.LENGTH_LONG).show();
@@ -165,17 +165,19 @@ final class Actions {
     // BEGIN heavenfall (A22): controllers
     /**
      * More > Controllers. The controllers' own options (Controls > Controller: the buttons, the map) live in the game's
-     * options, so the one place that opens them is this function: today it says how to get there and offers Android's
-     * Bluetooth settings; the options-only start (Home's Options, A15 / A16) points it at the options' Controller page.
+     * options, so the one place that opens them is this function: it opens the options (the options-only start of Home's
+     * Options, or the game's own panel when the game is open) on the Controller page (A16).
      */
     static void openControllerOptions(Activity a) {
-        java.util.List<String> names = ConnectedPads.names();
-        io.github.popzol.heavenfall.Text connected = io.github.popzol.heavenfall.PadDevices.connectedLine(names);
-        String body = Texts.resolve(a, ScreenTexts.PAD_TEXT) + "\n\n"
-                + Texts.resolve(a, connected == null ? ScreenTexts.PAD_NONE : connected);
-        HeavenfallScreens.notice(a, Texts.resolve(a, ScreenTexts.PAD_TITLE), body,
-                new HeavenfallScreens.Choice(Texts.resolve(a, ScreenTexts.BLUETOOTH), true, () -> openBluetoothSettings(a)),
-                new HeavenfallScreens.Choice(Texts.resolve(a, ScreenTexts.CLOSE), false, null));
+        // (A16) the options' own Controller page: the controllers connected, Connect a controller (Android's Bluetooth
+        // settings), the buttons and the map. With the game open, its own panel comes up on that page.
+        String page = io.github.popzol.heavenfall.OptionsLaunch.CONTROLLER_PAGE;
+        String row = io.github.popzol.heavenfall.OptionsLaunch.CONTROLLER_ROW;
+        if (GameOpen.isOpen() && HeavenfallScreens.openOptionsInGameAt(page, row)) {
+            a.finish();
+            return;
+        }
+        a.startActivity(HeavenfallScreens.optionsIntent(a, page, row));
     }
 
     /** Android's Bluetooth settings, where a controller is paired (no permission is needed to open them). */

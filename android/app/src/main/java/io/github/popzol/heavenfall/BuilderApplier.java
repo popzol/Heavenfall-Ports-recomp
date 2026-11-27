@@ -22,8 +22,16 @@ public final class BuilderApplier implements ModApplier {
     @Override
     public Applied apply(JobPaths paths, File set, File shared, boolean withXx, Control control, Fraction progress)
             throws UpdateException {
+        return apply(paths, set, null, shared, withXx, control, progress);
+    }
+
+    // heavenfall (A16): the variant's set over the default's
+    @Override
+    public Applied apply(JobPaths paths, File set, File variant, File shared, boolean withXx, Control control,
+                         Fraction progress) throws UpdateException {
         ModSwap swap = new ModSwap(paths.modDir, paths.staging, new File(paths.modDir.getParentFile(), LauncherMod.OLD));
-        ModBuilder.Request request = new ModBuilder.Request(inputs.apply(set), inputs.apply(paths.gameDump),
+        ModBuilder.Request request = new ModBuilder.Request(inputs.apply(set), variant == null ? null : inputs.apply(variant),
+                inputs.apply(paths.gameDump),
                 inputs.apply(paths.updateDump), withXx && paths.xxDump != null ? inputs.apply(paths.xxDump) : null,
                 shared == null ? null : inputs.apply(shared), swap, true);
         try {
