@@ -5,7 +5,7 @@
  *
  * Use: patchset_open, bind every source (patchset_bind_dump, and for a set made with a second game, format 2 to 4,
  * patchset_bind_second_dump; for a set that reads the release's shared file, format 3 or 4, patchset_bind_shared; for
- * a set whose code comes from the update, format 4, patchset_bind_update; or patchset_bind by hand), then for each
+ * a set whose code comes from the update, format 4 or 5, patchset_bind_update; or patchset_bind by hand), then for each
  * file patchset_file_info / patchset_file_size and
  * patchset_apply_file, which streams the file's bytes to the TitleOut. An ARC comes out with its changed entries
  * deflated by the one vendored deflate (zlib_mini.c), so a run on the PC and a run on the console give the same bytes.
@@ -29,16 +29,21 @@
                                      * file, the source stamp: the newest format of the 3DS app's sets */
 #define PS_FORMAT_UPDATE 4          /* a release's set for the recompiled game: format 3's, its executable and
                                      * exheader made from MH4U's update, the mod's root files too, no title-build
-                                     * slot: the newest format this applier reads */
+                                     * slot */
+#define PS_FORMAT_DELTA 5           /* a variant's set for the recompiled game: format 4's holding only what differs from
+                                     * a base set (a set of format 4), applied over that set's files: the newest format
+                                     * this applier reads */
 #define PS_HEADER_SIZE 0x80u
 #define PS_HEADER2_SIZE 0x100u      /* format 2's header */
 #define PS_HEADER4_SIZE 0x140u      /* format 4's: format 3's, then the update's title id and ExeFS superblock hash */
+#define PS_HEADER5_SIZE 0x1A0u      /* format 5's: format 4's, then the base set's SHA-256 and file name */
+#define PS_BASE_NAME_SIZE 0x40u     /* the base set's file name in the header, NUL terminated */
 #define PS_NONE 0xFFFFFFFFu
 
 /* A RomFS file of MH4U; its exheader; its executable (format 4: the update's exheader, as it is, and executable); a
  * RomFS file of the second game (format 2 to 4); a file of the release's shared file (format 3 or 4), read whole. */
 enum { PS_SRC_FILE = 0, PS_SRC_EXHEADER = 1, PS_SRC_CODE = 2, PS_SRC_SECOND = 3, PS_SRC_SHARED = 4 };
-enum { PS_FILE_PLAIN = 0, PS_FILE_ARC = 1 };
+enum { PS_FILE_PLAIN = 0, PS_FILE_ARC = 1, PS_FILE_REMOVE = 2 /* format 5: the base set's file is not in the mod */ };
 /* Flags of patchset_apply_file. */
 enum {
     PS_VERIFY_OUTPUT = 1,   /* hash what the set's operations produce (a plain file, an ARC's changed entries) */
@@ -77,7 +82,7 @@ typedef struct {
 
 /* Opens the set of `size` bytes behind `handle`: parses the header and tables (format 2's inflated, then freed). With
  * `check`, reads all of it once and compares its SHA-256 with the header's. TITLE_E_FORMAT for a set that is not one,
- * of a format version past PS_FORMAT_UPDATE, cut or damaged; TITLE_E_PATH for a format 4 set naming a file outside
+ * of a format version past PS_FORMAT_DELTA, cut or damaged; TITLE_E_PATH for a format 4 or 5 set naming a file outside
  * the mod's folder (an absolute path, a "." or ".." component, a backslash, a colon, a control byte); TITLE_E_IO;
  * TITLE_E_MEM. */
 int patchset_open(Patchset **ps, TitleRead read, void *ctx, void *handle, uint64_t size, int check);
@@ -89,7 +94,7 @@ int patchset_open_files(Patchset **ps, TitleRead read, void *ctx, void *handle, 
                         const char *const *paths, size_t npaths);
 void patchset_close(Patchset *ps);
 
-int patchset_format(const Patchset *ps);                 /* PS_FORMAT to PS_FORMAT_UPDATE */
+int patchset_format(const Patchset *ps);                 /* PS_FORMAT to PS_FORMAT_DELTA */
 int patchset_region(const Patchset *ps);                 /* REGION_EUR or REGION_USA */
 const char *patchset_edition(const Patchset *ps);
 const char *patchset_version(const Patchset *ps);
@@ -104,10 +109,24 @@ int patchset_second_game(const Patchset *ps, uint64_t *title_id, uint8_t romfs_h
 /* 1 for a set that reads the release's shared file (format 3 or 4), giving the file's SHA-256 and size when asked: the
  * app has it on the card, checked against that hash, before the set's title is made; 0 otherwise. */
 int patchset_shared(const Patchset *ps, uint8_t sha256[32], uint64_t *size);
-/* 1 for a set whose code comes from MH4U's update (format 4), giving the update's title id (0004000E00126300 USA,
+/* 1 for a set whose code comes from MH4U's update (format 4 or 5), giving the update's title id (0004000E00126300 USA,
  * 0004000E00126100 EUR) and its ExeFS superblock hash (the NCCH header's 0x1C0-0x1E0: the update's revision) when
  * asked; 0 otherwise. */
 int patchset_update(const Patchset *ps, uint64_t *title_id, uint8_t exefs_hash[32]);
+/* 1 for a set that is a difference (format 5), giving the file name of its base set (PS_BASE_NAME_SIZE bytes, NUL
+ * terminated) and the SHA-256 of that whole file when asked; 0 otherwise. The caller applies the base set first (every
+ * file of it into the mod's folder), then this set over it: each file of this set written replaces the base's, and a
+ * PS_FILE_REMOVE record is a file to delete from the folder (patchset_apply_file refuses it: TITLE_E_ARG). A caller
+ * that has both sets open skips the base files that patchset_find_file finds in this one, which would only be
+ * written twice. */
+int patchset_base(const Patchset *ps, char name[PS_BASE_NAME_SIZE], uint8_t sha256[32]);
+/* Reads the base set's whole file (`size` bytes behind `handle`, read with the set's callback and context) and compares
+ * its SHA-256 with the one this set names: TITLE_E_BASE for another file, TITLE_E_IO; TITLE_OK for a set that is not a
+ * difference too (nothing to check). A caller that hashed the file while it was downloaded compares that hash with
+ * patchset_base's instead. */
+int patchset_check_base(const Patchset *ps, TitleRead read, void *ctx, void *handle, uint64_t size);
+/* The index of the file of this set named `path`, or -1 (PS_NONE as size_t is not used: a signed result). */
+long patchset_find_file(const Patchset *ps, const char *path);
 /* Format 3's and 4's source stamp (32 bytes; all zeros: none) and flags (PS_FLAG_*). */
 const uint8_t *patchset_stamp(const Patchset *ps);
 uint32_t patchset_flags(const Patchset *ps);

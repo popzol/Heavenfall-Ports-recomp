@@ -22,7 +22,8 @@ enum {
     TITLE_E_DAMAGED = -12, /* the dump's RomFS is not what its own hash levels say: a damaged copy (no route helps) */
     TITLE_E_NO_UPDATE = -13,  /* a set for the recompiled game (format 4) bound without the update of its code */
     TITLE_E_NOT_UPDATE = -14, /* the file given as the update is not an update of MH4U (the base game, another title) */
-    TITLE_E_OTHER_UPDATE = -15 /* an update of MH4U, not the one the set was made with (another region or revision) */
+    TITLE_E_OTHER_UPDATE = -15, /* an update of MH4U, not the one the set was made with (another region or revision) */
+    TITLE_E_BASE = -16    /* a set that is a difference (format 5) given another base set than the one it names */
 };
 
 /* An English sentence for a TITLE_* code (a log's or a caller's message); "unknown error" for any other value. */
