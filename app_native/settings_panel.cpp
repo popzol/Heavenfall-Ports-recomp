@@ -357,7 +357,7 @@ int index_of(const char* const (&keys)[N], const std::string& value) {
 
 // ---------------------------------------------------------------- the menu's state
 // (Page: a page one level down from a section's, State::at; MENU.md)
-enum class View { Main, Page, Buttons, ComboEdit, Keyboard, CloseChanges, Restart, Exit, Reset, RemoveDriver, RemoveMod, RemoveCheat,
+enum class View { Main, Page, Buttons, ComboEdit, Keyboard, CloseChanges, Restart, Exit, Home, Reset, RemoveDriver, RemoveMod, RemoveCheat,
                   Conflicts, PadList, PadMap, OpenSite, OpenDiscord, Profiles, ProfileSlot,
                   ColourPreset,  // (1.0.2: Graphics & Audio > Colour > Preset n)
                   Keybinds, KeyCapture, PadCapture, Chat, Friends, ChatOn,  // (the chat's: settings_chat.inc)
@@ -1341,7 +1341,7 @@ void first_page(int page) {
     s.error.clear();
 }
 bool confirmation() {
-    return s.view == View::CloseChanges || s.view == View::Restart || s.view == View::Exit || s.view == View::Reset ||
+    return s.view == View::CloseChanges || s.view == View::Restart || s.view == View::Exit || s.view == View::Home || s.view == View::Reset ||
            s.view == View::RemoveDriver || s.view == View::RemoveMod || s.view == View::RemoveCheat || s.view == View::OpenSite ||
            s.view == View::OpenDiscord || s.view == View::KeyCapture || s.view == View::PadCapture || s.view == View::ChatOn;
 }
@@ -1690,6 +1690,12 @@ void quit_app() {
 
 void restart_app() {
     app_call_activity("restartApp");  // (PhoenixActivity: it waits for this process to end, and opens the app again)
+    quit_app();
+}
+
+// (heavenfall) the same relaunch without the one-time start: Home opens and waits (GameActivity.backToHome)
+void go_home() {
+    app_call_activity("backToHome");
     quit_app();
 }
 
@@ -4205,6 +4211,9 @@ MENU_ENTRY("system", 70, rows_system_70, reset_system_70);
 void rows_system_90(std::vector<Row>& r) {
     header(r, "app.head", tr("The app"));
     action(r, "restart", tr("Restart"), []() { push(View::Restart, "dialog.cancel"); }, true, "restart");
+#ifdef __ANDROID__  // (BEGIN heavenfall: the app's Home: GameActivity.backToHome; a PC has none)
+    action(r, "home", tr("Back to Home"), []() { push(View::Home, "dialog.cancel"); }, true, "home");
+#endif  // END heavenfall
     action(r, "exit", tr("Exit game"), []() { push(View::Exit, "dialog.cancel"); }, true, "exit");
     action(r, "back.game", tr("Back to the game"), []() { ask_close(g_open); }, true, "back");
 }
@@ -5132,6 +5141,13 @@ std::vector<Row> rows_for_view(bool* open) {
         else
             action(r, "dialog.restart", tr("Restart"), []() { restart_app(); });
     }
+    if (s.view == View::Home) {  // (BEGIN heavenfall: as Exit: the unsaved options saved first, if wanted)
+        if (dirty())
+            action(r, "dialog.home", tr("Save and back to Home"), []() {
+                if (save()) go_home();
+            });
+        action(r, dirty() ? "dialog.home.discard" : "dialog.home", tr(dirty() ? "Back to Home without saving" : "Back to Home"), []() { go_home(); });
+    }  // END heavenfall
     if (s.view == View::Exit) {  // (as MHGU's: the unsaved options saved first, if wanted)
         if (dirty())
             action(r, "dialog.exit", tr("Save and exit"), []() {
@@ -5375,6 +5391,8 @@ const Help HELP[] = {
     {"credits", "Shows again the credits that appear when the app opens.", "Muestra otra vez los créditos que aparecen al abrir la app."},
     {"restart", "Closes the game and opens it again, for the options marked *. Save in the game first.",
      "Cierra el juego y lo abre de nuevo, para las opciones marcadas con *. Guarda antes en el juego."},
+    {"home", "Closes the game and opens the app's home screen, where you can play again or change what the app has. Save your hunt in the game first.",
+     "Cierra el juego y abre la pantalla de inicio de la app, donde puedes volver a jugar o cambiar lo que tiene la app. Guarda antes tu cacería en el juego."},
     {"exit", "Closes the game and the app. Save your hunt in the game first.", "Cierra el juego y la app. Guarda antes tu cacería en el juego."},
     {"back", "Closes this menu.", "Cierra este menú."},
     {"ModImport", "Adds a mod from its .zip: a mod for MH4U USA, with a romfs folder, an exefs folder or both, or the 3DS emulators' layout with a 0004000000126300 folder. It is copied into the app: the .zip can be deleted afterwards.",
@@ -6807,6 +6825,7 @@ void touch_panel(bool* open) {
                                : s.view == View::PadCapture ? fmt("Press a controller button for combined button %d (8 seconds)", s_pad_capture_combo + 1)
                                : tr(s.view == View::Restart        ? "Restart the game?"
                                   : s.view == View::Exit         ? "Exit game?"
+                                  : s.view == View::Home         ? "Back to Home?"
                                   : s.view == View::Reset        ? (s.reset_at.find('/') == std::string::npos ? "Reset this section?" : "Reset this page?")
                                   : s.view == View::RemoveDriver ? "Remove this driver?"
                                   : s.view == View::RemoveMod    ? "Remove this mod?"
@@ -6827,6 +6846,7 @@ void touch_panel(bool* open) {
                                  ? tr("Press the controller button you want for it, even one the list doesn't name (a paddle, say).")
                                  : tr(s.view == View::Restart ? "The game closes and opens again. Save your hunt in the game first."
                                       : s.view == View::Exit  ? "The game closes. Save your hunt in the game first: what was not saved there is lost."
+                                      : s.view == View::Home  ? "The game closes and Home opens. What was not saved in the game is lost, such as a quest in progress."
                                       : s.view == View::Reset ? "Its options go back as they come. Nothing changes until you save."
                                       : s.view == View::OpenSite
                                           ? "It opens in your browser. On phones with little memory, Android may close the game, so save in the game first."

@@ -93,6 +93,13 @@ static inline const char* settings_text(int language, const char* english) {
          "El juego se cierra. Guarda antes tu cacería en el juego: lo que no se guardó ahí se pierde."},
         {"Save and exit", "Guardar y salir"},
         {"Exit without saving", "Salir sin guardar"},
+        // (heavenfall) System > Back to Home
+        {"Back to Home", "Volver al inicio"},
+        {"Back to Home?", "¿Volver al inicio?"},
+        {"The game closes and Home opens. What was not saved in the game is lost, such as a quest in progress.",
+         "El juego se cierra y se abre el inicio. Lo que no se guardó en el juego se pierde, como una misión en curso."},
+        {"Save and back to Home", "Guardar y volver al inicio"},
+        {"Back to Home without saving", "Volver al inicio sin guardar"},
         {"Checking for conflicts...", "Buscando conflictos..."},
         {"No conflicts found", "No hay conflictos"},
         // S48: code mods that don't go together (settings_panel.cpp code_conflict_rows)
