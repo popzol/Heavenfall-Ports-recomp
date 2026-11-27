@@ -83,6 +83,7 @@
 #include "controls.h"
 #include "town.h"
 #include "weapon_tree_ui.h"
+#include "yield_table.h"  // heavenfall
 #include "hooks.h"
 #include "imgui.h"
 #include "imgui_internal.h"  // (ImGui::RegisterUserTexture: the players' pictures on the buttons)
@@ -170,6 +171,16 @@ bool lock_on_allowed() {
     if (app_settings_version() != version) version = app_settings_version(), on = app_setting_bool("Controls", "LockOn", true);
     return on;
 }
+
+// BEGIN heavenfall: the gold ring round the target camera's icon ([Controls] LockOnRing in mh4u-app.ini, the settings' Lock-on ring; on
+// unless turned off). Never greyed: Heavenfall has no twin of it
+bool lock_on_ring_shown() {
+    static unsigned version = ~0u;
+    static bool on = true;
+    if (app_settings_version() != version) version = app_settings_version(), on = app_setting_bool("Controls", "LockOnRing", true);
+    return on;
+}
+// END heavenfall
 
 void lock_toggle(const char *by) {
     bool on = lock_on_allowed() && !Port::Hooks::LockOn();
@@ -2174,6 +2185,7 @@ void hud_load(State &s) {
         std::copy(s.hud_at[k], s.hud_at[k] + HUD_V, s.hud_open[k]);
     }
     float hs = (float)atof(game_option_get("hud_size", "100").c_str());  // (the settings' HUD size: hud_rect)
+    if (Port::Yield::On()) hs = 100.0f;  // heavenfall: the HUD size is Heavenfall's, the game draws the parts at the size 1 (yield_table.h)
     g_hud_size = hs > 2.0f ? std::clamp(hs / 100.0f, .6f, 1.0f) : hs > 0 ? std::clamp(hs, .6f, 1.0f) : 1.0f;
 }
 // (1.0.2) a part's own size (- / +, a pinch) and hidden (Hide), shown by the game at once
@@ -4931,7 +4943,7 @@ void item_hint(ImDrawList *dl, const State &s, const Rect &item, float h, float 
 // The target camera's icon while the lock-on is on: a gold ring round it, pulsing while the camera follows a monster
 // (the MHGU port's cue). The icon takes no finger: the padlock that turns the lock-on is L's
 void target_hint(ImDrawList *dl, const Rect &z, float h, float a, uint64_t now) {
-    if (!lock_on_allowed() || !Port::Hooks::LockOn()) return;
+    if (!lock_on_ring_shown() || !lock_on_allowed() || !Port::Hooks::LockOn()) return;  // heavenfall: LockOnRing
     ImVec2 c((z.x0 + z.x1) * .5f, (z.y0 + z.y1) * .5f);
     float r = std::max(z.x1 - z.x0, z.y1 - z.y0) * .5f;
     float p = Port::Hooks::LockOnFollowing() ? .6f + .3f * sinf(now / 1e9f * 4) : .45f;

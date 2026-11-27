@@ -76,8 +76,9 @@ import java.util.regex.Pattern;
  */
 final class Diag {
     private static final String TAG = "MH4U";
-    // (the release key's certificate, SHA-256: a build signed with another key is someone else's)
-    private static final String OFFICIAL_CERT = "8de88d5c5cf89397845ad893b5aab7e7966474ecfd66db757838c32a137cc403";
+    // (the release key's certificate, SHA-256: a build signed with another key is someone else's. heavenfall: Heavenfall's own release
+    // key, the one that signs Heavenfall-android.apk; upstream's was 8de88d5c... and named every Heavenfall release "not an official build", B174)
+    private static final String OFFICIAL_CERT = "571d5912cff77a2be1ed5f419d20906e4a2af7a2a92e7d3a64fce7463d2281fa";
     static final String CRASH_FILE = "java_crash.txt";
 
     private Diag() {}

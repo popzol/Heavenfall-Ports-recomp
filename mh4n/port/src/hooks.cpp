@@ -11,6 +11,7 @@
 #include "gather.h"  // (gather everything in one press, 1.0.1)
 #include "hud_face.h"  // (where Heavenfall's HUD draws the target face, and the HUD size it was made with)
 #include "viewport_region.h"  // (where a 3D view framed by the HUD goes in the wide picture)
+#include "yield_table.h"  // heavenfall: the app's settings that yield to Heavenfall's code mod
 
 #include <algorithm>
 #include <atomic>
@@ -359,7 +360,11 @@ float ParseAspect(const std::string& v) {
     return std::max(0.0f, std::strtof(v.c_str(), nullptr));
 }
 
-void Set(Options& o, const std::string& key, const std::string& value) {
+void Set(Options& o, const std::string& key, const std::string& player_value) {
+    // BEGIN heavenfall: while Heavenfall's code mod is on, the app's settings it also has take their neutral value (the
+    // player's stay in mh4u.ini; yield_table.h)
+    const std::string value = Port::Yield::Apply(key, player_value);
+    // END heavenfall
     if (key == "fps") {
         o.fps_cap = std::max(0.0f, std::strtof(value.c_str(), nullptr));
     } else if (key == "pace") {
@@ -581,6 +586,15 @@ Options LoadOptions(std::vector<std::string>& log) {
             Set(o, key, value);
         }
     }
+    // BEGIN heavenfall: Heavenfall's code mod is on: its settings are the ones that count. Every setting of the table that
+    // the app also has is set to its neutral value, even one mh4u.ini does not have (the weapon tree is on unless said)
+    if (Port::Yield::On()) {
+        for (const Port::Yield::Entry& e : Port::Yield::kTable) Set(o, e.key, e.neutral);
+        log.push_back("Heavenfall's code mod is on: the app's settings it also has (HUD size, damage numbers, monsters on the map, "
+                      "weapon tree, hold to gather, gather everything, send all, flexible cancel, sharpen cancel, rewards "
+                      "without limit, skip the quest's end, field of view) do not act");
+    }
+    // END heavenfall
     if (Gather::On()) log.push_back("gather everything in one press: on");
     return o;
 }
@@ -4287,7 +4301,10 @@ void ScrollItemBar(int steps) {
     item_steps_asked = std::clamp(now + steps, -4, 4);
 }
 
-bool SetOption(const std::string& key, const std::string& value) {
+bool SetOption(const std::string& key, const std::string& player_value) {
+    // BEGIN heavenfall: as in Set (a yielded setting changed while the game runs stays neutral)
+    const std::string value = Port::Yield::Apply(key, player_value);
+    // END heavenfall
     if (HuntAids::SetOption(key, value)) {  // monsters_on_map, damage_numbers: taken at the next frame
         return true;
     }

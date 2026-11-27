@@ -308,6 +308,13 @@ std::vector<std::string> content_mods_found_off() {
 }
 
 bool content_mod_is_launcher(const std::string& name) { return strcasecmp(name.c_str(), kLauncherMod) == 0; }
+// BEGIN heavenfall
+bool content_launcher_code_mod_on(const std::vector<mh4n::mods::Mod>& list) {
+    for (const auto& m : list)
+        if (m.on && m.code && content_mod_is_launcher(m.name)) return true;
+    return false;
+}
+// END heavenfall
 
 ModSwitch content_mod_switch(const mh4n::mods::Mod& mod, bool on) {
     if (content_mod_is_launcher(mod.name)) return on ? ModSwitch::OK : ModSwitch::LAUNCHER_STAYS_ON;

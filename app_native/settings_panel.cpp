@@ -81,6 +81,7 @@
 #include "settings_locale.h"
 #include "shared_screens.h"
 #include "touch.h"
+#include "yield_table.h"  // heavenfall: the app's settings that yield to Heavenfall's code mod
 #include "ui.h"
 #include "verify_files.h"
 
@@ -234,6 +235,7 @@ struct Draft {
     bool haptics = true;
     bool long_press_hide = true;  // [Controls] LongPressHide: a long press on an empty spot hides the touch controls (touch.cpp)
     bool lock_on = true;  // [Controls] LockOn: the Lock-on button, a pad's right stick click (touch.cpp)
+    bool lock_on_ring = true;  // heavenfall: [Controls] LockOnRing: the gold ring round the target camera's icon (touch.cpp target_hint)
     bool gyro_aim = false;  // [Controls] GyroAim, GyroSensitivity (tenths: 2..30): the gyro's aim (controls.cpp)
     int gyro_sens = 10;
     int language = 0, theme = THEME_HUNTER, menu_scale = 100;
@@ -369,6 +371,7 @@ struct Row;
 void control_profile_row(std::vector<Row>& r);  // (the Controls tab's link to the control profiles: further down)
 void button_images_row(std::vector<Row>& r);    // (...and to the buttons' pictures)
 void keyboard_mouse_rows(std::vector<Row>& r);   // (S14: the keyboard and the mouse, further down)
+void yield_mark(std::vector<Row>& rows, size_t from);  // heavenfall: grey the rows Heavenfall's code mod sets (settings_yield.inc)
 struct Row {
     std::string id, title, value;
     std::string key, help;  // its option's name (the explanation: HELP), or an explanation of its own
@@ -528,7 +531,15 @@ bool menu_page(const char* id, const char* title, const char* parent, int order,
 }
 bool menu_entry(const char* page, int order, std::function<void(std::vector<Row>&)> rows, std::function<void()> reset = {},
                 std::function<bool()> shown = {}) {
-    menu_entries().push_back({page, order, std::move(rows), std::move(reset), std::move(shown)});
+    // BEGIN heavenfall: the rows Heavenfall's code mod sets are greyed (settings_yield.inc)
+    menu_entries().push_back({page, order,
+                              [inner = std::move(rows)](std::vector<Row>& r) {
+                                  const size_t from = r.size();
+                                  inner(r);
+                                  yield_mark(r, from);
+                              },
+                              std::move(reset), std::move(shown)});
+    // END heavenfall
     return true;
 }
 #define MENU_CAT2(a, b) a##b
@@ -951,6 +962,7 @@ Draft load() {
     d.town = std::max(0, index_of(TOWN_KEYS, app_setting("Controls", "TownMenu", "select")));
     d.deadzone = std::clamp(app_setting_int("Controls", "Deadzone", 10), 0, 30);
     d.lock_on = app_setting_bool("Controls", "LockOn", true);
+    d.lock_on_ring = app_setting_bool("Controls", "LockOnRing", true);  // heavenfall
     d.gyro_aim = app_setting_bool("Controls", "GyroAim", false);
     d.gyro_sens = std::clamp((int)std::lround(std::strtof(app_setting("Controls", "GyroSensitivity", "1.0").c_str(), nullptr) * 10), 2, 30);
     d.binds = controls_read_binds();
@@ -1187,6 +1199,7 @@ bool save() {
     app_setting_set("Controls", "TownMenu", TOWN_KEYS[d.town]);
     app_setting_set_int("Controls", "Deadzone", d.deadzone);
     app_setting_set("Controls", "LockOn", d.lock_on ? "on" : "off");
+    app_setting_set("Controls", "LockOnRing", d.lock_on_ring ? "on" : "off");  // heavenfall
     app_setting_set("Controls", "GyroAim", d.gyro_aim ? "on" : "off");
     for (int k = 0; k < kCombos; k++)
         app_setting_set("Controls", ("Combo" + std::to_string(k + 1) + "Pad").c_str(), controls_combo_pad_key(d.combo_pad[k]));
@@ -1830,6 +1843,7 @@ void note(std::vector<Row>& rows, const std::string& id, const std::string& text
     r.enabled = false;
     rows.push_back(std::move(r));
 }
+#include "settings_yield.inc"  // heavenfall
 // A text of the draft, typed on the keyboard; shown: its row's value. check: why a text can't be (empty always can)
 void add_text(std::vector<Row>& rows, const char* id, const char* name, std::string* value, int filter, size_t capacity,
               const char* key, const std::string& shown, const std::string& hint,
@@ -3016,7 +3030,8 @@ void program_mod_rows(std::vector<Row>& r, const std::vector<Draft::ModRow>& mod
         row.title = fmt("%s replaces the game's program", m.name.c_str());
         row.value = "?";
         row.ink = theme().warn;
-        row.help = tr("Mods like Heavenfall bring the whole program with their own code. Export your save before trying one (Your game, Export save): it can keep items and settings of the mod that the game without it doesn't read. Build the code library again with every new version of the mod or when you change its installer's options. Keep the app's cheats off with it. Its own frame-rate, aspect-ratio and single-screen options can clash with the port's.");
+        // heavenfall: the last sentences say what is true with Heavenfall (the yield table, settings_yield.inc)
+        row.help = tr("Mods like Heavenfall bring the whole program with their own code. Export your save before trying one (Your game, Export save): it can keep items and settings of the mod that the game without it doesn't read. Build the code library again with every new version of the mod or when you change its installer's options. The app's settings that the mod also has are greyed here and say where to set them in the game. The app's Cheats page is hidden and its cheat codes do not run while the mod is on.");
         row.enabled = true;
         row.activate = []() {};
         r.push_back(std::move(row));
@@ -3305,13 +3320,15 @@ MENU_PAGE("mods/list", "Mods", "mods", 10, {}, [](Row& r) {
     r.help = say("Mods load from top to bottom: where two change the same file, the later one is used. They load when the game starts.",
                  "Los mods se cargan de arriba abajo: donde dos cambian el mismo archivo, se usa el de más abajo. Se cargan al iniciar el juego.");
 });
-MENU_PAGE("mods/cheats", "Cheats", "mods", 20, {}, [](Row& r) {
+// BEGIN heavenfall: the cheat codes are Heavenfall's own while its code mod is on: the page is hidden and the codes do not run
+MENU_PAGE("mods/cheats", "Cheats", "mods", 20, []() { return !heavenfall_yields(); }, [](Row& r) {
     int on = 0;
     for (char c : s.draft.cheats) on += c != 0;
     r.value = s.draft.cheats.empty() ? std::string(tr("No cheats")) : fmt("%d on", on);
     r.help = say("Cheats act from the game's next frame once saved. Online: only use them when everyone in the room agrees to it.",
                  "Los trucos actúan desde el próximo cuadro del juego al guardar. En línea: úsalos solo si todos en la sala están de acuerdo.");
 });
+// END heavenfall
 MENU_PAGE("mods/dlc", "DLC and event quests", "mods", 30);  // (1.0: the qol group's, S37)
 MENU_PAGE("mods/heavenfall", "Heavenfall", "mods", 40);     // (1.0: the mods group's, S45)
 MENU_PAGE("mods/textures", "Texture packs", "mods", 50);    // (1.0: S26)
@@ -3408,6 +3425,12 @@ void reset_controls_50() {
 MENU_ENTRY("controls", 50, rows_controls_50, reset_controls_50);
 void rows_controls_60(std::vector<Row>& r) {
     add_bool(r, "lock_on", "Lock-on", &s.draft.lock_on, "LockOn");  // (the MHGU port's name)
+    // BEGIN heavenfall: the gold ring round the target camera's icon while the lock-on is on (touch.cpp target_hint); a switch of the
+    // app's own, never greyed: Heavenfall has no twin of it
+    add_bool(r, "lock_on.ring", "Lock-on ring", &s.draft.lock_on_ring, "LockOnRing");
+    r.back().help = en_es("The gold ring round the target camera's icon on the main screen while the lock-on is on. Off: no ring; the lock-on itself still works.",
+                          "El anillo dorado alrededor del icono de la cámara de objetivo en la pantalla principal mientras el fijar objetivo está activo. Apagado: sin anillo; el fijar objetivo sigue funcionando.");
+    // END heavenfall
     // (1.0.1.1: a bow's shot goes to the monster as it is let go; mh4u.ini bow_aim, on unless off: mh4n hooks.cpp
     // BowAimStep, taken at the game's next frame)
     add_switch(r, "bow_aim", en_es("Bow aims at the monster", "El arco apunta al monstruo"), &s.draft.bow_aim, "bow_aim");
@@ -3423,6 +3446,7 @@ void rows_controls_60(std::vector<Row>& r) {
 }
 void reset_controls_60() {
     s.draft.lock_on = defaults().lock_on;
+    s.draft.lock_on_ring = defaults().lock_on_ring;  // heavenfall
     s.draft.bow_aim = defaults().bow_aim;
 }
 MENU_ENTRY("controls", 60, rows_controls_60, reset_controls_60);
@@ -4979,6 +5003,7 @@ std::vector<Row> rows_for_view(bool* open) {
                 row.value = tr(on ? "On" : "Off");
                 row.toggle = on;
                 r.push_back(std::move(row));
+                yield_mark(r, r.size() - 1);  // heavenfall: the weapon tree's button yields to Heavenfall's Smithy View
             }
         }
         header(r, "tc.head", tr("Combined buttons"));
@@ -6831,7 +6856,7 @@ void touch_panel(bool* open) {
                                   : s.view == View::RemoveMod    ? "Remove this mod?"
                                   : s.view == View::RemoveCheat  ? "Remove this cheat?"
                                   : s.view == View::OpenSite     ? "Open the project's page?"
-                                  : s.view == View::OpenDiscord  ? "Open the community's Discord?"
+                                  : s.view == View::OpenDiscord  ? "Open the Discord of the original 4u-native?"
                                                                  : "Unsaved changes");
         std::string detail = s.view == View::ChatOn ? chat_on_detail()
                              : s.view == View::RemoveDriver
@@ -6851,7 +6876,7 @@ void touch_panel(bool* open) {
                                       : s.view == View::OpenSite
                                           ? "It opens in your browser. On phones with little memory, Android may close the game, so save in the game first."
                                       : s.view == View::OpenDiscord
-                                          ? "It opens in your browser or the Discord app. On phones with little memory, Android may close the game, so save in the game first."
+                                          ? "It is the original project's community, not Heavenfall's. It opens in your browser or the Discord app. On phones with little memory, Android may close the game, so save in the game first."
                                           : "Save them before closing?");
         float size = std::floor(f * 1.25f), y = top + pad * 1.5f;
         diamond(dl, ImVec2(cx, y + f * .2f), f * .26f, k.rule);

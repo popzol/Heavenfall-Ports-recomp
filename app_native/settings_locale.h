@@ -106,8 +106,8 @@ static inline const char* settings_text(int language, const char* english) {
         {"Code mods clash: %s, %s", "Mods de código que chocan: %s, %s"},
         // S45/S47: a mod that brings the whole program (settings_panel.cpp program_mod_rows)
         {"%s replaces the game's program", "%s reemplaza el programa del juego"},
-        {"Mods like Heavenfall bring the whole program with their own code. Export your save before trying one (Your game, Export save): it can keep items and settings of the mod that the game without it doesn't read. Build the code library again with every new version of the mod or when you change its installer's options. Keep the app's cheats off with it. Its own frame-rate, aspect-ratio and single-screen options can clash with the port's.",
-         "Mods como Heavenfall traen el programa entero con código propio. Exporta tu partida antes de probar uno (Tu partida, Exportar partida): puede guardar objetos y opciones del mod que el juego sin él no lee. Vuelve a hacer la librería de código con cada versión nueva del mod o cuando cambies las opciones de su instalador. Deja apagados los trucos de la app con él. Sus propias opciones de FPS, relación de aspecto y pantalla única pueden chocar con las del port."},
+        {"Mods like Heavenfall bring the whole program with their own code. Export your save before trying one (Your game, Export save): it can keep items and settings of the mod that the game without it doesn't read. Build the code library again with every new version of the mod or when you change its installer's options. The app's settings that the mod also has are greyed here and say where to set them in the game. The app's Cheats page is hidden and its cheat codes do not run while the mod is on.",
+         "Mods como Heavenfall traen el programa entero con código propio. Exporta tu partida antes de probar uno (Tu partida, Exportar partida): puede guardar objetos y opciones del mod que el juego sin él no lee. Vuelve a hacer la librería de código con cada versión nueva del mod o cuando cambies las opciones de su instalador. Los ajustes de la app que el mod también tiene salen en gris aquí y dicen dónde ajustarlos en el juego. La página de trucos de la app se esconde y sus códigos de trucos no se ejecutan mientras el mod esté activo."},
         {"%s patches the game's code, but %s replaces that code (as Heavenfall does): the patch lands on the other mod's code and breaks it. Turn one of them off.",
          "%s parchea el código del juego, pero %s reemplaza ese código (como hace Heavenfall): el parche cae sobre el código del otro mod y lo rompe. Apaga uno de los dos."},
         {"%s and %s both replace the game's code: only %s's runs. Turn one of them off.",
@@ -215,6 +215,7 @@ static inline const char* settings_text(int language, const char* english) {
         {"Item bar arrows", "Flechas de la barra de objetos"},
         {"Stick or D-pad: move", "Palanca o cruceta: mover"},
         {"Lock-on", "Fijar objetivo"},
+        {"Lock-on ring", "Anillo de fijar objetivo"},  // heavenfall
         {"Stick dead zone", "Zona muerta de las palancas"},
         {"Keyboard", "Teclado"},
         {"W A S D move, Shift walks, I J K L turn the camera.", "W A S D mueven, Mayús camina, I J K L giran la cámara."},
@@ -499,9 +500,9 @@ static inline const char* settings_text(int language, const char* english) {
         {"Open the project's page?", "¿Abrir la página del proyecto?"},
         {"It opens in your browser. On phones with little memory, Android may close the game, so save in the game first.",
          "Se abre en el navegador. En teléfonos con poca memoria, Android puede cerrar el juego: guarda antes en el juego."},
-        {"Open the community's Discord?", "¿Abrir el Discord de la comunidad?"},
-        {"It opens in your browser or the Discord app. On phones with little memory, Android may close the game, so save in the game first.",
-         "Se abre en el navegador o en la app de Discord. En teléfonos con poca memoria, Android puede cerrar el juego: guarda antes en el juego."},
+        {"Open the Discord of the original 4u-native?", "¿Abrir el Discord del 4u-native original?"},  // heavenfall: it is not Heavenfall's
+        {"It is the original project's community, not Heavenfall's. It opens in your browser or the Discord app. On phones with little memory, Android may close the game, so save in the game first.",
+         "Es la comunidad del proyecto original, no la de Heavenfall. Se abre en el navegador o en la app de Discord. En teléfonos con poca memoria, Android puede cerrar el juego: guarda antes en el juego."},
         {"Open", "Abrir"},
         {"Added: %s. It changes the game's code: checking the code library...",
          "Agregado: %s. Cambia el código del juego: comprobando la librería de código..."},
