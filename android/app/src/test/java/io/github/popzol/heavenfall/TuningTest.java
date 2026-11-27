@@ -59,6 +59,28 @@ public class TuningTest {
     }
 
     /**
+     * Catches (A20) the keep-alive numbers going back into code, and a table that would hide a mistake: no table, a brand in
+     * capitals (the match is on lower case), an empty list, a wait of zero or of an hour for a stop the system gives
+     * seconds for.
+     */
+    @Test
+    public void keepAliveTable() {
+        Tuning.KeepAlive k = Support.tuning().keepAlive;
+        assertTrue(k.cleanerBrands.contains("infinix") && k.cleanerBrands.contains("samsung"));
+        assertTrue(k.cleanerWords.contains("swip"));
+        assertTrue(k.systemStopWaitMs >= 1000 && k.systemStopWaitMs <= 10_000);
+        assertTrue("the player's Cancel waits longer than the system's seconds", k.cancelStopWaitMs > k.systemStopWaitMs);
+        assertTrue(k.autoResumeMax >= 1 && k.logRuns == 3);
+        refused(with("\"keep_alive\"", "\"keep_awake\""));
+        refused(with("\"infinix\"", "\"Infinix\""));
+        refused(with("[\"clean\", \"swip\"]", "[]"));
+        refused(with("\"system_stop_wait_s\": 3", "\"system_stop_wait_s\": 0"));
+        refused(with("\"system_stop_wait_s\": 3", "\"system_stop_wait_s\": 3600"));
+        refused(with("\"log_runs\": 3", "\"log_runs\": 0"));
+        refused(with("\"auto_resume_max\": 3", "\"auto_resume_max\": \"3\""));
+    }
+
+    /**
      * Catches a heat table that would hide a mistake: no table, a battery list out of order or of another length than its
      * shares, a share that rises with the heat, a share over 100, text for a number.
      */

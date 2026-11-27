@@ -79,6 +79,11 @@ public final class PhoneReader {
         f.job = PhoneFacts.effectiveJob(UpdateService.running() ? HomeModel.Job.RUNNING : HomeModel.Job.NONE,
                 UpdateService.jobState(c));
         f.gameOpen = io.github.popzol.heavenfall.GameOpen.isOpen();
+        // a build the phone cut: how the app's processes ended goes into the builder's log (once), and Home learns how the
+        // last run ended (it goes on by itself when the phone cut it) and what the builder says of its last failure
+        HeavenfallBridge.noteKilledBuild(c);
+        f.buildStop = HeavenfallBridge.lastBuildStop(c);
+        f.lastBuildFailure = HeavenfallBridge.lastBuildFailure(c);
         return f;
     }
 

@@ -829,8 +829,12 @@ final class Diag {
             if (prev2.isFile()) section(out, prev2, "two sessions before", HEAD_PREV2, TAIL_PREV2);
             File imported = new File(home, "save_import.txt");  // (Import save's last try: where from, which game, what happened)
             if (imported.isFile()) section(out, imported, "the last save import", 0, 64 << 10);
-            File built = new File(home, "builder_log.txt");  // (the phone builder's last run: its stages, heat and battery)
-            if (built.isFile()) section(out, built, "the last code build", 64 << 10, 192 << 10);
+            // BEGIN heavenfall: the phone builder's last runs (its stages, heat and battery), the newest last
+            for (File built : io.github.popzol.heavenfall.RunLogs.existing(home, KeepAlive.LOG, io.github.popzol.heavenfall.app.Config.tuning(c).keepAlive.logRuns)) {
+                boolean newest = built.getName().equals(KeepAlive.LOG);
+                section(out, built, newest ? "the last code build" : "an earlier code build (" + built.getName() + ")", 64 << 10, newest ? 192 << 10 : 96 << 10);
+            }
+            // END heavenfall
             List<String> sys = systemLog(c, 300, false);
             w(out, "\n===== the system log: this app's warnings and errors (logcat, the last " + sys.size() + ") =====\n");
             for (String l : sys) w(out, l + "\n");

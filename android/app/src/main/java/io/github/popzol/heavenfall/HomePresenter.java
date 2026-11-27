@@ -76,9 +76,12 @@ public final class HomePresenter {
         public final Text versions;
         /** A line under the bar while a job runs; null otherwise. */
         public final Text hint;
+        /** The one-time tip about the phone's cleaner, under the hint of a running build; null otherwise. */
+        public final Text tip;
 
         Screen(Text state, List<HomeModel.Block> blocks, List<Text> notes, HomeModel.Block failure, Bar bar, Button main,
-               Button play, Button discard, Button more, Button cancel, Text versions) {
+               Button play, Button discard, Button more, Button cancel, Text versions, Text tip) {
+            this.tip = tip;
             this.discard = discard;
             this.versions = versions;
             this.hint = bar != null ? ScreenTexts.JOB_HINT : null;
@@ -117,20 +120,21 @@ public final class HomePresenter {
                                  boolean cancelling) {
         Button more = new Button(new Text("hf_btn_more"), true, Command.OPEN_MORE);
         Text versions = ScreenTexts.versions(in.appVersion, in.installed);
-        if (out.button == null) return running(out, progress, more, cancelling, versions);
-        HomeModel.Block failure = startsJob(out.action) ? failure(progress) : null;
+        if (out.button == null) return running(out, in, progress, more, cancelling, versions);
+        HomeModel.Block failure = startsJob(out.action) ? failure(progress, in) : null;
         List<HomeModel.Block> blocks = new ArrayList<>();
         if (out.action == HomeModel.Action.SET_UP) {
             if (!out.problems.isEmpty()) blocks.add(out.problems.get(0));
         } else {
             blocks.addAll(out.blocks);
+            if (out.action == HomeModel.Action.RESUME) blocks.addAll(in.resumeHeld);   // (why Home did not go on by itself)
         }
         Command command = commandFor(out.action, asksToAllowInstalls(in, canInstall));
         Button main = new Button(out.button, out.enabled, command);
         Button play = out.canPlay && out.action != HomeModel.Action.PLAY
                 ? new Button(new Text("hf_btn_play"), true, Command.PLAY) : null;
         Button discard = out.canDiscard ? new Button(new Text("hf_btn_discard"), true, Command.DISCARD_JOB) : null;
-        return new Screen(out.state, blocks, out.notes, failure, null, main, play, discard, more, null, versions);
+        return new Screen(out.state, blocks, out.notes, failure, null, main, play, discard, more, null, versions, null);
     }
 
     /** The big button starts (or goes on with) an update job: the last job's failure is shown above it. */
@@ -147,19 +151,27 @@ public final class HomePresenter {
         }
     }
 
-    private static Screen running(HomeModel.Output out, JobProgress progress, Button more, boolean cancelling,
-                                  Text versions) {
+    private static Screen running(HomeModel.Output out, HomeModel.Input in, JobProgress progress, Button more,
+                                  boolean cancelling, Text versions) {
         Text counter = progress.stepCount > 0
                 ? new Text("hf_bar_step", String.valueOf(progress.stepNumber), String.valueOf(progress.stepCount)) : null;
         Bar bar = new Bar(progress.permille, progress.state, counter, TimeLeft.of(progress.msLeft));
         Button cancel = cancelling ? new Button(new Text("hf_btn_stopping"), false, Command.NONE)
                 : new Button(new Text("hf_btn_cancel"), true, Command.CANCEL_JOB);
-        return new Screen(out.state, Collections.<HomeModel.Block>emptyList(), out.notes, null, bar, null, null, null,
-                more, cancel, versions);
+        List<Text> notes = new ArrayList<>();
+        if (in.autoResumed) notes.add(ScreenTexts.JOB_RESUMED);   // (Home went on with the build the phone cut)
+        notes.addAll(out.notes);
+        Text tip = in.cleanerTip && progress.step == UpdatePlan.StepKind.BUILD ? ScreenTexts.JOB_TIP_LOCK : null;
+        return new Screen(out.state, Collections.<HomeModel.Block>emptyList(), notes, null, bar, null, null, null,
+                more, cancel, versions, tip);
     }
 
-    private static HomeModel.Block failure(JobProgress p) {
-        if (p == null || (p.phase != JobProgress.Phase.FAILED && p.phase != JobProgress.Phase.CANCELLED)) return null;
+    private static HomeModel.Block failure(JobProgress p, HomeModel.Input in) {
+        if (p == null || (p.phase != JobProgress.Phase.FAILED && p.phase != JobProgress.Phase.CANCELLED)) {
+            // (the app was started again after a build failed: only the builder's own record is left to say why)
+            Text last = BuildFailures.lastRecord(in.lastBuildFailure);
+            return last == null ? null : new HomeModel.Block(last, new Text("hf_advice_resume"));
+        }
         Text reason = p.failureReason != null ? p.failureReason : p.state;
         Text advice = p.failureAdvice != null ? p.failureAdvice : new Text("hf_advice_resume");
         return new HomeModel.Block(reason, advice);

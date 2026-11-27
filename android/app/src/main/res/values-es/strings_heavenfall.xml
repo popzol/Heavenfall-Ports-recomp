@@ -213,12 +213,18 @@
     <string name="hf_time_left_under_minute">Queda menos de un minuto</string>
     <string name="hf_time_left_minutes">Quedan unos %1$s min</string>
     <string name="hf_time_left_hours">Quedan unas %1$s h %2$s min</string>
-    <string name="hf_job_hint">Puedes salir de la app y usar el móvil: sigue en segundo plano. Déjalo enchufado.</string>
+    <string name="hf_job_hint">Puedes usar otras apps, pero no cierres Heavenfall desde las apps recientes. Déjalo enchufado.</string>
+    <string name="hf_job_tip_lock">Este móvil puede cerrar una app que deslizas, y eso cortaría la construcción. En las apps recientes, bloquea Heavenfall (mantén pulsada su tarjeta y elige Bloquear).</string>
+    <string name="hf_job_resumed">El móvil detuvo la construcción; sigue por donde iba.</string>
+    <string name="hf_battery_title">Mantener la construcción</string>
+    <string name="hf_battery_text">Algunos móviles cierran una app que trabaja mucho rato. Para que eso no corte la construcción, Android te pedirá que dejes a Heavenfall funcionar sin límites. Puedes decir que no: la construcción sigue igual.</string>
+    <string name="hf_btn_allow_battery">Continuar</string>
+    <string name="hf_fail_last_build_compile">La última construcción se detuvo mientras hacía el código del juego (%1$s a la vez)</string>
     <string name="hf_home_versions">App %1$s  ·  Mod %2$s</string>
     <string name="hf_allow_installs_title">Permitir instalar la versión nueva</string>
     <string name="hf_allow_installs_text">Para actualizarse, Heavenfall tiene que poder instalar apps. Android abre sus ajustes: activa el interruptor de Heavenfall, vuelve y toca el botón otra vez.</string>
     <string name="hf_notify_title">Mostrar el progreso</string>
-    <string name="hf_notify_text">La actualización tarda un rato. Si permites las notificaciones, su barra se queda en el panel al salir de la app y te avisa al terminar. Funciona igual si no las permites.</string>
+    <string name="hf_notify_text">La actualización tarda un rato. Si permites las notificaciones, su barra se queda en el panel al pasar a otra app y te avisa al terminar. Funciona igual si no las permites.</string>
     <string name="hf_btn_allow">Abrir los ajustes</string>
     <string name="hf_btn_not_now">Ahora no</string>
 
