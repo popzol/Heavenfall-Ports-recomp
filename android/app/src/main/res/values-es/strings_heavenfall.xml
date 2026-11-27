@@ -29,6 +29,7 @@
     <string name="hf_more_reinstall">Reinstalar el mod</string>
     <string name="hf_more_rebuild">Construir de nuevo el código del juego</string>
     <string name="hf_more_language">Idioma</string>
+    <string name="hf_more_controllers">Mandos</string>
     <string name="hf_more_credits">Créditos y licencias</string>
     <string name="hf_more_share_log">Compartir el registro</string>
 
@@ -221,6 +222,8 @@
     <string name="hf_btn_allow_battery">Continuar</string>
     <string name="hf_fail_last_build_compile">La última construcción se detuvo mientras hacía el código del juego (%1$s a la vez)</string>
     <string name="hf_home_versions">App %1$s  ·  Mod %2$s</string>
+    <string name="hf_home_pad">Mando: %1$s</string>
+    <string name="hf_home_pads">Mandos: %1$s</string>
     <string name="hf_allow_installs_title">Permitir instalar la versión nueva</string>
     <string name="hf_allow_installs_text">Para actualizarse, Heavenfall tiene que poder instalar apps. Android abre sus ajustes: activa el interruptor de Heavenfall, vuelve y toca el botón otra vez.</string>
     <string name="hf_notify_title">Mostrar el progreso</string>
@@ -254,6 +257,13 @@
     <string name="hf_more_title">Más</string>
     <string name="hf_more_unavailable">No disponible ahora</string>
     <string name="hf_btn_back">Atrás</string>
+    <!-- Mandos (Más): cómo conectar uno -->
+    <string name="hf_pad_title">Mandos</string>
+    <string name="hf_pad_text">Para jugar con un mando, empárejalo antes en los ajustes de Bluetooth de Android. En el juego, aprieta START y SELECT juntos para abrir las opciones: Controles, Mando define sus botones. Con un mando conectado, los controles táctiles se ocultan solos; el engranaje se queda.</string>
+    <string name="hf_pad_none">Ahora no hay ningún mando conectado.</string>
+    <string name="hf_pad_connected">Conectados ahora: %1$s</string>
+    <string name="hf_btn_bluetooth">Ajustes de Bluetooth</string>
+    <string name="hf_btn_close">Cerrar</string>
     <string name="hf_btn_continue">Continuar</string>
     <string name="hf_lang_title">Idioma</string>
     <string name="hf_lang_auto">El idioma del móvil</string>

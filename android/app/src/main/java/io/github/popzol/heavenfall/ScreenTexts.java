@@ -39,6 +39,12 @@ public final class ScreenTexts {
     public static final Text FOLDER_LOOK = new Text("hf_folder_look");
     public static final Text FOLDER_FAILED = new Text("hf_toast_folder_failed");
     public static final Text LANGUAGE_TITLE = new Text("hf_lang_title");
+    /** More > Controllers: how to connect a controller, what it does in the game, and the controllers connected now. */
+    public static final Text PAD_TITLE = new Text("hf_pad_title");
+    public static final Text PAD_TEXT = new Text("hf_pad_text");
+    public static final Text PAD_NONE = new Text("hf_pad_none");
+    public static final Text BLUETOOTH = new Text("hf_btn_bluetooth");
+    public static final Text CLOSE = new Text("hf_btn_close");
     /** What the assistant says when every required step is right. */
     public static final Text ASSISTANT_DONE_TEXT = new Text("hf_assistant_done_text");
 

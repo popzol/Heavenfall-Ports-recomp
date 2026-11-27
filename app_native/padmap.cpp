@@ -13,6 +13,10 @@
 // but a controller reports that only from its first movement, and what rests where has to be known to tell a press.
 #include "padmap.h"
 
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -360,3 +364,33 @@ bool padmap_forget(int index) {
     refresh_list();
     return now;
 }
+
+// BEGIN heavenfall (A22): the Controller page's Connect a controller, and how each controller is read
+PadRead padmap_read(SDL_JoystickID id) {
+    if (padmap_custom(id)) return PadRead::Mapped;
+    return SDL_IsGamepad(id) ? PadRead::Known : PadRead::Unknown;
+}
+
+bool padmap_open_bluetooth() {
+#ifdef __ANDROID__
+    // (GameActivity.openBluetoothSettings, a static method called from the SDL thread, as the settings' other calls)
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) return false;
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID id = env->GetStaticMethodID(cls, "openBluetoothSettings", "()V");
+    if (id) env->CallStaticVoidMethod(cls, id);
+    const bool ok = id != nullptr && !env->ExceptionCheck();
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+    }
+    env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+    std::fprintf(stderr, "[padmap] Connect a controller: Android's Bluetooth settings %s\n", ok ? "opened" : "could not be opened");
+    return ok;
+#else
+    return false;  // (the PC pairs controllers in the system)
+#endif
+}
+// END heavenfall

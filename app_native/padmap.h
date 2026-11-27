@@ -35,3 +35,11 @@ void padmap_cancel();
 // Back to what SDL made of it: at once when SDL had a map of its own for it before (kept with the player's), else the
 // next time the game starts. True when it was at once.
 bool padmap_forget(int index);
+
+// BEGIN heavenfall (A22): Controls > Controller. How the game reads a controller: by the player's own map, by SDL's, or not
+// yet (a joystick SDL has no layout for: Map a controller is the way). And Connect a controller: Android's Bluetooth
+// settings (true when they were asked for; false on the PC, where the system pairs controllers).
+enum class PadRead { Mapped, Known, Unknown };
+PadRead padmap_read(SDL_JoystickID id);
+bool padmap_open_bluetooth();
+// END heavenfall

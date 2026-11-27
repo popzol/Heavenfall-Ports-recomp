@@ -3504,6 +3504,33 @@ void rows_controls_touch_61(std::vector<Row>& r) {
 }
 void reset_controls_touch_61() { s.draft.long_press_hide = defaults().long_press_hide; }
 MENU_ENTRY("controls/touch", 61, rows_controls_touch_61, reset_controls_touch_61);
+// BEGIN heavenfall (A22): Controls > Controller begins with how to get a controller connected (Android's Bluetooth settings)
+// and the controllers connected now, each with how the game reads it (padmap.h: the player's own map, SDL's, or none yet).
+// A tap on one opens Map a controller on it.
+void rows_controls_pad_05(std::vector<Row>& r) {
+    padmap_watch();  // (the list is kept fresh while this page is open; leaving it lets go of it)
+    char names[PADMAP_MAX][64];
+    bool custom[PADMAP_MAX];
+    SDL_JoystickID ids[PADMAP_MAX];
+    const int n = padmap_list(names, custom, ids, PADMAP_MAX);
+#ifdef __ANDROID__
+    action(r, "pad.connect", tr("Connect a controller"), []() { padmap_open_bluetooth(); });
+    r.back().help = tr("Opens Android's Bluetooth settings: put the controller in pairing mode and choose it there, then come back.");
+#endif
+    header(r, "pad.now", n ? tr("Connected now") : tr("No controller connected"));
+    for (int i = 0; i < n; i++) {
+        const PadRead how = padmap_read(ids[i]);
+        const bool used = ids[i] == controls_active_pad();
+        const char* state = how == PadRead::Mapped ? (used ? "Mapped by you, in use" : "Mapped by you")
+                            : how == PadRead::Known ? (used ? "Recognised, in use" : "Recognised")
+                                                    : "Not recognised: map it";
+        action(r, "pad.c" + std::to_string(i), names[i], [i]() { push(View::PadList, "pad." + std::to_string(i)); });
+        r.back().value = tr(state);
+        r.back().help = tr("Press each of the 3DS's buttons on it, one by one. From then on it is read that way.");
+    }
+}
+MENU_ENTRY("controls/pad", 5, rows_controls_pad_05);
+// END heavenfall
 // Controls > Controller (a controller's, controls.h: read as soon as they are saved)
 void rows_controls_pad_10(std::vector<Row>& r) {
     add_choice(r, "pad.face", "Face buttons", s.draft.face, {tr("Position"), tr("Label")}, [](int v) { s.draft.face = v; },

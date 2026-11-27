@@ -344,6 +344,19 @@ public class GameActivity extends SDLActivity {
         return org.libsdl.app.SDLControllerManager.inputReport(changed);
     }
 
+    // BEGIN heavenfall (A22): Controls > Controller > Connect a controller (app_native/padmap.cpp padmap_open_bluetooth, by JNI
+    // from the SDL thread): Android's Bluetooth settings, where a controller is paired. No permission is needed to open them.
+    public static void openBluetoothSettings() {
+        SDLActivity activity = mSingleton;
+        if (activity == null) return;
+        try {
+            activity.startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Bluetooth settings: " + e);
+        }
+    }
+    // END heavenfall
+
     /** Teclado y mouse conectados (app_native/controls.cpp, por JNI desde el hilo de SDL), como en el port de MHGU: 1 un
      *  teclado físico con letras, 2 un mouse, los dos sumados. Con los dos, las opciones muestran las teclas y el mouse. */
     public static int keyboardMouse() {

@@ -63,6 +63,10 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
     private LinearLayout blocks, notes, jobBox, cost;
     private BarView bar;
     private Button main, play, discard, cancel, more, skip;
+    // BEGIN heavenfall: the controllers connected (A22)
+    private TextView padLine;
+    private ConnectedPads.Watch padWatch;
+    // END heavenfall
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -104,6 +108,11 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         state = text("", 17, HeavenfallScreens.CREAM, true);
         state.setId(R.id.hf_state);
         left.addView(state);
+        // BEGIN heavenfall (A22): "Controller: <name>" while one is connected
+        padLine = text("", 13, HeavenfallScreens.GOLD, false);
+        padLine.setId(R.id.hf_pad_line);
+        left.addView(padLine, wide(-1, 2));
+        // END heavenfall
 
         failureReason = text("", 15, HeavenfallScreens.ALERT, true);
         failureReason.setId(R.id.hf_failure_reason);
@@ -191,6 +200,10 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
     protected void onStart() {
         super.onStart();
         UpdateService.observe(this);
+        // BEGIN heavenfall (A22)
+        padWatch = new ConnectedPads.Watch(this, this::showPads);
+        showPads();
+        // END heavenfall
     }
 
     @Override
@@ -217,6 +230,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
 
     @Override
     protected void onStop() {
+        if (padWatch != null) padWatch.stop();   // heavenfall (A22)
         UpdateService.unobserve(this);
         super.onStop();
     }
@@ -317,6 +331,20 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         startActivity(new Intent(this, AssistantActivity.class));
     }
 
+    // BEGIN heavenfall (A22): a controller on Home
+    private void showPads() {
+        Text line = io.github.popzol.heavenfall.PadDevices.homeLine(ConnectedPads.names());
+        padLine.setText(line == null ? "" : str(line));
+        padLine.setVisibility(line == null ? View.GONE : View.VISIBLE);
+    }
+
+    /** B on Home: there is nowhere to go back to (the game is left with Play and the phone's own Back). */
+    @Override
+    boolean onPadBack() {
+        return true;
+    }
+    // END heavenfall
+
     // ---- drawing
 
     private void render() {
@@ -389,6 +417,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         apply(more, screen.more);
         if (screen.keepScreenOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        focusFirstUsable(main, play, discard, cancel, more);   // heavenfall (A22): a pad's focus stays on a usable button
     }
 
     private void show(Button view, HomePresenter.Button button) {

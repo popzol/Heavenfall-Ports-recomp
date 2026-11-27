@@ -29,6 +29,7 @@
     <string name="hf_more_reinstall">Reinstall the mod</string>
     <string name="hf_more_rebuild">Build the game\'s code again</string>
     <string name="hf_more_language">Language</string>
+    <string name="hf_more_controllers">Controllers</string>
     <string name="hf_more_credits">Credits and licenses</string>
     <string name="hf_more_share_log">Share the log</string>
 
@@ -221,6 +222,8 @@
     <string name="hf_btn_allow_battery">Continue</string>
     <string name="hf_fail_last_build_compile">The last build stopped while it was making the game\'s code (%1$s at a time)</string>
     <string name="hf_home_versions">App %1$s  ·  Mod %2$s</string>
+    <string name="hf_home_pad">Controller: %1$s</string>
+    <string name="hf_home_pads">Controllers: %1$s</string>
     <string name="hf_allow_installs_title">Allow the new version to be installed</string>
     <string name="hf_allow_installs_text">To update itself, Heavenfall must be allowed to install apps. Android opens its settings: turn on the switch for Heavenfall, come back and tap the button again.</string>
     <string name="hf_notify_title">Show the progress</string>
@@ -254,6 +257,13 @@
     <string name="hf_more_title">More</string>
     <string name="hf_more_unavailable">Not available now</string>
     <string name="hf_btn_back">Back</string>
+    <!-- Controllers (More): how to connect one -->
+    <string name="hf_pad_title">Controllers</string>
+    <string name="hf_pad_text">To play with a controller, pair it first in Android\'s Bluetooth settings. In the game, press START and SELECT together to open the options: Controls, Controller sets its buttons. With a controller connected, the touch controls hide by themselves; the gear stays.</string>
+    <string name="hf_pad_none">No controller is connected now.</string>
+    <string name="hf_pad_connected">Connected now: %1$s</string>
+    <string name="hf_btn_bluetooth">Bluetooth settings</string>
+    <string name="hf_btn_close">Close</string>
     <string name="hf_btn_continue">Continue</string>
     <string name="hf_lang_title">Language</string>
     <string name="hf_lang_auto">The phone\'s language</string>
