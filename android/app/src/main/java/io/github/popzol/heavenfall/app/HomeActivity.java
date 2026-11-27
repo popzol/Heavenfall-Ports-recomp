@@ -62,7 +62,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
     private TextView title, versions, state, failureReason, failureAdvice, jobStep, jobTime, jobHint, jobTip;
     private LinearLayout blocks, notes, jobBox, cost;
     private BarView bar;
-    private Button main, play, discard, cancel, more, skip;
+    private Button main, play, discard, cancel, more, skip, options;
     // BEGIN heavenfall: the controllers connected (A22)
     private TextView padLine;
     private ConnectedPads.Watch padWatch;
@@ -183,6 +183,11 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         cancel.setId(R.id.hf_cancel);
         cancel.setOnClickListener(v -> tap(screen == null || screen.cancel == null ? HomePresenter.Command.NONE : screen.cancel.press()));
         right.addView(cancel, wide(-1, 8));
+        options = button("", false);   // (A15: the settings, with no game running)
+        options.setId(R.id.hf_options);
+        options.setOnClickListener(v -> tap(screen == null || screen.options == null ? HomePresenter.Command.NONE
+                : screen.options.press()));
+        right.addView(options, wide(-1, 8));
         more = button("", false);
         more.setId(R.id.hf_more);
         more.setOnClickListener(v -> tap(HomePresenter.Command.OPEN_MORE));
@@ -359,7 +364,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
             blocks.removeAllViews();
             notes.removeAllViews();
             jobBox.setVisibility(View.GONE);
-            for (Button b : new Button[] {main, play, discard, cancel, skip}) b.setVisibility(View.GONE);
+            for (Button b : new Button[] {main, play, discard, cancel, skip, options}) b.setVisibility(View.GONE);
             cost.removeAllViews();
             more.setText(str(new Text("hf_btn_more")));
             more.setEnabled(false);
@@ -413,6 +418,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         show(skip, screen.skip);
         show(discard, screen.discard);
         show(cancel, screen.cancel);
+        show(options, screen.options);
         more.setVisibility(View.VISIBLE);
         apply(more, screen.more);
         if (screen.keepScreenOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -475,6 +481,9 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
                 break;
             case PLAY:
                 Actions.play(this, facts);
+                break;
+            case OPEN_OPTIONS:
+                Actions.options(this);
                 break;
             case SKIP_UPDATE:
                 // BEGIN heavenfall: the update on offer is recorded as skipped; Home goes back to Play

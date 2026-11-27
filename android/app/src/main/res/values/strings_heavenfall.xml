@@ -24,6 +24,7 @@
     <string name="hf_btn_play">Play</string>
 
     <!-- Home: More -->
+    <string name="hf_more_options">Options</string>
     <string name="hf_more_game_folder">Game folder</string>
     <string name="hf_more_mh_xx">MH XX</string>
     <string name="hf_more_reinstall">Reinstall the mod</string>
@@ -207,6 +208,7 @@
     <string name="hf_advice_apply_internal">Try again. If it fails again, share the log from More.</string>
 
     <!-- The screens: Home -->
+    <string name="hf_btn_options">Options</string>
     <string name="hf_btn_more">More</string>
     <string name="hf_btn_cancel">Cancel</string>
     <string name="hf_btn_stopping">Stopping…</string>

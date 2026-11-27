@@ -11,6 +11,7 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.widget.Toast;
 
+import com.mh4u.port.HeavenfallBridge;
 import com.mh4u.port.HeavenfallScreens;
 
 import io.github.popzol.heavenfall.BatteryAsk;
@@ -145,6 +146,20 @@ final class Actions {
         }, "heavenfall-play");
         t.setDaemon(true);
         t.start();
+    }
+
+    /**
+     * Options (Home and More): with the game open, its own settings panel comes up over it (Home steps aside, as Play
+     * does); otherwise the options open in a process of their own with no game, and Home reads them again when it is back
+     * (its onResume).
+     */
+    static void options(Activity a) {
+        if (GameOpen.isOpen()) {   // the game screen is open: back to it, with its panel
+            HeavenfallBridge.openOptionsInGame();
+            a.finish();
+            return;
+        }
+        a.startActivity(HeavenfallScreens.optionsIntent(a));
     }
 
     // BEGIN heavenfall (A22): controllers

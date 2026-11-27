@@ -264,6 +264,11 @@ public final class HeavenfallScreens {
         return new Intent(c, GameFolderActivity.class);
     }
 
+    /** Home's Options: the settings panel in a process of its own, with no game (A15). */
+    public static Intent optionsIntent(Context c) {
+        return new Intent(c, OptionsActivity.class);
+    }
+
     public static Intent licensesIntent(Context c) {
         return new Intent(c, LicensesActivity.class);
     }

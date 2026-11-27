@@ -55,6 +55,19 @@ public final class HeavenfallBridge {
         return AppHome.home(c);
     }
 
+    /**
+     * Home's Options with the game open (A15): the game's loop opens its settings panel at its next turn. False when the
+     * game's native library is not there to ask.
+     */
+    public static boolean openOptionsInGame() {
+        try {
+            GameActivity.nativeOpenOptions();
+            return true;
+        } catch (UnsatisfiedLinkError e) {
+            return false;
+        }
+    }
+
     /** Settings > Check for updates (on unless the player turned it off). */
     public static boolean updatesOn(Context c) {
         return Notices.updatesOn(c);

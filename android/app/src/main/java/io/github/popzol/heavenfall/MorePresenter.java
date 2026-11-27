@@ -10,7 +10,7 @@ import java.util.List;
  */
 public final class MorePresenter {
     public enum Command {
-        NONE, CHOOSE_FOLDER, OPEN_XX, CONFIRM_REINSTALL, CONFIRM_REBUILD, CHOOSE_LANGUAGE, OPEN_CONTROLLERS, OPEN_CREDITS, SHARE_LOG,
+        NONE, OPEN_OPTIONS, CHOOSE_FOLDER, OPEN_XX, CONFIRM_REINSTALL, CONFIRM_REBUILD, CHOOSE_LANGUAGE, OPEN_CONTROLLERS, OPEN_CREDITS, SHARE_LOG,
         /** Forgets a skipped update and asks for the latest releases again. */
         CHECK_UPDATES
     }
@@ -63,6 +63,7 @@ public final class MorePresenter {
 
     private static Command commandOf(HomeModel.More m) {
         switch (m) {
+            case OPTIONS: return Command.OPEN_OPTIONS;
             case GAME_FOLDER: return Command.CHOOSE_FOLDER;
             case MH_XX: return Command.OPEN_XX;
             case REINSTALL: return Command.CONFIRM_REINSTALL;

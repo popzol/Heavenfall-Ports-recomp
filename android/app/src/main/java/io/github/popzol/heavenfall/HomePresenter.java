@@ -13,6 +13,8 @@ public final class HomePresenter {
     /** What a tap on a button makes the screen do. */
     public enum Command {
         NONE, OPEN_ASSISTANT, ASK_ALLOW_INSTALLS, START_JOB, RESUME_JOB, PLAY, OPEN_MORE, CANCEL_JOB,
+        /** The settings panel, from Home (A15). */
+        OPEN_OPTIONS,
         /** Asks first, then deletes what the half-done job left ({@link JobState#discard}). */
         DISCARD_JOB,
         /** Writes the skip record ({@link Skipped}) of the update on offer; Home goes back to Play. */
@@ -71,6 +73,8 @@ public final class HomePresenter {
         /** Resume's Discard entry; null when it is not offered. */
         public final Button discard;
         public final Button more;
+        /** The options (A15), under Play; null while a job runs (the bar and Cancel are what the screen is for then). */
+        public final Button options;
         /** Null unless a job runs. */
         public final Button cancel;
         public final boolean keepScreenOn;
@@ -87,9 +91,10 @@ public final class HomePresenter {
         public List<Text> skipReasons = Collections.emptyList();
 
         Screen(Text state, List<HomeModel.Block> blocks, List<Text> notes, HomeModel.Block failure, Bar bar, Button main,
-               Button play, Button discard, Button more, Button cancel, Text versions, Text tip) {
+               Button play, Button discard, Button more, Button cancel, Text versions, Text tip, Button options) {
             this.tip = tip;
             this.discard = discard;
+            this.options = options;
             this.versions = versions;
             this.hint = bar != null ? ScreenTexts.JOB_HINT : null;
             this.state = state;
@@ -141,7 +146,8 @@ public final class HomePresenter {
         Button play = out.canPlay && out.action != HomeModel.Action.PLAY
                 ? new Button(new Text("hf_btn_play"), true, Command.PLAY) : null;
         Button discard = out.canDiscard ? new Button(new Text("hf_btn_discard"), true, Command.DISCARD_JOB) : null;
-        Screen screen = new Screen(out.state, blocks, out.notes, failure, null, main, play, discard, more, null, versions, null);
+        Button options = new Button(new Text("hf_btn_options"), true, Command.OPEN_OPTIONS);
+        Screen screen = new Screen(out.state, blocks, out.notes, failure, null, main, play, discard, more, null, versions, null, options);
         // BEGIN heavenfall: the cost of the update, and the button to skip it
         if (out.action == HomeModel.Action.UPDATE && out.cost != null) {
             screen.cost = out.cost.lines();
@@ -178,7 +184,7 @@ public final class HomePresenter {
         notes.addAll(out.notes);
         Text tip = in.cleanerTip && progress.step == UpdatePlan.StepKind.BUILD ? ScreenTexts.JOB_TIP_LOCK : null;
         return new Screen(out.state, Collections.<HomeModel.Block>emptyList(), notes, null, bar, null, null, null,
-                more, cancel, versions, tip);
+                more, cancel, versions, tip, null);
     }
 
     private static HomeModel.Block failure(JobProgress p, HomeModel.Input in) {

@@ -71,6 +71,20 @@
             </intent-filter>
         </activity>
 
+        <!-- Home's Options (A15): the game's screen with no game, in a process of its own (:options) and a task of its own
+             (finishing it takes Home's task with it otherwise); the native main starts with the options-only argument, opens the
+             settings panel and ends with it. Not exported: only Home starts it -->
+        <activity android:name=".OptionsActivity"
+            android:label="@string/app_name"
+            android:process=":options"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:screenOrientation="sensorLandscape"
+            android:resizeableActivity="true"
+            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
+            android:preferMinimalPostProcessing="true"
+            android:exported="false" />
+
         <!-- The game's own entry flow: Play starts it. It starts the game, or shows which files are needed and lets the
              player choose their folder (the app's entry is the launcher's HomeActivity) -->
         <activity android:name=".GameFolderActivity"

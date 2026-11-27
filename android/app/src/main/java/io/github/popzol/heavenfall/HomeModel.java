@@ -39,6 +39,8 @@ public final class HomeModel {
 
     /** The entries of the "More" list. */
     public enum More {
+        /** The settings panel, with no game running (A15; with the game open it comes up over it). Not while a job runs. */
+        OPTIONS("hf_more_options"),
         GAME_FOLDER("hf_more_game_folder"), MH_XX("hf_more_mh_xx"), REINSTALL("hf_more_reinstall"),
         REBUILD("hf_more_rebuild"), LANGUAGE("hf_more_language"), CONTROLLERS("hf_more_controllers"), CREDITS("hf_more_credits"),
         SHARE_LOG("hf_more_share_log"),
@@ -446,6 +448,7 @@ public final class HomeModel {
     private static Set<More> more(Input in) {
         Set<More> set = EnumSet.of(More.LANGUAGE, More.CONTROLLERS, More.CREDITS, More.SHARE_LOG);
         if (in.job == Job.RUNNING) return set;
+        set.add(More.OPTIONS);   // (the options are the app's: they need no game folder, no dump)
         set.add(More.CHECK_UPDATES);
         if (in.storage != Storage.NO_PERMISSION) {
             set.add(More.GAME_FOLDER);

@@ -590,11 +590,44 @@ void ApplyFsr1() {
              std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100) / 100.0f);
 }
 
+
+// BEGIN heavenfall (A15): Home's Options. The panel of the settings over a plain background, with no game: the options and
+// the content are set up as for a game (main, before this), and the loop is the panel's alone: events to the controls and the
+// panel, a frame, a present. It ends when the panel closes (the player's Back to Home, Close or Back), and main returns:
+// GameActivity.main() closes the screen and its process ends, and Home reads the options again.
+int RunOptionsOnly(SDL_Window* window, SDL_Renderer* renderer, const std::string& ext) {
+    (void)window;
+    controls_init(ext, [](bool, int, int) {});  // (no game to give the touch screen to)
+    crash_screen_install();
+    ui_open_settings();
+    Logf("options only: the settings panel without a game");
+    bool running = true;
+    while (running) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (controls_event(e) || ui_event(e, UiScreens{})) continue;
+            if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_TERMINATING) running = false;
+        }
+        if (!ui_settings_open()) break;
+        int w = 0, h = 0;
+        SDL_GetRenderOutputSize(renderer, &w, &h);
+        SDL_SetRenderDrawColor(renderer, 18, 10, 8, 255);
+        SDL_RenderClear(renderer);
+        ui_frame(w, h, UiScreens{}, controls_real_pad());
+        SDL_RenderPresent(renderer);
+        SDL_Delay(4);  // (the present paces the loop; this keeps it from spinning where it does not)
+    }
+    Logf("options only: closed");
+    return 0;
+}
+// END heavenfall
 }  // namespace
 
 int main(int argc, char* argv[]) {
-    (void)argc;
-    (void)argv;
+    // heavenfall (A15): --options-only (OptionsLaunch.ARGUMENT: Home's Options): the settings panel and no game
+    bool options_only = false;
+    for (int i = 1; i < argc; i++) options_only = options_only || (argv[i] != nullptr && std::strcmp(argv[i], "--options-only") == 0);
+    settings_panel_options_only(options_only);
     diag_start();  // (the session's clock on the log's lines: diag.h)
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
@@ -611,7 +644,12 @@ int main(int argc, char* argv[]) {
     // the runtime logs to stderr: into log.txt in the app's external folder (Share log reads it there). (1.0.1) The last two
     // sessions' kept as log_prev.txt and log_prev2.txt: Share log has always sent "the session before", but nothing made it,
     // so every player's log had it empty and a crash's log was gone at the next start (MH4U_CATEGORIZADOS M03, M05)
-    if (!ext.empty()) {
+    if (!ext.empty() && options_only) {
+        // (Home's Options, in a process of its own: its own log; log.txt and the two before it are the game's, kept as they are)
+        std::freopen((ext + "/log_options.txt").c_str(), "w", stderr);
+        std::setvbuf(stderr, nullptr, _IOLBF, 0);
+        diag_log_ready();
+    } else if (!ext.empty()) {
         std::rename((ext + "/log_prev.txt").c_str(), (ext + "/log_prev2.txt").c_str());
         std::rename((ext + "/log.txt").c_str(), (ext + "/log_prev.txt").c_str());
         std::freopen((ext + "/log.txt").c_str(), "w", stderr);
@@ -655,7 +693,7 @@ int main(int argc, char* argv[]) {
     // files folder)
     app_settings_init(launch.count("settings") ? launch["settings"] : ext);
     diag_log_ini("mh4u-app.ini (the app's options; names and passwords hidden)", app_settings_path());
-    cache_clear_start(user);  // (the menu's Clear shader cache: before the runtime reads any of it)
+    if (!options_only) cache_clear_start(user);  // (the menu's Clear shader cache: before the runtime reads any of it; Home's Options starts no game)
     // (1.0.2) Sound in screen recordings ([Audio] ScreenRecording, off): SDL's AAudio stream without its low-latency mode.
     // Low latency plays through the phone's MMAP path where it has one, which bypasses the mixer that a screen recorder
     // listens to (Android's playback capture): the recordings had no sound (MHGU's report, the same SDL here). Before the
@@ -816,6 +854,14 @@ int main(int argc, char* argv[]) {
     // (the touch layout and its profiles beside the settings: a test run's settings= folder keeps them apart from the
     // player's own, as MHGU_HOME does in the MHGU port; a player's start has no settings= and keeps them in ext)
     ui_init(window, renderer, launch.count("settings") ? launch["settings"] : ext);
+    if (options_only) {  // heavenfall (A15): Home's Options: the panel alone, no game; the yield flag is already set (above)
+        const int status = RunOptionsOnly(window, renderer, ext);
+        ui_shutdown();
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return status;
+    }
     {
         const char* cpu = std::getenv("MH4U_PRESENT_CPU");
         g_want_shared = shared_screens_init(renderer) && !(cpu != nullptr && *cpu == '1');
@@ -1274,6 +1320,8 @@ int main(int argc, char* argv[]) {
                 break;
             }
         }
+        // (heavenfall, A15) Home's Options while the game is open (GameActivity.nativeOpenOptions): the settings open here
+        if (settings_panel_open_requested()) ui_open_settings();
         if (g_game_done.load()) {
             running = false;
         }
