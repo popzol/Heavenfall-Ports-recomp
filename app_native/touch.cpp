@@ -5117,6 +5117,9 @@ void touch_item_key(int dir) {
     item_step(g_s, dir);
 }
 bool touch_controls_shown() { return g_s.visible || g_s.gear_only; }
+// BEGIN heavenfall (A22)
+bool touch_pad_hidden() { return g_s.pad_hidden; }
+// END heavenfall
 bool touch_game_menu() { return g_menu_layout; }
 
 bool touch_mouse_click_on_picture(Uint64 click_ns) {

@@ -79,7 +79,7 @@ public class HomeModelTest {
         assertFalse(out.enabled);
         assertFalse(out.canPlay);
         assertState("hf_state_working", out);
-        assertEquals(java.util.EnumSet.of(More.LANGUAGE, More.CREDITS, More.SHARE_LOG), out.more);
+        assertEquals(java.util.EnumSet.of(More.LANGUAGE, More.CONTROLLERS, More.CREDITS, More.SHARE_LOG), out.more);
     }
 
     /** No permission: the one thing to fix is the permission, not the dumps behind it. */
