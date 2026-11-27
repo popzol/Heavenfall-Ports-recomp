@@ -1,6 +1,6 @@
 """A compile by the phone's launcher of Zig runs as two processes in turn (recomp/zigsteps.py): Zig 0.13's `zig cc`
 driver turned a child's SIGKILL (the low-memory killer's) or crash into its own SIGABRT with nothing said, so the
-build could not tell a memory kill from a crash (B168, B175). The two steps must make `zig cc`'s object byte for byte,
+build could not tell a memory kill from a crash (B168, B180). The two steps must make `zig cc`'s object byte for byte,
 or every player's cached objects would stop matching what a build makes."""
 from __future__ import annotations
 
