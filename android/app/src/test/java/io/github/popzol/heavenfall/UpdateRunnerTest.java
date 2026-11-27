@@ -136,18 +136,29 @@ public class UpdateRunnerTest {
     // ---- the parts
 
     private UpdateRunner runner() {
-        ModApplier applier = (p, set, shared, xx, control, progress) -> {
-            calls.add("apply " + set.getName() + (shared != null ? " +shared" : ""));
-            progress.fraction(0.5);
-            try {
-                if (!p.staging.isDirectory()) Files.createDirectories(p.staging.toPath());
-                Files.write(new File(p.staging, "half.bin").toPath(), new byte[] {1});
-            } catch (IOException e) {
-                throw new IllegalStateException(e);
+        ModApplier applier = new ModApplier() {
+            @Override
+            public Applied apply(JobPaths p, File set, File shared, boolean xx, Control control, Fraction progress)
+                    throws UpdateException {
+                return apply(p, set, null, shared, xx, control, progress);
             }
-            if (applyFails != null) throw applyFails;
-            progress.fraction(1.0);
-            return new ModApplier.Applied(appliedCode, writeMod(appliedCode));
+
+            @Override
+            public Applied apply(JobPaths p, File set, File variant, File shared, boolean xx, Control control,
+                                 Fraction progress) throws UpdateException {   // (A16: a variant's set goes over the default's)
+                calls.add("apply " + set.getName() + (variant != null ? " +" + variant.getName() : "")
+                        + (shared != null ? " +shared" : ""));
+                progress.fraction(0.5);
+                try {
+                    if (!p.staging.isDirectory()) Files.createDirectories(p.staging.toPath());
+                    Files.write(new File(p.staging, "half.bin").toPath(), new byte[] {1});
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+                if (applyFails != null) throw applyFails;
+                progress.fraction(1.0);
+                return new ModApplier.Applied(appliedCode, writeMod(appliedCode));
+            }
         };
         LibraryBuilder builder = new LibraryBuilder() {
             @Override
@@ -212,6 +223,10 @@ public class UpdateRunnerTest {
 
     private UpdateRequest request(String appVersion, boolean xx) {
         return new UpdateRequest("heavenfall_beta", paths, appVersion, xx, false, false, 0);
+    }
+
+    private UpdateRequest request(String appVersion, boolean xx, String variant) {   // (A16)
+        return new UpdateRequest("heavenfall_beta", paths, appVersion, xx, false, false, 0, variant);
     }
 
     private JobProgress run(UpdateRequest r) {
@@ -298,6 +313,71 @@ public class UpdateRunnerTest {
         JobProgress end = run(request("1.0.0", true));
         assertEquals(JobProgress.Phase.DONE, end.phase);
         assertEquals("apply " + beta.setName("usa", false) + " +shared", calls.get(0));
+    }
+
+    // ---- (A16) the options' variant of the mod
+
+    /** Publishes the mod with a variant's set (the plain set's name for the variant, after the default set). */
+    private void publishModWithVariant(String tag, String variant, boolean xx) {
+        Map<String, byte[]> m = modFiles(xx);
+        m.put(beta.setName("usa", xx, variant), bytes(60_000, 25));
+        publish(beta.repository, tag, m);
+    }
+
+    /** Catches the variant's set not being downloaded and applied over the default's, and installed.json not saying which. */
+    @Test
+    public void aVariantIsDownloadedAppliedOverTheDefaultSetAndRecorded() throws Exception {
+        publishModWithVariant("v0.3", "HUD80", false);
+        JobProgress end = run(request("1.0.0", false, "HUD80"));
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertEquals("apply " + beta.setName("usa", false) + " +" + beta.setName("usa", false, "HUD80") + " +shared", calls.get(0));
+        Installed i = Installed.parse(new String(Files.readAllBytes(paths.installedFile.toPath()), StandardCharsets.UTF_8));
+        assertEquals("HUD80", i.variant);
+        assertEquals("downloads are removed once applied", 0, paths.downloads.list().length);
+        assertTrue(seen.stream().anyMatch(p -> p.step == UpdatePlan.StepKind.VARIANT));
+    }
+
+    /** Catches the options' Apply on an installed mod of the same version doing nothing, or redoing the whole install. */
+    @Test
+    public void applyingOptionsOnTheInstalledVersionMakesTheVariantsMod() throws Exception {
+        publishModWithVariant("v0.3", "TwoScreens", false);
+        writeInstalled("v0.3", false, true);
+        JobProgress end = run(request("1.0.0", false, "TwoScreens"));
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertTrue(calls.get(0).contains("+" + beta.setName("usa", false, "TwoScreens")));
+        Installed i = Installed.parse(new String(Files.readAllBytes(paths.installedFile.toPath()), StandardCharsets.UTF_8));
+        assertEquals("TwoScreens", i.variant);
+        assertEquals("the same mod version", "v0.3", i.modVersion);
+        // asked again for the same options: nothing to do
+        calls.clear();
+        seen.clear();
+        JobProgress again = run(request("1.0.0", false, "TwoScreens"));
+        assertEquals(JobProgress.Phase.DONE, again.phase);
+        assertFalse("no apply the second time", calls.stream().anyMatch(c -> c.startsWith("apply")));
+    }
+
+    /** Catches a release without the variant being a failure: the default goes in and the record says so (the home note tells it). */
+    @Test
+    public void aReleaseWithoutTheVariantInstallsTheDefault() throws Exception {
+        publishMod("v0.3", false);
+        JobProgress end = run(request("1.0.0", false, "HUD60"));
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertEquals("apply " + beta.setName("usa", false) + " +shared", calls.get(0));
+        Installed i = Installed.parse(new String(Files.readAllBytes(paths.installedFile.toPath()), StandardCharsets.UTF_8));
+        assertEquals("", i.variant);
+    }
+
+    /** Catches an apply that fails over a variant leaving the old record or a half-made mod as if it were applied. */
+    @Test
+    public void aFailedVariantApplyKeepsTheOldRecord() throws Exception {
+        publishModWithVariant("v0.3", "HUD70", false);
+        writeInstalled("v0.3", false, true);
+        String before = new String(Files.readAllBytes(paths.installedFile.toPath()), StandardCharsets.UTF_8);
+        applyFails = new UpdateException(UpdateFailure.APPLY_FAILED, "boom");
+        JobProgress end = run(request("1.0.0", false, "HUD70"));
+        assertEquals(JobProgress.Phase.FAILED, end.phase);
+        assertEquals(before, new String(Files.readAllBytes(paths.installedFile.toPath()), StandardCharsets.UTF_8));
+        assertFalse(paths.staging.exists());
     }
 
     /** Applying fails: the staging folder goes, the record is not written, the downloads stay and the next run reuses them. */

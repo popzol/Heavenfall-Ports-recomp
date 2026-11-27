@@ -68,3 +68,6 @@ bool settings_panel_is_options_only();
 // Home's Options while the game is open (GameActivity.nativeOpenOptions): true once after it was asked; the game's loop then
 // opens the panel
 bool settings_panel_open_requested();
+// (A16) The panel opens on a page and a row of its own, as a hit of Search options does (the panel's ids, "controls/pad" and
+// "pad.connect"): taken by the panel's next frame after it is open. An empty page: none.
+void settings_panel_jump(const char* page, const char* row);

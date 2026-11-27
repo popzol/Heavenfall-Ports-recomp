@@ -74,6 +74,7 @@
 #include "town.h"
 #include "verify_files.h"
 #include "yield_table.h"  // heavenfall: the app's settings that yield to Heavenfall's code mod
+#include "heavenfall_options.h"  // heavenfall (A16): Heavenfall's options file and the installed variant
 #include "ui.h"
 #include "gpu/queue/queue_gpu.h"
 #include "input_live/live_input.h"
@@ -595,12 +596,14 @@ void ApplyFsr1() {
 // the content are set up as for a game (main, before this), and the loop is the panel's alone: events to the controls and the
 // panel, a frame, a present. It ends when the panel closes (the player's Back to Home, Close or Back), and main returns:
 // GameActivity.main() closes the screen and its process ends, and Home reads the options again.
+std::string g_options_page, g_options_row;  // (A16: --options-page=<page>:<row>, OptionsLaunch.PAGE_ARGUMENT)
 int RunOptionsOnly(SDL_Window* window, SDL_Renderer* renderer, const std::string& ext) {
     (void)window;
     controls_init(ext, [](bool, int, int) {});  // (no game to give the touch screen to)
     crash_screen_install();
     ui_open_settings();
-    Logf("options only: the settings panel without a game");
+    if (!g_options_page.empty()) settings_panel_jump(g_options_page.c_str(), g_options_row.c_str());
+    Logf("options only: the settings panel without a game%s%s", g_options_page.empty() ? "" : ", on ", g_options_page.c_str());
     bool running = true;
     while (running) {
         SDL_Event e;
@@ -626,7 +629,15 @@ int RunOptionsOnly(SDL_Window* window, SDL_Renderer* renderer, const std::string
 int main(int argc, char* argv[]) {
     // heavenfall (A15): --options-only (OptionsLaunch.ARGUMENT: Home's Options): the settings panel and no game
     bool options_only = false;
-    for (int i = 1; i < argc; i++) options_only = options_only || (argv[i] != nullptr && std::strcmp(argv[i], "--options-only") == 0);
+    for (int i = 1; i < argc; i++) {
+        options_only = options_only || (argv[i] != nullptr && std::strcmp(argv[i], "--options-only") == 0);
+        if (argv[i] != nullptr && std::strncmp(argv[i], "--options-page=", 15) == 0) {  // (A16: a page to open on)
+            const std::string value = argv[i] + 15;
+            const size_t colon = value.find(':');
+            g_options_page = value.substr(0, colon);
+            g_options_row = colon == std::string::npos ? "" : value.substr(colon + 1);
+        }
+    }
     settings_panel_options_only(options_only);
     diag_start();  // (the session's clock on the log's lines: diag.h)
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
@@ -636,6 +647,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     const std::string internal = SDL_GetAndroidInternalStoragePath() ? SDL_GetAndroidInternalStoragePath() : "";
+    hfopt::files_dir() = internal;  // heavenfall (A16): where heavenfall_options.json and heavenfall/installed.json are
     // the app's own folder: the external one, or the internal one when the system has no external storage for it, as
     // GameFolderActivity.home() does (a Redmi Note 8: launch.txt was written there and never read, "No game folder at /game")
     std::string ext = SDL_GetAndroidExternalStoragePath() ? SDL_GetAndroidExternalStoragePath() : internal;
@@ -728,18 +740,25 @@ int main(int argc, char* argv[]) {
     // the single-screen mod (a code mod that is on in the user folder's load/mods, GameFolderActivity.syncMods or the
     // settings' Mods page): the game's touch menus are on the top screen, so the touch screen's corner starts hidden
     bool code_mod = false, touch_start_set = false;
+    bool menus_on_top = false;    // heavenfall (A16): a code mod draws the touch screen's menus on the top screen
     bool heavenfall_mod = false;  // heavenfall: Heavenfall's own code mod is on (yield_table.h)
     {
         const auto mods = mh4n::mods::Enabled(mh4n::mods::Folder(user), content_title_of(game));
         code_mod = std::any_of(mods.begin(), mods.end(), [](const mh4n::mods::Mod& m) { return m.code; });
         heavenfall_mod = content_launcher_code_mod_on(mods);  // heavenfall
+        {  // heavenfall (A16): by the installed variant: Heavenfall's Single Screen off (TwoScreens) leaves the touch screen shown
+            const bool other = std::any_of(mods.begin(), mods.end(),
+                                           [](const mh4n::mods::Mod& m) { return m.code && !content_mod_is_launcher(m.name); });
+            menus_on_top = hfopt::menus_on_top(other, heavenfall_mod, hfopt::installed_variant_now());
+            if (heavenfall_mod) Logf("Heavenfall's variant: \"%s\", menus on the top screen: %d", hfopt::installed_variant_now().c_str(), menus_on_top);
+        }
         Port::Yield::SetOn(heavenfall_mod);                   // heavenfall: before the options are read (Hooks Install)
         // (MH4U_TOUCH_START=hidden|shown in launch.txt's env=: a test run's start, whatever the library)
         const char* start = std::getenv("MH4U_TOUCH_START");
         if (start != nullptr && (std::strcmp(start, "hidden") == 0 || std::strcmp(start, "shown") == 0)) {
             ui_set_bottom_default(std::strcmp(start, "shown") == 0);
             touch_start_set = true;
-        } else if (code_mod) {
+        } else if (menus_on_top) {  // heavenfall (A16): was `code_mod`
             ui_set_bottom_default(false);
         }
     }
@@ -790,7 +809,9 @@ int main(int argc, char* argv[]) {
         const char* env_one = std::getenv("MH4U_SINGLE_SCREEN");
         const std::string run_one = env_one != nullptr ? env_one : one;
         const bool run_on = run_one == "1" || run_one == "on" || run_one == "true" || run_one == "yes";
-        ui_set_one_screen(code_mod || (run_on && content_title() == kContentTitle));
+        // (heavenfall, A16: a code mod's menus on the top screen by hfopt::menus_on_top: Heavenfall with Single Screen off
+        // has them on the touch screen, so the app does not move its settings button; the app's own mode stays off with it)
+        ui_set_one_screen(menus_on_top || (!code_mod && run_on && content_title() == kContentTitle));
         if (code_mod) {
             setenv("MH4U_SINGLE_SCREEN", "off", 1);
             if (on) Logf("one screen: off for this start (a code mod is on)");

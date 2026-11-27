@@ -83,6 +83,7 @@ public class GameActivity extends SDLActivity {
             SaveFolder.applyPending(this);  // (Settings -> Save folder, before the game reads the save: done by the gate already)
             SaveActivity.applyPending(this);  // (an imported save, before the game reads it: done by the gate already)
             ExtraImportActivity.applyPending(this);  // (imported event quests, before the game reads its extra data)
+            writeHeavenfallFlags(this);  // (A16: Heavenfall's run-time options, before every game start)
         }  // END heavenfall
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -109,6 +110,9 @@ public class GameActivity extends SDLActivity {
      * its next turn. Called from Home, which shares this process.
      */
     static native void nativeOpenOptions();
+
+    /** (A16) The same, the panel opening on a page and a row of its own (the panel's ids: Controls > Controller). */
+    static native void nativeOpenOptionsAt(String page, String row);
     // END heavenfall
 
     private boolean watching;
@@ -238,6 +242,28 @@ public class GameActivity extends SDLActivity {
      */
     public static void backToHome() {
         relaunch(true);
+    }
+
+    /**
+     * (A16, inside the block above) Heavenfall's run-time options (Layered Gear, the Jukebox, Cheats) written into the two small
+     * files the game reads at its start, in the active save folder's extra data. By JNI from the settings panel when it
+     * saves them, and from {@link #onCreate} before every game start. Nothing is written where the game has not made its
+     * extra data yet (HeavenfallFlags).
+     */
+    public static void writeHeavenfallFlags() {
+        SDLActivity activity = mSingleton;
+        if (activity != null) writeHeavenfallFlags(activity);
+    }
+
+    static void writeHeavenfallFlags(android.content.Context c) {
+        try {
+            File options = new File(c.getFilesDir(), io.github.popzol.heavenfall.HeavenfallOptions.FILE);
+            File extdata = new File(SaveFolder.sdmc(SaveFolder.active(c)), "extdata/00000000");
+            int n = io.github.popzol.heavenfall.HeavenfallFlags.write(extdata, io.github.popzol.heavenfall.HeavenfallOptions.read(options));
+            Log.i(TAG, "Heavenfall's flag files: written in " + n + " extra data folder(s)");
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Heavenfall's flag files: " + e);
+        }
     }
 
     private static void relaunch(boolean toHome) {

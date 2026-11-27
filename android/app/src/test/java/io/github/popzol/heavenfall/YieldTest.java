@@ -148,7 +148,9 @@ public class YieldTest {
         for (Entry e : table()) {
             assertNotEquals(e.key, e.en, e.es);
             if (e.key.equals("hud_size")) {
-                assertTrue(e.en.contains("Heavenfall page"));
+                // (the page's path: the section, the Heavenfall page, the row; the page is in settings_panel.cpp)
+                assertTrue(e.en, e.en.contains("Heavenfall") && e.en.contains("HUD size"));
+                assertTrue(e.es, e.es.contains("Heavenfall") && e.es.contains("HUD"));
             } else {
                 assertTrue(e.key, e.en.startsWith("START, Mod Settings, "));
                 assertTrue(e.key, e.es.startsWith("START, Ajustes del mod, "));

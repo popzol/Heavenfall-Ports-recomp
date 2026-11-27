@@ -269,6 +269,23 @@ public final class HeavenfallScreens {
         return new Intent(c, OptionsActivity.class);
     }
 
+    /** (A16) The same, opening the panel on a page and a row (More's Controllers: Controls > Controller). */
+    public static Intent optionsIntent(Context c, String page, String row) {
+        return optionsIntent(c)
+                .putExtra(io.github.popzol.heavenfall.OptionsLaunch.EXTRA_PAGE, page)
+                .putExtra(io.github.popzol.heavenfall.OptionsLaunch.EXTRA_ROW, row);
+    }
+
+    /** (A16) With the game open: its panel comes up at that page and row. False when the game's library is not there. */
+    public static boolean openOptionsInGameAt(String page, String row) {
+        try {
+            GameActivity.nativeOpenOptionsAt(page, row);
+            return true;
+        } catch (UnsatisfiedLinkError e) {
+            return false;
+        }
+    }
+
     public static Intent licensesIntent(Context c) {
         return new Intent(c, LicensesActivity.class);
     }

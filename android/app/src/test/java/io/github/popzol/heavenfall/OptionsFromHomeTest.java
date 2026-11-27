@@ -60,6 +60,39 @@ public class OptionsFromHomeTest {
         assertTrue(main.contains("\"" + OptionsLaunch.ARGUMENT + "\""));
     }
 
+    /** (A16) Catches the page argument being read differently by the activity, the native main and the panel's own ids. */
+    @Test
+    public void theOptionsStartCanNameAPageAndARow() throws Exception {
+        String[] args = OptionsLaunch.arguments("controls/pad", "pad.connect");
+        assertTrue(OptionsLaunch.isOptionsOnly(args));
+        assertEquals("controls/pad", OptionsLaunch.pageOf(args));
+        assertEquals("pad.connect", OptionsLaunch.rowOf(args));
+        assertEquals("a page without a row", "", OptionsLaunch.rowOf(OptionsLaunch.arguments("mods/heavenfall", null)));
+        assertEquals("mods/heavenfall", OptionsLaunch.pageOf(OptionsLaunch.arguments("mods/heavenfall", null)));
+        assertArrayEquals("no page: the plain start", OptionsLaunch.arguments(), OptionsLaunch.arguments("", "x"));
+        assertEquals("", OptionsLaunch.pageOf(OptionsLaunch.arguments()));
+        assertEquals("", OptionsLaunch.pageOf(null));
+        // the native main reads the same word, and the ids are the panel's own
+        assertTrue(read("app_native/android_main.cpp").contains("\"" + OptionsLaunch.PAGE_ARGUMENT + "\""));
+        String panel = read("app_native/settings_panel.cpp");
+        assertTrue(panel.contains("MENU_PAGE(\"" + OptionsLaunch.CONTROLLER_PAGE + "\""));
+        assertTrue(panel.contains("\"" + OptionsLaunch.CONTROLLER_ROW + "\""));
+        assertTrue("the row is on that page and not left out of the options-only start",
+                !read("app_native/options_logic.h").contains("\"" + OptionsLaunch.CONTROLLER_ROW + "\""));
+    }
+
+    /** (A16) Catches More's Controllers opening anything else than the options' Controller page. */
+    @Test
+    public void theControllersEntryOpensTheControllerPage() throws Exception {
+        String actions = read(JAVA + "io/github/popzol/heavenfall/app/Actions.java");
+        int at = actions.indexOf("static void openControllerOptions(Activity a)");
+        assertTrue(at > 0);
+        String body = actions.substring(at, actions.indexOf("\n    }", at));
+        assertTrue(body.contains("OptionsLaunch.CONTROLLER_PAGE") && body.contains("optionsIntent(a, page, row)"));
+        assertTrue("with the game open its own panel comes up on the page", body.contains("openOptionsInGameAt(page, row)"));
+        assertTrue(read("app_native/settings_panel.cpp").contains("Java_com_mh4u_port_GameActivity_nativeOpenOptionsAt"));
+    }
+
     /** Catches an options process that is not its own, exported, or made of something else than the game's screen. */
     @Test
     public void optionsActivityIsItsOwnPrivateProcess() throws Exception {
@@ -72,7 +105,7 @@ public class OptionsFromHomeTest {
         assertTrue("its own task: finishing it takes Home's with it otherwise", tag.contains("android:launchMode=\"singleInstance\""));
         String activity = read(JAVA + "com/mh4u/port/OptionsActivity.java");
         assertTrue(activity.contains("public class OptionsActivity extends GameActivity"));
-        assertTrue(activity.contains("return OptionsLaunch.arguments();"));
+        assertTrue(activity.contains("OptionsLaunch.arguments(")); // (A16: with the page the intent names, if any)
         // the entry's checks are not asked of it, and the save-moving steps of the game's start do not run in it
         String game = read(JAVA + "com/mh4u/port/GameActivity.java");
         assertTrue(game.contains("protected boolean optionsOnly()"));

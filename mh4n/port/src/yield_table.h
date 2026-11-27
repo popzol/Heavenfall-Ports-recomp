@@ -9,7 +9,7 @@
 // Heavenfall's counterparts (checked in Heavenfall Beta's data: core/game/data/curated/mod_settings.json, the Beta
 // manifest's code, docs/cheats/cheats.md): Damage Numbers (Interface > Damage Numbers), Field of View (Camera), Hold A
 // (QoL), Smithy View (Interface), the Cheats group's Fast Gathering, Interruptible Flex, Sharpening Cancel, Skip Quest End
-// Timer, No Rewards Time Limit and Autotracker; the HUD size is the Heavenfall page's. The app's frame rate, bloom and 3D
+// Timer, No Rewards Time Limit and Autotracker; the HUD size is the Heavenfall page's (Mods & Cheats, Heavenfall). The app's frame rate, bloom and 3D
 // stay the app's (Heavenfall leaves its own rows out on Android).
 //
 // Pure data and two small functions: host-testable (tests/yield_test.cpp), no other header.
@@ -37,7 +37,7 @@ struct Follower {
 };
 
 inline constexpr Entry kTable[] = {
-    {"hud_size", "100", "hud_size", "the Heavenfall page, HUD size", "la página de Heavenfall, tamaño del HUD"},
+    {"hud_size", "100", "hud_size", "Mods & Cheats, Heavenfall, HUD size", "Mods y trucos, Heavenfall, Tamaño del HUD"},
     {"damage_numbers", "off", "damage_numbers", "START, Mod Settings, Interface, Damage Numbers",
      "START, Ajustes del mod, Interfaz, Números de daño"},
     {"monsters_on_map", "off", "monsters_on_map", "START, Mod Settings, Cheats, Autotracker",

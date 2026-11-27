@@ -31,8 +31,14 @@ public class EditionsTest {
         assertNull(e.setName("eur", false));
         assertEquals("HeavenfallBeta-3ds-shared.hfpack", e.sharedFile);
         assertEquals("HeavenfallBeta-android-release.json", e.releaseFile);
-        assertEquals(Arrays.asList("HeavenfallBeta-android-USA.hfpatch", "HeavenfallBeta-android-USA-XX.hfpatch",
-                "HeavenfallBeta-3ds-shared.hfpack"), e.wantedNames());
+        // (A16) the release can also carry each variant's set (plain and with MH XX) beside the two default sets
+        java.util.List<String> wanted = e.wantedNames();
+        assertTrue(wanted.containsAll(Arrays.asList("HeavenfallBeta-android-USA.hfpatch", "HeavenfallBeta-android-USA-XX.hfpatch")));
+        assertEquals("HeavenfallBeta-3ds-shared.hfpack", wanted.get(wanted.size() - 1));
+        assertEquals(2 + 2 * Variants.others().size() + 1, wanted.size());
+        for (String v : Variants.others()) {
+            assertTrue(v, wanted.contains(e.setName("usa", false, v)) && wanted.contains(e.setName("usa", true, v)));
+        }
         assertNull(t.byId("full"));
     }
 

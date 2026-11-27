@@ -841,6 +841,10 @@ static inline const char* settings_text(int language, const char* english) {
         {"The full list is in the log: System › Your game › Share log.",
          "La lista completa está en el registro: Sistema › Tu partida › Compartir registro."},
         {"Check again", "Volver a comprobar"},
+        // (heavenfall, A16) the Heavenfall page (mods/heavenfall): the names the mod's own installer uses
+        {"Single Screen Mode", "Modo pantalla única"},
+        {"Layered Gear", "Equipo superpuesto"},
+        {"Jukebox", "Caja de música"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;
