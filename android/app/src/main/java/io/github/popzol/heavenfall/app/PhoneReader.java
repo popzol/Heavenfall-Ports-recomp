@@ -84,6 +84,7 @@ public final class PhoneReader {
         HeavenfallBridge.noteKilledBuild(c);
         f.buildStop = HeavenfallBridge.lastBuildStop(c);
         f.lastBuildFailure = HeavenfallBridge.lastBuildFailure(c);
+        f.skipped = io.github.popzol.heavenfall.Skipped.read(Locations.skippedFile(c));
         return f;
     }
 

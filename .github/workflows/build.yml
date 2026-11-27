@@ -73,6 +73,17 @@ jobs:
           test ! -e keystore.properties && test ! -e mh4u.keystore
           sh ./gradlew assembleRelease
           cp app/build/outputs/apk/release/app-release-unsigned.apk ../Heavenfall-android-unsigned.apk
+      - name: Build file (on a v* tag; what the phone reads before it downloads this release)
+        if: env.IS_RELEASE == 'true'
+        run: |
+          # the id of the tools this release builds the library with and the objects' key (heavenfall/tools/make_build_json.py)
+          python3 heavenfall/tools/make_build_json.py --out Heavenfall-android-build.json
+          ID=$(python3 -c "import json; print(json.load(open('Heavenfall-android-build.json'))['library_id'])")
+          APK_ID=$(unzip -p Heavenfall-android-unsigned.apk assets/code_library_id.txt | tr -d '\r\n ')
+          if [ "$ID" != "$APK_ID" ]; then
+            echo "The build file says library $ID but the APK carries $APK_ID." >&2
+            exit 1
+          fi
       - name: Name the APK
         if: env.IS_RELEASE != 'true'
         run: cp android/app/build/outputs/apk/debug/app-debug.apk Heavenfall-android-debug.apk
@@ -82,6 +93,7 @@ jobs:
           path: |
             Heavenfall-android-debug.apk
             Heavenfall-android-unsigned.apk
+            Heavenfall-android-build.json
           if-no-files-found: error
 
   release:
@@ -142,13 +154,15 @@ jobs:
           sha256sum Heavenfall-android.apk > Heavenfall-android.apk.sha256
           # the file the app reads when GitHub's API gives no usable answer: GitHub's "latest release" shape
           python3 heavenfall/tools/make_release_json.py --repository "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME" \
-            --out Heavenfall-android-release.json Heavenfall-android.apk Heavenfall-android.apk.sha256
+            --out Heavenfall-android-release.json Heavenfall-android.apk Heavenfall-android.apk.sha256 \
+            Heavenfall-android-build.json
       - name: Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" Heavenfall-android.apk Heavenfall-android.apk.sha256 Heavenfall-android-release.json \
+          gh release create "$TAG" Heavenfall-android.apk Heavenfall-android.apk.sha256 Heavenfall-android-build.json \
+            Heavenfall-android-release.json \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Heavenfall ${TAG#v}" --generate-notes \
             --notes "Heavenfall is a modified version of 4u-native by khorne-hub (https://github.com/khorne-hub/4u-native). It is not the original and is not made or endorsed by khorne-hub. It holds no game data."
       - name: Remove the signing key

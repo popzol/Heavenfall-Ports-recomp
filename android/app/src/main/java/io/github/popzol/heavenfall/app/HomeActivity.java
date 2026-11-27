@@ -25,6 +25,7 @@ import io.github.popzol.heavenfall.HomePresenter;
 import io.github.popzol.heavenfall.JobProgress;
 import io.github.popzol.heavenfall.PhoneFacts;
 import io.github.popzol.heavenfall.ScreenTexts;
+import io.github.popzol.heavenfall.Skipped;
 import io.github.popzol.heavenfall.StartChoice;
 import io.github.popzol.heavenfall.Text;
 
@@ -59,9 +60,9 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
     private static boolean resumedByItself;
 
     private TextView title, versions, state, failureReason, failureAdvice, jobStep, jobTime, jobHint, jobTip;
-    private LinearLayout blocks, notes, jobBox;
+    private LinearLayout blocks, notes, jobBox, cost;
     private BarView bar;
-    private Button main, play, discard, cancel, more;
+    private Button main, play, discard, cancel, more, skip;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -117,6 +118,11 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         notes = column();
         notes.setId(R.id.hf_notes);
         left.addView(notes, wide(-1, 8));
+        // BEGIN heavenfall: what "Update to X" costs, and why to skip it when it is heavy
+        cost = column();
+        cost.setId(R.id.hf_cost);
+        left.addView(cost, wide(-1, 8));
+        // END heavenfall
 
         jobBox = column();
         jobStep = text("", 15, HeavenfallScreens.GOLD, true);
@@ -153,6 +159,12 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         play.setId(R.id.hf_play);
         play.setOnClickListener(v -> tap(screen == null || screen.play == null ? HomePresenter.Command.NONE : screen.play.press()));
         right.addView(play, wide(-1, 8));
+        // BEGIN heavenfall: "Skip this update"
+        skip = button("", false);
+        skip.setId(R.id.hf_skip);
+        skip.setOnClickListener(v -> tap(screen == null || screen.skip == null ? HomePresenter.Command.NONE : screen.skip.press()));
+        right.addView(skip, wide(-1, 8));
+        // END heavenfall
         discard = button("", false);
         discard.setId(R.id.hf_discard);
         discard.setOnClickListener(v -> tap(screen == null || screen.discard == null ? HomePresenter.Command.NONE
@@ -190,9 +202,10 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         }
         resumed = true;
         refresh();
-        if (!checked) {
+        boolean asked = UpdateChecker.takeRecheck();   // (More > Check for updates)
+        if (!checked || asked) {
             checked = true;
-            if (UpdateChecker.check(this, input, this::recompute)) recompute();
+            if (UpdateChecker.check(this, input, this::recompute, asked)) recompute();
         }
     }
 
@@ -318,7 +331,8 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
             blocks.removeAllViews();
             notes.removeAllViews();
             jobBox.setVisibility(View.GONE);
-            for (Button b : new Button[] {main, play, discard, cancel}) b.setVisibility(View.GONE);
+            for (Button b : new Button[] {main, play, discard, cancel, skip}) b.setVisibility(View.GONE);
+            cost.removeAllViews();
             more.setText(str(new Text("hf_btn_more")));
             more.setEnabled(false);
             return;
@@ -345,6 +359,11 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         }
         notes.removeAllViews();
         for (Text n : screen.notes) notes.addView(text(str(n), 13, HeavenfallScreens.CREAM, false), wide(-1, 2));
+        // BEGIN heavenfall: the update's cost, and the reasons to skip it when it is heavy
+        cost.removeAllViews();
+        for (Text c : screen.cost) cost.addView(text(str(c), 14, HeavenfallScreens.CREAM, false), wide(-1, 2));
+        for (Text r : screen.skipReasons) cost.addView(text(str(r), 14, HeavenfallScreens.GOLD, true), wide(-1, 6));
+        // END heavenfall
 
         if (screen.bar != null) {
             jobBox.setVisibility(View.VISIBLE);
@@ -363,6 +382,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         }
         show(main, screen.main);
         show(play, screen.play);
+        show(skip, screen.skip);
         show(discard, screen.discard);
         show(cancel, screen.cancel);
         more.setVisibility(View.VISIBLE);
@@ -426,6 +446,17 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
                 break;
             case PLAY:
                 Actions.play(this, facts);
+                break;
+            case SKIP_UPDATE:
+                // BEGIN heavenfall: the update on offer is recorded as skipped; Home goes back to Play
+                if (output == null || output.skipRecord == null) break;
+                try {
+                    Skipped.write(Locations.skippedFile(this), output.skipRecord);
+                } catch (java.io.IOException e) {
+                    break;   // not recorded: the update is still on offer
+                }
+                refresh();
+                // END heavenfall
                 break;
             case OPEN_MORE:
                 startActivity(new Intent(this, MoreActivity.class));

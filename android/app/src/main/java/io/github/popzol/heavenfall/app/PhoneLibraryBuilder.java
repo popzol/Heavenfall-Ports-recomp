@@ -15,6 +15,7 @@ import io.github.popzol.heavenfall.BuildEta;
 import io.github.popzol.heavenfall.BuildFailures;
 import io.github.popzol.heavenfall.Control;
 import io.github.popzol.heavenfall.Fraction;
+import io.github.popzol.heavenfall.FullBuild;
 import io.github.popzol.heavenfall.JobPaths;
 import io.github.popzol.heavenfall.LibraryBuilder;
 import io.github.popzol.heavenfall.LibraryFile;
@@ -65,6 +66,19 @@ public final class PhoneLibraryBuilder implements LibraryBuilder {
         }
     }
 
+    /** The objects' key the builder writes beside the id (".key"; "" when there is none: a library of older tools). */
+    static String keyOnDisk(Context c) {
+        try {
+            String name = HeavenfallBridge.libraryFileName();
+            int dot = name.lastIndexOf('.');
+            File f = new File(Locations.libraryDir(c), (dot > 0 ? name.substring(0, dot) : name) + ".key");
+            if (!f.isFile() || f.length() > 4096) return "";
+            return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim();
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
     /** The library in the private storage as it is now (whether it is the one the last build left: State#matches). */
     static State stateOf(Context c) {
         File library = library(c);
@@ -90,6 +104,7 @@ public final class PhoneLibraryBuilder implements LibraryBuilder {
         if (!libraryDir.isDirectory() && !libraryDir.mkdirs() && !libraryDir.isDirectory()) {
             throw new UpdateException(UpdateFailure.BUILD_INSTALL, libraryDir.getPath());
         }
+        long started = System.currentTimeMillis();
         BuildEta eta = BuildEta.of(tuning);
         eta.start(System.currentTimeMillis(), HeavenfallBridge.objectsKept(context));
         progress.msLeft(eta.msLeft(System.currentTimeMillis()));
@@ -122,7 +137,7 @@ public final class PhoneLibraryBuilder implements LibraryBuilder {
                 changed.drainPermits();
                 s = HeavenfallBridge.buildStatus();
             }
-            return result(s, control, progress);
+            return result(s, control, progress, started);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             HeavenfallBridge.cancelBuild(context);
@@ -153,7 +168,8 @@ public final class PhoneLibraryBuilder implements LibraryBuilder {
         }
     }
 
-    private Built result(HeavenfallBridge.BuildStatus s, Control control, Fraction progress) throws UpdateException {
+    private Built result(HeavenfallBridge.BuildStatus s, Control control, Fraction progress, long started)
+            throws UpdateException {
         switch (s.status) {
             case "done": {
                 progress.fraction(1.0);
@@ -161,7 +177,11 @@ public final class PhoneLibraryBuilder implements LibraryBuilder {
                 if (id.isEmpty()) throw new UpdateException(UpdateFailure.BUILD_INSTALL, "no id beside the library");
                 try {
                     // (about 120 MB hashed once, here: the record installed.json keeps, checked before every start)
-                    return new Built(id, LibraryFile.of(library(context)));
+                    // BEGIN heavenfall: what the next update's cost says (the objects' key; the time of a build from zero)
+                    long full = FullBuild.seconds(s.toCompile, s.cacheHits, System.currentTimeMillis() - started,
+                            tuning.fullBuildMinPercent);
+                    return new Built(id, LibraryFile.of(library(context)), keyOnDisk(context), full);
+                    // END heavenfall
                 } catch (IOException e) {
                     throw new UpdateException(UpdateFailure.BUILD_INSTALL, "the library cannot be read", e);
                 }

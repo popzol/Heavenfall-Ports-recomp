@@ -49,6 +49,26 @@ public class ReleaseWorkflowTest {
         assertTrue(release.contains("Android Debug"));
     }
 
+    /**
+     * Catches a release that does not carry the build file the phone reads before an update (its library id and the
+     * objects' key): made in the build job from the same tools, checked against the APK's own id, listed in the release
+     * file and attached to the release, under the exact name the app asks for.
+     */
+    @Test
+    public void theReleaseCarriesItsBuildFile() {
+        String all = workflow();
+        String build = job(all, "build");
+        String release = job(all, "release");
+        assertTrue(build.contains("heavenfall/tools/make_build_json.py --out " + BuildInfo.ASSET_NAME));
+        assertTrue("checked against the APK's id", build.contains("assets/code_library_id.txt"));
+        assertTrue(build.contains(BuildInfo.ASSET_NAME));
+        assertTrue("listed in the release file", release.contains("make_release_json.py")
+                && release.contains("Heavenfall-android.apk.sha256 \\\n            " + BuildInfo.ASSET_NAME));
+        assertTrue("attached", release.contains("gh release create \"$TAG\" Heavenfall-android.apk "
+                + "Heavenfall-android.apk.sha256 " + BuildInfo.ASSET_NAME));
+        assertTrue("the Python test of the asset maker runs", all.contains("python -m unittest discover -s heavenfall/tools"));
+    }
+
     /** Catches an action, a Python package or the Gradle wrapper that can change under the same name. */
     @Test
     public void everythingTheBuildFetchesIsPinned() {

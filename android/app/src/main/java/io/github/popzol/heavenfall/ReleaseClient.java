@@ -49,9 +49,15 @@ public final class ReleaseClient {
         return "https://github.com/" + repository + "/releases/latest/download/" + releaseFile;
     }
 
-    /** The app's own latest release: it must carry the APK. */
+    /** The app's own latest release: it must carry the APK; it may carry the build file ({@link BuildInfo}). */
     public Answer latestApp(Editions.App app) {
-        return latest(app.repository, app.releaseFile, java.util.Collections.singletonList(app.apk));
+        return latest(app.repository, app.releaseFile, java.util.Collections.singletonList(app.apk),
+                java.util.Collections.singletonList(BuildInfo.ASSET_NAME));
+    }
+
+    /** The release's build file, read and checked ({@link BuildInfo#fetch}); null when it has none or it is not right. */
+    public BuildInfo buildInfo(Answer app) {
+        return app.ok() ? BuildInfo.fetch(app.release.asset(BuildInfo.ASSET_NAME), map) : null;
     }
 
     /** An edition's latest release, with the sets and the shared file it names. */
@@ -61,16 +67,21 @@ public final class ReleaseClient {
 
     /** The latest release of {@code repository} ({@code owner/name}) with the {@code wanted} files it carries. */
     public Answer latest(String repository, String releaseFile, List<String> wanted) {
+        return latest(repository, releaseFile, wanted, java.util.Collections.<String>emptyList());
+    }
+
+    /** The same, with {@code optional} files that are taken when they pass the rules and left out when they do not. */
+    public Answer latest(String repository, String releaseFile, List<String> wanted, List<String> optional) {
         try {
             String json = fetchText(apiUrl(repository), true, "application/vnd.github+json");
-            ReleaseRules.Result r = ReleaseRules.parse(json, repository, wanted);
+            ReleaseRules.Result r = ReleaseRules.parse(json, repository, wanted, optional);
             if (r.ok()) return new Answer(r.release, null, false);
         } catch (UpdateException ignored) {
             // no usable answer from the API: the release file is asked next
         }
         try {
             String json = fetchText(releaseFileUrl(repository, releaseFile), false, "application/json");
-            ReleaseRules.Result r = ReleaseRules.parse(json, repository, wanted);
+            ReleaseRules.Result r = ReleaseRules.parse(json, repository, wanted, optional);
             if (r.ok()) return new Answer(r.release, null, true);
             return new Answer(null, new UpdateException(r.refusal, r.detail), true);
         } catch (UpdateException e) {

@@ -21,6 +21,10 @@
     "auto_resume_max": 3,
     "log_runs": 3
   },
+  "skip": {
+    "full_build_min_percent": 80,
+    "big_download_mb": 200
+  },
   "expected": {
     "download_kib_s": 3000,
     "apply_kib_s": 25000,

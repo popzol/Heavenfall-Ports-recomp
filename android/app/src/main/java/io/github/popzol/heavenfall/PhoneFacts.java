@@ -37,6 +37,8 @@ public final class PhoneFacts {
      */
     public AutoResume.Stop buildStop = AutoResume.Stop.NONE;
     public String lastBuildFailure = "";
+    /** The update the player skipped ({@link Skipped}), null when none. */
+    public Skipped skipped;
 
     public HomeModel.Storage storage() {
         if (!permission) return HomeModel.Storage.NO_PERMISSION;
@@ -80,6 +82,7 @@ public final class PhoneFacts {
         in.job = job;
         in.gameOpen = gameOpen;
         in.lastBuildFailure = lastBuildFailure;
+        in.skipped = skipped;
     }
 
     /**

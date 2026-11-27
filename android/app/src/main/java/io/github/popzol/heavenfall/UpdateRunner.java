@@ -320,7 +320,7 @@ public final class UpdateRunner {
             });
             stepMsLeft = -1;
             if (built == null) throw new UpdateException(UpdateFailure.BUILD_FAILED, "no library");
-            installed = installed.withLibrary(built.toolsId, code, built.file);
+            installed = installed.withLibrary(built.toolsId, code, built.file, built.objectsKey, built.fullBuildSeconds);
             writeText(paths.installedFile, installed.toJson());
             parts.log.line("update job: library built by " + built.toolsId);
         }

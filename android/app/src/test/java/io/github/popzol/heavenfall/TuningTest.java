@@ -31,6 +31,7 @@ public class TuningTest {
         assertTrue(t.minBatteryPercent > 0 && t.minBatteryPercent < 100);
         assertTrue(t.downloadKibPerSecond > 0 && t.applyKibPerSecond > 0 && t.buildSeconds > 0);
         assertTrue(t.buildUnits > 0 && t.buildUnitMs > 0);
+        assertTrue(t.fullBuildMinPercent > 0 && t.fullBuildMinPercent <= 100 && t.bigDownloadMb > 0);
     }
 
     /**
@@ -55,6 +56,9 @@ public class TuningTest {
         refused(with("\"min_battery_percent\": 25", "\"min_battery_percent\": 250"));
         refused(with("\"download_kib_s\": 3000", "\"download_kib_s\": 0"));
         refused(with("\"build_units\"", "\"other\""));
+        refused(with("\"full_build_min_percent\": 80", "\"full_build_min_percent\": 0"));
+        refused(with("\"big_download_mb\": 200", "\"big_download_mb\": \"big\""));
+        refused(with("\"skip\"", "\"skipped\""));
         refused(with("\"build_unit_ms\"", "\"build_object_s\""));
     }
 
