@@ -11,7 +11,8 @@
 ### 1.0.0
 
 - Heavenfall is an app of its own that sets the mod up, keeps it up to date and starts the game.
-- A guide on the first run asks for the game folder, your American game, its 1.3.0 update and, optionally, MH XX.
+- A guide on the first run asks for the game folder, your American game, its 1.1 update (1.3.0 in some programs) and,
+  optionally, MH XX.
 - Each file is checked, and the app says what is wrong and what to do.
 - One button on the first screen does the next thing: Set up, Install, Update, Build, Reinstall, Resume or Play.
 - Every job runs under one bar with its step and the time left, and can be cancelled.
@@ -766,7 +767,8 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 ### 1.0.0
 
 - Heavenfall es una app propia que prepara el mod, lo mantiene al día y arranca el juego.
-- La primera vez, una guía pide la carpeta del juego, tu juego americano, su update 1.3.0 y, si quieres, MH XX.
+- La primera vez, una guía pide la carpeta del juego, tu juego americano, su actualización 1.1 (1.3.0 en algunos
+  programas) y, si quieres, MH XX.
 - Cada archivo se comprueba, y la app dice qué falla y qué hacer.
 - Un botón en la primera pantalla hace lo siguiente: Preparar, Instalar, Actualizar, Construir, Reinstalar, Continuar o Jugar.
 - Cada tarea va bajo una sola barra, con su paso y el tiempo que queda, y se puede cancelar.
