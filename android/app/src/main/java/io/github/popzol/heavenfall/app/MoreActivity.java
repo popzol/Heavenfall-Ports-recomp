@@ -149,6 +149,11 @@ public final class MoreActivity extends ScreenActivity {
         }
         StartChoice choice = command == MorePresenter.Command.CONFIRM_REINSTALL ? StartChoice.reinstall(snapshot.input)
                 : StartChoice.rebuild(snapshot.input);
-        if (Actions.start(this, snapshot.facts, choice)) finish();
+        // (both entries build: Android's request to leave the app out of battery optimisation comes first, once)
+        Actions.askBatteryThen(this, true, () -> {
+            boolean started = Actions.start(this, snapshot.facts, choice);
+            if (started) finish();
+            return started;
+        });
     }
 }

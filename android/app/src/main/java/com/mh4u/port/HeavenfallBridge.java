@@ -143,6 +143,28 @@ public final class HeavenfallBridge {
         return true;
     }
 
+    // ---- a build the phone cut (KeepAlive): what Home reads to go on with it by itself
+
+    /** The phone (not the player) ended the running build, as the update job knows it: the build's end is recorded so. */
+    public static void markSystemStop(Context c, String why) {
+        KeepAlive.markSystemStop(c, why);
+    }
+
+    /** How the builder's last run ended, from its records and the app's process exits; read off the main thread. */
+    public static io.github.popzol.heavenfall.AutoResume.Stop lastBuildStop(Context c) {
+        return KeepAlive.lastStop(c);
+    }
+
+    /** The builder's record of its last failure ("compile 8") while the last run ended in one, else "". */
+    public static String lastBuildFailure(Context c) {
+        return KeepAlive.lastFailure(c);
+    }
+
+    /** After a start that follows a cut build: how the app's processes ended goes into the builder's log, once. */
+    public static void noteKilledBuild(Context c) {
+        KeepAlive.noteKilledBuild(c);
+    }
+
     /** The build's state goes back to idle after its end was read (the next start begins clean anyway). */
     public static void buildAcknowledged() {
         BuilderService.Job j = BuilderService.job;

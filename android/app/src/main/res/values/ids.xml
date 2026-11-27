@@ -12,6 +12,7 @@
     <item name="hf_bar" type="id" />
     <item name="hf_job_time" type="id" />
     <item name="hf_job_hint" type="id" />
+    <item name="hf_job_tip" type="id" />
     <item name="hf_main" type="id" />
     <item name="hf_play" type="id" />
     <item name="hf_discard" type="id" />

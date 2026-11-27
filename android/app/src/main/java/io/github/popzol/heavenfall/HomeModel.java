@@ -92,6 +92,17 @@ public final class HomeModel {
         public Job job = Job.NONE;
         /** The game is open in its own task ({@link GameOpen}): no job may start until it is closed. */
         public boolean gameOpen;
+        /**
+         * What a build the phone cut leaves for Home ({@link AutoResume}): the builder's own record of its last failure
+         * ("compile 8": it stopped compiling with 8 at once), "" for none.
+         */
+        public String lastBuildFailure = "";
+        /** The one-time tip about the phone's cleaner is due (a brand that ends apps swiped from the recent apps). */
+        public boolean cleanerTip;
+        /** The running job was started by Home itself after the phone cut a build. */
+        public boolean autoResumed;
+        /** Why Home did not resume a cut build by itself (space, battery, memory): shown above Resume. */
+        public List<Block> resumeHeld = Collections.emptyList();
     }
 
     /** A reason with what to do about it. */
@@ -351,6 +362,20 @@ public final class HomeModel {
     private List<Block> heavy(Input in, boolean downloads, boolean build) {
         List<Block> blocks = new ArrayList<>();
         addGameOpen(in, blocks);
+        blocks.addAll(stops(in, downloads, build));
+        return blocks;
+    }
+
+    /**
+     * What a build lacks to start (the space, the battery, the memory) for a job that only builds: what Home looks at
+     * before it resumes a cut build by itself.
+     */
+    public List<Block> buildStops(Input in) {
+        return stops(in, false, true);
+    }
+
+    private List<Block> stops(Input in, boolean downloads, boolean build) {
+        List<Block> blocks = new ArrayList<>();
         long need = downloads ? tuning.minFreeDownloadBytes() : 0;
         if (build) need = Math.max(need, needs.freeBytesNeeded(needs.roomBytes(in.builderWorkBytes, in.objectCacheBytes)));
         if (in.freeBytes >= 0 && need > 0 && in.freeBytes < need) {

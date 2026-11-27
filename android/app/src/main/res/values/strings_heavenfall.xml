@@ -213,12 +213,18 @@
     <string name="hf_time_left_under_minute">Less than a minute left</string>
     <string name="hf_time_left_minutes">About %1$s min left</string>
     <string name="hf_time_left_hours">About %1$s h %2$s min left</string>
-    <string name="hf_job_hint">You can leave the app and use the phone: it goes on in the background. Keep it plugged in.</string>
+    <string name="hf_job_hint">You can use other apps, but don\'t close Heavenfall from the recent apps. Keep it plugged in.</string>
+    <string name="hf_job_tip_lock">This phone may close an app you swipe away, and that would cut the build. In the recent apps, lock Heavenfall (hold its card and choose Lock).</string>
+    <string name="hf_job_resumed">The phone stopped the build; it goes on where it was.</string>
+    <string name="hf_battery_title">Keep the build going</string>
+    <string name="hf_battery_text">Some phones close an app that works for a long time. To keep that from cutting the build, Android will ask to let Heavenfall run without limits. You can say no: the build goes on either way.</string>
+    <string name="hf_btn_allow_battery">Continue</string>
+    <string name="hf_fail_last_build_compile">The last build stopped while it was making the game\'s code (%1$s at a time)</string>
     <string name="hf_home_versions">App %1$s  ·  Mod %2$s</string>
     <string name="hf_allow_installs_title">Allow the new version to be installed</string>
     <string name="hf_allow_installs_text">To update itself, Heavenfall must be allowed to install apps. Android opens its settings: turn on the switch for Heavenfall, come back and tap the button again.</string>
     <string name="hf_notify_title">Show the progress</string>
-    <string name="hf_notify_text">The update runs for a while. If you allow notifications, its bar stays in the notification shade when you leave the app, and tells you when it ends. It works the same if you do not.</string>
+    <string name="hf_notify_text">The update runs for a while. If you allow notifications, its bar stays in the notification shade when you switch to another app, and tells you when it ends. It works the same if you do not.</string>
     <string name="hf_btn_allow">Open settings</string>
     <string name="hf_btn_not_now">Not now</string>
 

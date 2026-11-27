@@ -31,6 +31,12 @@ public final class PhoneFacts {
     public String appVersion = "";
     /** The game is open in its own task ({@link GameOpen}). */
     public boolean gameOpen;
+    /**
+     * How the builder's last run ended ({@link AutoResume#classify}) and what its record of a failure says ("compile 8");
+     * read with the rest, off the main thread.
+     */
+    public AutoResume.Stop buildStop = AutoResume.Stop.NONE;
+    public String lastBuildFailure = "";
 
     public HomeModel.Storage storage() {
         if (!permission) return HomeModel.Storage.NO_PERMISSION;
@@ -73,6 +79,7 @@ public final class PhoneFacts {
         in.charging = charging;
         in.job = job;
         in.gameOpen = gameOpen;
+        in.lastBuildFailure = lastBuildFailure;
     }
 
     /**

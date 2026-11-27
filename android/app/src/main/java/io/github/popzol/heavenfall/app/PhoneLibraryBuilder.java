@@ -35,7 +35,6 @@ public final class PhoneLibraryBuilder implements LibraryBuilder {
      */
     static final String MOD_FLAG = "--mod";
     private static final long START_WAIT_MS = 15_000;
-    private static final long STOP_WAIT_MS = 60_000;
 
     private final Context context;
     private final Tuning tuning;
@@ -111,8 +110,11 @@ public final class PhoneLibraryBuilder implements LibraryBuilder {
                 progress.msLeft(eta.msLeft(now));
                 progress.fraction(Math.max(0, s.percent) / 100.0);
                 if (control.isCancelled()) {
+                    // (the system's stop gives Android's few seconds, the player's Cancel waits for the build to be gone;
+                    // a build the system stopped is recorded so, and Home goes on with it by itself)
+                    if (control.isBySystem()) HeavenfallBridge.markSystemStop(context, "the system's time limit for the update job");
                     HeavenfallBridge.cancelBuild(context);
-                    awaitStop(changed);
+                    awaitStop(changed, control.isBySystem() ? tuning.keepAlive.systemStopWaitMs : tuning.keepAlive.cancelStopWaitMs);
                     throw new UpdateException(UpdateFailure.CANCELLED, "build");
                 }
                 changed.tryAcquire(1, TimeUnit.SECONDS);
@@ -143,8 +145,8 @@ public final class PhoneLibraryBuilder implements LibraryBuilder {
         return s;
     }
 
-    private void awaitStop(Semaphore changed) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + STOP_WAIT_MS;
+    private void awaitStop(Semaphore changed, long waitMs) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + waitMs;
         while (HeavenfallBridge.buildBusy() && System.currentTimeMillis() < deadline) {
             changed.tryAcquire(500, TimeUnit.MILLISECONDS);
         }

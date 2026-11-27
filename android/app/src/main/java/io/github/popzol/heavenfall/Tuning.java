@@ -35,6 +35,7 @@ public final class Tuning {
     public final long buildAfterCompileSeconds;    // a build's time after the last unit (the link, the install)
     public final long buildUnits;             // the units a whole build compiles
     public final Heat heat;                   // the compilers a build may run by the phone's heat
+    public final KeepAlive keepAlive;         // what keeps a build alive when the phone's cleaners would end it
 
     private Tuning(JSONObject o) {
         minFreeDownloadMb = range(o, "min_free_download_mb", 1, 1L << 24);
@@ -55,6 +56,9 @@ public final class Tuning {
         JSONObject h = Json.child(o, "heat");
         if (h == null) throw new InvalidException("tuning.json: no heat");
         heat = new Heat(h);
+        JSONObject k = Json.child(o, "keep_alive");
+        if (k == null) throw new InvalidException("tuning.json: no keep_alive");
+        keepAlive = new KeepAlive(k);
     }
 
     /**
@@ -100,6 +104,41 @@ public final class Tuning {
                 out[i] = (Integer) v;
             }
             return out;
+        }
+    }
+
+    /**
+     * What keeps a build going where a phone's cleaner ends apps ({@code "keep_alive"}): the brands whose cleaners kill an
+     * app swiped from the recent apps ({@code cleaner_brands}, lower case) and the words their exit descriptions carry
+     * ({@code cleaner_words}); how long a cancelled build is waited for to stop, by the player's Cancel and by the
+     * system's time limit (which gives only seconds); how many times in a row Home resumes a cut build by itself; and how
+     * many runs' builder logs are kept.
+     */
+    public static final class KeepAlive {
+        public final java.util.List<String> cleanerBrands, cleanerWords;
+        public final long cancelStopWaitMs, systemStopWaitMs;
+        public final int autoResumeMax, logRuns;
+
+        private KeepAlive(JSONObject k) {
+            cleanerBrands = words(k, "cleaner_brands");
+            cleanerWords = words(k, "cleaner_words");
+            cancelStopWaitMs = range(k, "cancel_stop_wait_s", 1, 600) * 1000L;
+            systemStopWaitMs = range(k, "system_stop_wait_s", 1, 10) * 1000L;
+            autoResumeMax = (int) range(k, "auto_resume_max", 0, 20);
+            logRuns = (int) range(k, "log_runs", 1, 20);
+        }
+
+        private static java.util.List<String> words(JSONObject k, String key) {
+            org.json.JSONArray a = Json.array(k, key);
+            if (a == null || a.length() == 0) throw new InvalidException("tuning.json: keep_alive " + key + " is not a list");
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (int i = 0; i < a.length(); i++) {
+                Object v = a.opt(i);
+                if (!(v instanceof String) || ((String) v).trim().isEmpty() || !v.equals(((String) v).toLowerCase(java.util.Locale.ROOT)))
+                    throw new InvalidException("tuning.json: keep_alive " + key + " has an entry that is not lower-case text");
+                out.add((String) v);
+            }
+            return java.util.Collections.unmodifiableList(out);
         }
     }
 

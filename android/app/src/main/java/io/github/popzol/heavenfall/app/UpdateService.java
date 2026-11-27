@@ -29,7 +29,7 @@ import io.github.popzol.heavenfall.UpdateRunner;
 import io.github.popzol.heavenfall.UrlMap;
 
 /**
- * Runs an update job (the APK, the mod, the library under one bar) as a foreground service of type dataSync with a
+ * Runs an update job (the APK, the mod, the library under one bar) as a foreground service of type specialUse with a
  * partial wake lock and a progress notification. The screens call {@link #start}, {@link #cancel} and
  * {@link #resume}, read {@link #progress()} and subscribe with {@link #observe}; every callback comes on the main
  * thread. The steps and what each failure leaves are {@link UpdateRunner}'s; a failed or cancelled job can always be
@@ -252,13 +252,20 @@ public final class UpdateService extends Service {
         return START_NOT_STICKY;
     }
 
-    /** Android 15: the data-sync time limit of the day is over; the job stops (resumable) within a few seconds. */
+    /**
+     * The system's time limit for the service (a data-sync service's limit of Android 15; this one is of type specialUse,
+     * which has none, so it is for a system that still times it out): the job is stopped as the system's (the build waits
+     * only the seconds Android gives and is recorded as cut by the phone, which Home resumes by itself) and the service
+     * ends now, within Android's few seconds; the job's thread finishes on its own after.
+     */
     @Override
     public void onTimeout(int startId, int fgsType) {
         Log.w(TAG, "update: the system's time limit for this service: stopping (the next run goes on from here)");
         timedOut = true;
         Control c = control;
-        if (c != null) c.cancel();
+        if (c != null) c.cancelBySystem();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
     }
 
     private void work(UpdateRequest request, Control c) {
@@ -270,7 +277,7 @@ public final class UpdateService extends Service {
             UrlMap map = Networks.urlMap(app);
             UpdateRunner.Parts parts = new UpdateRunner.Parts(new ReleaseClient(map), new Downloader(map),
                     new SelfUpdate(app, Config.tuning(app)), applier, new PhoneLibraryBuilder(app, Config.tuning(app)),
-                    Config.editions(app), Config.tuning(app), line -> Log.i(TAG, line), new PhoneConditions(app));
+                    Config.editions(app), Config.tuning(app), line -> Log.w(TAG, line), new PhoneConditions(app));   // (warnings: Share log keeps only those, and says how each job ended)
             end = new UpdateRunner(parts, p -> {
                 publish(p);
                 note(p);
@@ -286,6 +293,7 @@ public final class UpdateService extends Service {
     }
 
     private void finish(JobProgress last) {
+        if (last.phase == JobProgress.Phase.DONE) KeepAliveState.resetAutoResumes(this);   // (a build that ends well: the next cut one gets its resumes again)
         if (wake != null && wake.isHeld()) wake.release();
         stopForeground(STOP_FOREGROUND_REMOVE);
         Notes.ended(this, last);
@@ -300,8 +308,8 @@ public final class UpdateService extends Service {
     }
 
     private void startForegroundNote() {
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(Notes.RUNNING, Notes.running(this, progress), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        if (Build.VERSION.SDK_INT >= 34) {   // (specialUse exists from Android 14; before, the manifest's own types apply)
+            startForeground(Notes.RUNNING, Notes.running(this, progress), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } else {
             startForeground(Notes.RUNNING, Notes.running(this, progress));
         }
