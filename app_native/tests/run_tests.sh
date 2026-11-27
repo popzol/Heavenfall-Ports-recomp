@@ -8,6 +8,6 @@ build=${1:-${TMPDIR:-/tmp}/app_native_test}
 mkdir -p "$build"
 for test in "$here"/*_test.cpp; do
     name=$(basename "$test" .cpp)
-    g++ -std=c++17 -O1 -Wall -Wextra -Werror "$test" -o "$build/$name"
+    g++ -std=c++17 -O1 -Wall -Wextra -Werror "-DSETTINGS_PANEL_CPP=\"$here/../settings_panel.cpp\"" "$test" -o "$build/$name"
     "$build/$name"
 done

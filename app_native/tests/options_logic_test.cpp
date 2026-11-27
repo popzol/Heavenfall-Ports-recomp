@@ -1,6 +1,8 @@
 // Host tests of options_logic.h (the settings panel's search and "Changed by you" matching): plain C++17, no framework.
 // Build and run: app_native/tests/run_tests.sh
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -88,6 +90,31 @@ int main() {
     CHECK(optlogic::in_page("graphics", "graphics"));
     CHECK(!optlogic::in_page("graphicsx", "graphics"));
     CHECK(!optlogic::in_page("graphics", "graphics/screen"));
+
+    // Home's Options: what it leaves out is what the panel has now (a row, page or entry renamed or moved would be left in)
+    CHECK(optlogic::hidden_row("restart") && !optlogic::hidden_row("theme"));
+    CHECK(optlogic::hidden_page("multiplayer/chat") && optlogic::hidden_page("mods/cheats") && !optlogic::hidden_page("multiplayer"));
+    CHECK(optlogic::hidden_entry("multiplayer", 40) && !optlogic::hidden_entry("multiplayer", 20));
+    CHECK(optlogic::hidden_entry("multiplayer/hubs", 5));  // (a hidden page's entries go with it)
+#ifdef SETTINGS_PANEL_CPP
+    {
+        std::ifstream in(SETTINGS_PANEL_CPP, std::ios::binary);
+        std::stringstream all;
+        all << in.rdbuf();
+        const std::string source = all.str();
+        CHECK(source.size() > 100000);
+        auto has = [&](const std::string& text) { return source.find(text) != std::string::npos; };
+        for (const std::string& id : optlogic::hidden_row_ids())
+            if (!has("\"" + id + "\"")) { std::printf("FAIL no row \"%s\" in the panel\n", id.c_str()); ++failures; }
+        for (const std::string& id : optlogic::hidden_page_ids())
+            if (!has("MENU_PAGE(\"" + id + "\"")) { std::printf("FAIL no page \"%s\" in the panel\n", id.c_str()); ++failures; }
+        for (const optlogic::EntryAt& e : optlogic::hidden_entry_ats())
+            if (!has("MENU_ENTRY(\"" + std::string(e.page) + "\", " + std::to_string(e.order) + ",")) {
+                std::printf("FAIL no entry \"%s\", %d in the panel\n", e.page, e.order);
+                ++failures;
+            }
+    }
+#endif
 
     if (failures == 0) std::printf("all passed\n");
     return failures;

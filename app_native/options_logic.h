@@ -122,4 +122,46 @@ inline bool in_page(const std::string& page, const std::string& prefix) {
     return page.compare(0, prefix.size(), prefix) == 0 && (page.size() == prefix.size() || page[prefix.size()] == '/');
 }
 
+
+// ---------------------------------------------------------------- Home's Options (no game under the panel)
+// What the panel leaves out while it is the app's Options from Home (no game runs): everything that talks to the running
+// game, the rooms and the chat, restarts the app through Phoenix (which would end the options' own process), or edits
+// the touch layout over the game. The ids are the panel's (settings_panel.cpp); a host test reads that file and fails
+// on an id it no longer has.
+//   rows: the row's id on its page
+//   pages: a page and the pages under it
+//   entries: an entry's page and its order (its rows go together)
+inline const std::vector<std::string>& hidden_row_ids() {
+    static const std::vector<std::string> ids = {"touch.edit", "restart", "exit", "back.game", "driver.restart", "mods.restart", "save.folder", "save.import"};
+    return ids;
+}
+inline const std::vector<std::string>& hidden_page_ids() {
+    static const std::vector<std::string> ids = {"multiplayer/hubs",   "multiplayer/hubhost",   "multiplayer/join",  "multiplayer/host",
+                                                 "multiplayer/room",   "multiplayer/chat",      "multiplayer/friends", "multiplayer/crossplay",
+                                                 "multiplayer/guide",  "mods/cheats",           "system/code"};
+    return ids;
+}
+struct EntryAt {
+    const char* page;
+    int order;
+};
+inline const std::vector<EntryAt>& hidden_entry_ats() {
+    static const std::vector<EntryAt> at = {{"multiplayer", 10}, {"multiplayer", 27}, {"multiplayer", 40}};
+    return at;
+}
+inline bool hidden_row(const std::string& id) {
+    const auto& ids = hidden_row_ids();
+    return std::find(ids.begin(), ids.end(), id) != ids.end();
+}
+inline bool hidden_page(const std::string& page) {
+    for (const std::string& p : hidden_page_ids())
+        if (in_page(page, p)) return true;
+    return false;
+}
+inline bool hidden_entry(const std::string& page, int order) {
+    for (const EntryAt& e : hidden_entry_ats())
+        if (page == e.page && order == e.order) return true;
+    return hidden_page(page);
+}
+
 }  // namespace optlogic
