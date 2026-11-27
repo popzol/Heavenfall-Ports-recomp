@@ -277,4 +277,15 @@
     <string name="hf_note_end_channel">Resultado de las actualizaciones</string>
     <string name="hf_note_done_text">Toca para jugar.</string>
     <string name="hf_note_cancelled_text">Toca para abrir Heavenfall: la actualización sigue desde donde se quedó.</string>
+    <string name="hf_btn_skip_update">Saltar esta actualización</string>
+    <string name="hf_note_skipped">Actualización %1$s saltada. Más > Buscar actualizaciones la vuelve a ofrecer.</string>
+    <string name="hf_more_check_updates">Buscar actualizaciones</string>
+    <string name="hf_cost_download">Descarga: unos %1$s MB.</string>
+    <string name="hf_cost_build_none">Sin compilar: el código del juego se queda como está.</string>
+    <string name="hf_cost_build_part">Vuelve a compilar una parte del código del juego (unos minutos).</string>
+    <string name="hf_cost_build_maybe">Puede volver a compilar una parte del código del juego (unos minutos), cuando se haya descargado la actualización.</string>
+    <string name="hf_cost_build_all">Vuelve a compilar todo el código del juego desde cero (unos %1$s min en este teléfono).</string>
+    <string name="hf_cost_app">Se sustituye la aplicación.</string>
+    <string name="hf_skip_reason_all">Sáltala si prefieres no esperar: esta compila todo de nuevo desde cero, unos %1$s min en este teléfono, y pide tenerlo enchufado y lo calienta. El juego que tienes sigue funcionando, y Más > Buscar actualizaciones vuelve a ofrecer esta actualización.</string>
+    <string name="hf_skip_reason_big">Sáltala si usas datos móviles: la descarga es grande (unos %1$s MB). El juego que tienes sigue funcionando.</string>
 </resources>

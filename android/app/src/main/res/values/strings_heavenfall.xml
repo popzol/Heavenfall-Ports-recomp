@@ -277,4 +277,15 @@
     <string name="hf_note_end_channel">Update results</string>
     <string name="hf_note_done_text">Tap to play.</string>
     <string name="hf_note_cancelled_text">Tap to open Heavenfall: the update goes on from where it stopped.</string>
+    <string name="hf_btn_skip_update">Skip this update</string>
+    <string name="hf_note_skipped">Update %1$s skipped. More > Check for updates offers it again.</string>
+    <string name="hf_more_check_updates">Check for updates</string>
+    <string name="hf_cost_download">Download: about %1$s MB.</string>
+    <string name="hf_cost_build_none">No building: the game\'s code stays as it is.</string>
+    <string name="hf_cost_build_part">Builds part of the game\'s code again (a few minutes).</string>
+    <string name="hf_cost_build_maybe">May build part of the game\'s code again (a few minutes), once the update is downloaded.</string>
+    <string name="hf_cost_build_all">Builds all of the game\'s code again from zero (about %1$s min on this phone).</string>
+    <string name="hf_cost_app">The app is replaced.</string>
+    <string name="hf_skip_reason_all">Skip it if you would rather not wait: this one builds everything again from zero, about %1$s min on this phone, which needs it plugged in and warms it up. The game you have keeps working, and More > Check for updates offers this update again.</string>
+    <string name="hf_skip_reason_big">Skip it if you are on mobile data: the download is big (about %1$s MB). The game you have keeps working.</string>
 </resources>

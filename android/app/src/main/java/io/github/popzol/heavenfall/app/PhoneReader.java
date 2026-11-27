@@ -79,6 +79,7 @@ public final class PhoneReader {
         f.job = PhoneFacts.effectiveJob(UpdateService.running() ? HomeModel.Job.RUNNING : HomeModel.Job.NONE,
                 UpdateService.jobState(c));
         f.gameOpen = io.github.popzol.heavenfall.GameOpen.isOpen();
+        f.skipped = io.github.popzol.heavenfall.Skipped.read(Locations.skippedFile(c));
         return f;
     }
 

@@ -31,6 +31,8 @@ public final class PhoneFacts {
     public String appVersion = "";
     /** The game is open in its own task ({@link GameOpen}). */
     public boolean gameOpen;
+    /** The update the player skipped ({@link Skipped}), null when none. */
+    public Skipped skipped;
 
     public HomeModel.Storage storage() {
         if (!permission) return HomeModel.Storage.NO_PERMISSION;
@@ -73,6 +75,7 @@ public final class PhoneFacts {
         in.charging = charging;
         in.job = job;
         in.gameOpen = gameOpen;
+        in.skipped = skipped;
     }
 
     /**

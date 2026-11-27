@@ -14,7 +14,9 @@ public final class HomePresenter {
     public enum Command {
         NONE, OPEN_ASSISTANT, ASK_ALLOW_INSTALLS, START_JOB, RESUME_JOB, PLAY, OPEN_MORE, CANCEL_JOB,
         /** Asks first, then deletes what the half-done job left ({@link JobState#discard}). */
-        DISCARD_JOB
+        DISCARD_JOB,
+        /** Writes the skip record ({@link Skipped}) of the update on offer; Home goes back to Play. */
+        SKIP_UPDATE
     }
 
     public static final class Button {
@@ -76,6 +78,11 @@ public final class HomePresenter {
         public final Text versions;
         /** A line under the bar while a job runs; null otherwise. */
         public final Text hint;
+        /** "Skip this update" beside the big button; null when the update cannot be skipped (or there is none). */
+        public Button skip;
+        /** What the update on offer costs (empty when none), and why to skip it when it is heavy (empty otherwise). */
+        public List<Text> cost = Collections.emptyList();
+        public List<Text> skipReasons = Collections.emptyList();
 
         Screen(Text state, List<HomeModel.Block> blocks, List<Text> notes, HomeModel.Block failure, Bar bar, Button main,
                Button play, Button discard, Button more, Button cancel, Text versions) {
@@ -130,7 +137,15 @@ public final class HomePresenter {
         Button play = out.canPlay && out.action != HomeModel.Action.PLAY
                 ? new Button(new Text("hf_btn_play"), true, Command.PLAY) : null;
         Button discard = out.canDiscard ? new Button(new Text("hf_btn_discard"), true, Command.DISCARD_JOB) : null;
-        return new Screen(out.state, blocks, out.notes, failure, null, main, play, discard, more, null, versions);
+        Screen screen = new Screen(out.state, blocks, out.notes, failure, null, main, play, discard, more, null, versions);
+        // BEGIN heavenfall: the cost of the update, and the button to skip it
+        if (out.action == HomeModel.Action.UPDATE && out.cost != null) {
+            screen.cost = out.cost.lines();
+            screen.skipReasons = out.cost.reasons();
+            if (out.skipRecord != null) screen.skip = new Button(new Text("hf_btn_skip_update"), true, Command.SKIP_UPDATE);
+        }
+        // END heavenfall
+        return screen;
     }
 
     /** The big button starts (or goes on with) an update job: the last job's failure is shown above it. */

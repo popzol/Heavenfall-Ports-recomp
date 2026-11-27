@@ -42,9 +42,28 @@ public final class UpdateChecker {
         return last;
     }
 
+    private static volatile boolean recheck;
+
+    /** More > Check for updates: Home asks again the next time it is shown, whatever the switch says. */
+    public static void requestRecheck() {
+        recheck = true;
+    }
+
+    /** Whether More asked for a check since the last one (and forgets it). */
+    public static boolean takeRecheck() {
+        boolean asked = recheck;
+        recheck = false;
+        return asked;
+    }
+
     /** Starts the check; false when it did not start (the switch is off, or one is running already). */
     public static boolean check(Context context, HomeModel.Input in, Done done) {
-        if (!enabled(context) || !RUNNING.compareAndSet(false, true)) return false;
+        return check(context, in, done, false);
+    }
+
+    /** The same; {@code force}: the player asked for this one, so the switch of Settings does not stop it. */
+    public static boolean check(Context context, HomeModel.Input in, Done done, boolean force) {
+        if ((!force && !enabled(context)) || !RUNNING.compareAndSet(false, true)) return false;
         in.checking = true;
         Context c = context.getApplicationContext();
         Thread thread = new Thread(() -> {

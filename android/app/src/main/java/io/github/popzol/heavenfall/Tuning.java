@@ -34,7 +34,9 @@ public final class Tuning {
     public final long buildUnitMs;            // a build's time per unit compiled, with its compilers together
     public final long buildAfterCompileSeconds;    // a build's time after the last unit (the link, the install)
     public final long buildUnits;             // the units a whole build compiles
-    public final Heat heat;                   // the compilers a build may run by the phone's heat
+    public final int fullBuildMinPercent;     // a build that compiled this percent of the units or more is a "from zero" one (FullBuild)
+    public final long bigDownloadMb;          // an update's download over this is a reason to skip it (UpdateCost)
+    public final Heat heat;                 // the compilers a build may run by the phone's heat
 
     private Tuning(JSONObject o) {
         minFreeDownloadMb = range(o, "min_free_download_mb", 1, 1L << 24);
@@ -52,6 +54,10 @@ public final class Tuning {
         buildUnitMs = range(expected, "build_unit_ms", 0, 1L << 24);
         buildAfterCompileSeconds = range(expected, "build_after_compile_s", 0, 1L << 20);
         buildUnits = range(expected, "build_units", 1, 1L << 20);
+        JSONObject skip = Json.child(o, "skip");
+        if (skip == null) throw new InvalidException("tuning.json: no skip");
+        fullBuildMinPercent = (int) range(skip, "full_build_min_percent", 1, 100);
+        bigDownloadMb = range(skip, "big_download_mb", 1, 1L << 20);
         JSONObject h = Json.child(o, "heat");
         if (h == null) throw new InvalidException("tuning.json: no heat");
         heat = new Heat(h);

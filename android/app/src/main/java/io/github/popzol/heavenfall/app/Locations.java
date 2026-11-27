@@ -46,6 +46,11 @@ public final class Locations {
         return new File(base(c), "installed.json");
     }
 
+    /** The update the player skipped (skipped.json), written beside installed.json. */
+    public static File skippedFile(Context c) {
+        return new File(base(c), io.github.popzol.heavenfall.Skipped.FILE);
+    }
+
     /** The game folder the player chose, or null (none, or not there). */
     public static File gameFolder(Context c) {
         File saved = HeavenfallScreens.savedFolder(c);

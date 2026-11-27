@@ -33,10 +33,29 @@ public final class Installed {
     public final String libraryId;           // "" when no library was built
     public final String libraryCodeSha256;   // the mod code digest the library was built from; "" when none
     public final LibraryFile libraryFile;    // null when no library was built
+    /**
+     * The objects' key the library was built with ({@code BuildInfo#objectsKey}'s kind), "" when not known (a library
+     * of an app that did not record it). A hint for an update's cost ({@link UpdateCost}): never part of what is good.
+     */
+    public final String libraryKey;
+    /**
+     * Seconds this phone's last build that compiled most of the units took (0 when none did): what "from zero" costs
+     * here, said before an update that builds everything again. Kept across builds that compiled little.
+     */
+    public final long fullBuildSeconds;
 
     public Installed(String edition, String modVersion, String setName, String setSha256, boolean withXx,
                      String codeSha256, String modCodeSha256, String libraryId, String libraryCodeSha256,
                      LibraryFile libraryFile) {
+        this(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, libraryId, libraryCodeSha256,
+                libraryFile, "", 0);
+    }
+
+    public Installed(String edition, String modVersion, String setName, String setSha256, boolean withXx,
+                     String codeSha256, String modCodeSha256, String libraryId, String libraryCodeSha256,
+                     LibraryFile libraryFile, String libraryKey, long fullBuildSeconds) {
+        this.libraryKey = libraryKey == null || libraryFile == null ? "" : libraryKey;
+        this.fullBuildSeconds = Math.max(0, fullBuildSeconds);
         this.edition = require(edition, "edition");
         this.modVersion = require(modVersion, "mod_version");
         this.setName = require(setName, "set_name");
@@ -77,8 +96,20 @@ public final class Installed {
         if (libraryId == null || libraryId.trim().isEmpty() || file == null) {
             throw new InvalidException("installed.json: a library needs its tools' id and its file");
         }
+        return withLibrary(libraryId, builtFrom, file, "", 0);
+    }
+
+    /**
+     * The same, with the objects' key the build used ("" when not known) and, when this build compiled most of the
+     * units, the seconds it took ({@code fullBuildSeconds}; 0 keeps the last full build's).
+     */
+    public Installed withLibrary(String libraryId, String builtFrom, LibraryFile file, String objectsKey,
+                                 long fullBuildSeconds) {
+        if (libraryId == null || libraryId.trim().isEmpty() || file == null) {
+            throw new InvalidException("installed.json: a library needs its tools' id and its file");
+        }
         return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, libraryId,
-                builtFrom, file);
+                builtFrom, file, objectsKey, fullBuildSeconds > 0 ? fullBuildSeconds : this.fullBuildSeconds);
     }
 
     /**
@@ -88,7 +119,7 @@ public final class Installed {
     public Installed applied(String modVersion, String setName, String setSha256, boolean withXx, String codeSha256,
                              String modCodeSha256) {
         return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, libraryId,
-                libraryCodeSha256, libraryFile);
+                libraryCodeSha256, libraryFile, libraryKey, fullBuildSeconds);
     }
 
     /** The record for an edition's first install. */
@@ -132,7 +163,9 @@ public final class Installed {
             Json.put(o, "library_sha256", libraryFile.sha256);
             Json.put(o, "library_size", libraryFile.size);
             Json.put(o, "library_modified_ms", libraryFile.modifiedMs);
+            if (!libraryKey.isEmpty()) Json.put(o, "library_key", libraryKey);
         }
+        if (fullBuildSeconds > 0) Json.put(o, "full_build_s", fullBuildSeconds);
         return o.toString();
     }
 
@@ -160,7 +193,20 @@ public final class Installed {
         }
         return new Installed(Json.string(o, "edition"), Json.string(o, "mod_version"), Json.string(o, "set_name"),
                 Json.string(o, "set_sha256"), xx, Json.string(o, "code_sha256"), Json.string(o, "mod_code_sha256"),
-                Json.string(o, "library_id"), Json.string(o, "library_code_sha256"), file);
+                Json.string(o, "library_id"), Json.string(o, "library_code_sha256"), file, hint(Json.string(o, "library_key")),
+                seconds(Json.integer(o, "full_build_s")));
+    }
+
+    /**
+     * The two hints of an update's cost are read leniently: a record whose key or time is not right is still the record
+     * (a broken hint must never make the installed mod count as "not installed"); the cost then says "a part".
+     */
+    private static String hint(String key) {
+        return key != null && key.matches("[0-9a-f]{8,64}") ? key : "";
+    }
+
+    private static long seconds(Long value) {
+        return value != null && value > 0 && value < 30L * 24 * 3600 ? value : 0;
     }
 
     /** The record in {@code json}, or null when there is none or it cannot be read (the mod counts as not installed). */

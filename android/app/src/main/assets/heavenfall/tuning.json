@@ -13,6 +13,10 @@
     "step_up_margin_c": 1,
     "step_up_hold_s": 30
   },
+  "skip": {
+    "full_build_min_percent": 80,
+    "big_download_mb": 200
+  },
   "expected": {
     "download_kib_s": 3000,
     "apply_kib_s": 25000,

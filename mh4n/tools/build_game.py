@@ -77,6 +77,7 @@ import pica_native  # noqa: E402
 import recompile  # noqa: E402
 import version_map  # noqa: E402
 from recomp import build as rbuild  # noqa: E402
+from recomp import objcache  # noqa: E402
 from recomp.analysis import Image  # noqa: E402
 from recomp.jobs import configure as configure_jobs, own_peak_mb  # noqa: E402
 
@@ -105,6 +106,33 @@ def code_library_id(native: bool = True, deterministic: bool = False, root: str 
     if pc:
         h.update(b"\0" + PC_TARGET.encode())
     return h.hexdigest()[:16]
+
+
+def android_object_flags(opt: str = "O1", native: bool = True, deterministic: bool = False) -> list[str]:
+    """The flags the Android library's units are compiled with by Zig (the phone's compiler), as the objects' cache keys
+    them (recomp/build.py `build`, which key_flags the same way): the folders' paths are taken out, the build's own
+    source folder is `<src>` and the runtime's is `<runtime>`. tests/test_objects_key.py compares them with a real
+    build's, so a flag added to the build is not forgotten here."""
+    defines = rbuild.native_defines(native, deterministic) or ["RC_PAGED"]
+    flags = [f"-{opt}", *rbuild.BASE_FLAGS, "-I<src>", *[f"-D{d}" for d in defines],
+             "-target", "aarch64-linux-android", "-nostdlibinc", "-isystem", rbuild.ANDROID_INCLUDE, "-fvisibility=hidden"]
+    return [f.replace(rbuild.RUNTIME, "<runtime>").replace("\\", "/") for f in flags]   # ("/" whatever machine asks)
+
+
+def objects_key(opt: str = "O1", native: bool = True, deterministic: bool = False) -> str:
+    """16 hex digits: what the objects' cache keys every unit by apart from its C (recomp/objcache.py `key`): the
+    compile flags, the compiler (the Zig the phone's builder carries, ZIG_VERSION) and the runtime's headers. A release
+    with the same key as the one installed finds every unchanged unit in the player's cache; another key makes a build
+    from zero. Computed without building: the phone's release workflow publishes it (heavenfall/tools/make_build_json.py)
+    and the builder records it beside its library (key_path)."""
+    key = objcache.key("", b"", [], android_object_flags(opt, native, deterministic), f"zig {ZIG_VERSION}",
+                       objcache.headers_id(rbuild.RUNTIME))
+    return key[:16]
+
+
+def key_path(library: str) -> str:
+    """The objects' key file beside a library: libmh4u_code.so -> libmh4u_code.key (the phone's builder writes it)."""
+    return os.path.splitext(library)[0] + ".key"
 
 
 # The PC app's library (--pc, MH4U.exe on Windows x64): what it is built for, hashed into its id (a change here makes every
