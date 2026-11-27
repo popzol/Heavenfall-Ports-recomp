@@ -60,3 +60,11 @@ bool settings_panel_dirty();
 
 // The language the panel and the FPS counter use: mh4u-app.ini's [Interface] Language, else the phone's.
 bool settings_spanish();
+
+// (A15) Home's Options: the panel as the app's own screen with no game under it (android_main.cpp --options-only): what needs
+// the game or the rooms is left out and nothing of them runs. Set before the first frame.
+void settings_panel_options_only(bool on);
+bool settings_panel_is_options_only();
+// Home's Options while the game is open (GameActivity.nativeOpenOptions): true once after it was asked; the game's loop then
+// opens the panel
+bool settings_panel_open_requested();

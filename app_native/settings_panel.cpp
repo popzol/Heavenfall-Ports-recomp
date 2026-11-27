@@ -37,6 +37,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <map>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -1701,9 +1702,15 @@ bool in_page(const char* page, const std::string& prefix) {
     return !strncmp(page, prefix.c_str(), n) && (page[n] == 0 || page[n] == '/');
 }
 // Reset: every entry of the page (a section's: of each of its pages) puts its options back as they come, shown or not
+void changed_reset_all();  // (settings_find.inc: "*" is Changed by you's All back to default)
 void reset_page() {
+    if (s.reset_at == "*") {
+        changed_reset_all();
+        pop();
+        return;
+    }
     for (const MenuEntry& e : menu_entries())
-        if (e.reset && in_page(e.page, s.reset_at)) e.reset();
+        if (e.reset && in_page(e.page, s.reset_at) && !(g_options_only && optlogic::hidden_entry(e.page, e.order))) e.reset();
     pop();
 }
 
@@ -6647,6 +6654,8 @@ void touch_panel(bool* open) {
                               : chat_options()           ? std::string(cs("Chat options", "Opciones del chat"))
                               : s.view == View::Chat     ? chat_title()
                               : s.view == View::Friends  ? std::string(cs("Friends", "Amigos"))
+                              : s.view == View::Search   ? std::string(en_es("Search options", "Buscar opciones"))
+                              : s.view == View::Changed  ? std::string(en_es("Changed by you", "Cambiado por ti"))
                               : s.view == View::Keyboard ? s.keyboard.title
                                                          : "";
             auto sized = [](float full, float q) { return q < 1 ? std::floor(full * q) : full; };
@@ -6848,7 +6857,8 @@ void touch_panel(bool* open) {
         list_rect = ImRect(left, y, end, bottom);
     } else if (s.view == View::Buttons || s.view == View::ComboEdit || s.view == View::Conflicts || s.view == View::PadList ||
                s.view == View::PadMap || s.view == View::Profiles || s.view == View::ProfileSlot ||
-               s.view == View::ColourPreset || s.view == View::Keybinds || s.view == View::Chat || s.view == View::Friends || s.view == View::Verify) {  // (the whole width)
+               s.view == View::ColourPreset || s.view == View::Keybinds || s.view == View::Chat || s.view == View::Friends || s.view == View::Verify ||
+               s.view == View::Search || s.view == View::Changed) {  // (the whole width)
         float y = top + error_text(top, left, end - left);
         list_rect = ImRect(left, y, end, bottom);
     } else if (s.view == View::Keyboard) {  // (the text typed so far, what it takes beside it, the keys under it)
@@ -6880,12 +6890,13 @@ void touch_panel(bool* open) {
         }
         float y = field.Max.y + pad * .8f;
         y += error_text(y, left, end - left);
-        list_rect = ImRect(left, y, end, bottom);
+        list_rect = ImRect(left, y, end, find_typing() ? std::max(y + f, keyboard_top(vp) - pad) : bottom);  // (the search typed with the phone's keyboard: its results end where that begins)
     } else if (dialog) {  // (the question, its answers in a column under it)
         float cw = std::min((end - left) * .6f, f * 24), cx = (left + end) * .5f;
         std::string question = s.view == View::ChatOn ? std::string(cs("Turn on the online chat?", "¿Activar el chat en línea?"))
                                : s.view == View::KeyCapture ? fmt("Press a key or mouse button for %s", tr(BIND_TITLES[s_capture_bind]))
                                : s.view == View::PadCapture ? fmt("Press a controller button for combined button %d (8 seconds)", s_pad_capture_combo + 1)
+                               : s.view == View::Reset && s.reset_at == "*" ? en_es("Put everything on the list back to default?", "¿Devolver todo lo de la lista a como viene?")
                                : tr(s.view == View::Restart        ? "Restart the game?"
                                   : s.view == View::Exit         ? "Exit game?"
                                   : s.view == View::Home         ? "Back to Home?"
@@ -6907,6 +6918,8 @@ void touch_panel(bool* open) {
                                  ? tr("Escape or Back: cancel. A mouse button: click away from these buttons.")
                              : s.view == View::PadCapture
                                  ? tr("Press the controller button you want for it, even one the list doesn't name (a paddle, say).")
+                             : s.view == View::Reset && s.reset_at == "*"
+                                 ? en_es("Every option in the list goes back as it comes. Nothing changes until you save.", "Todas las opciones de la lista vuelven a como vienen. Nada cambia hasta que guardes.")
                                  : tr(s.view == View::Restart ? "The game closes and opens again. Save your hunt in the game first."
                                       : s.view == View::Exit  ? "The game closes. Save your hunt in the game first: what was not saved there is lost."
                                       : s.view == View::Home  ? "The game closes and Home opens. What was not saved in the game is lost, such as a quest in progress."
@@ -7412,9 +7425,11 @@ bool settings_spanish() {
 
 void settings_panel(bool* open) {
     if (!g_started) start();
-    net_poll();  // (the room's events, open or not: the chat and the notices)
-    chat_app_init();
-    chat_app_frame();  // (the port's chat: its state; over the game its button and last lines, chat_app.cpp)
+    if (!g_options_only) {  // (Home's Options: no room, no chat)
+        net_poll();  // (the room's events, open or not: the chat and the notices)
+        chat_app_init();
+        chat_app_frame();  // (the port's chat: its state; over the game its button and last lines, chat_app.cpp)
+    }
     if (!*open) {
         controls_capture(false, false);  // (no key chosen with the menu closed)
         controls_pad_capture(false);
@@ -7545,7 +7560,7 @@ void settings_panel(bool* open) {
         static std::string shown;
         const std::string& now = (*open ? s.draft : s.saved).hud_size;
         if (now != shown) {
-            if (!shown.empty() && game_option_preview("hud_size", now)) {
+            if (!shown.empty() && !g_options_only && game_option_preview("hud_size", now)) {
                 touch_hud_size_changed();
                 if (*open) g_hud_peek_ns = SDL_GetTicksNS();  // (the menu faded a moment: hud_peek)
             }
@@ -7645,3 +7660,17 @@ void settings_panel_notice(const std::string& english, const std::string& spanis
 bool settings_panel_closed_now() { return closed_now.exchange(false); }
 
 bool settings_panel_dirty() { return is_dirty.load(); }
+
+// (A15, Home's Options) The settings alone: the app's Options from Home, a process of its own with no game under the panel
+// (android_main.cpp RunOptionsOnly). What needs the game is left out (options_logic.h), and what lets go of a game is not run.
+void settings_panel_options_only(bool on) { g_options_only = on; }
+bool settings_panel_is_options_only() { return g_options_only; }
+
+namespace {
+std::atomic<bool> g_open_requested{false};
+}
+// Home's Options while the game is open: the game's loop opens its settings panel at its next turn
+bool settings_panel_open_requested() { return g_open_requested.exchange(false); }
+#ifdef __ANDROID__
+extern "C" JNIEXPORT void JNICALL Java_com_mh4u_port_GameActivity_nativeOpenOptions(JNIEnv*, jclass) { g_open_requested = true; }
+#endif
