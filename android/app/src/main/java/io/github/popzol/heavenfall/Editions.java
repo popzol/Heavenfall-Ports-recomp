@@ -83,6 +83,13 @@ public final class Editions {
             return sets.get(withXx ? region + "_xx" : region);
         }
 
+        // BEGIN heavenfall (A16): a variant's set holds only what differs from the default set of the same MH XX state
+        /** The variant's set ({@link Variants}), keyed {@code usa.HUD80} / {@code usa_xx.HUD80}; the default's for "". */
+        public String setName(String region, boolean withXx, String variant) {
+            return sets.get(Variants.setKey(region, withXx, variant));
+        }
+        // END heavenfall
+
         /** Every file name the edition's release can carry: the sets, then the shared file. */
         public List<String> wantedNames() {
             List<String> names = new ArrayList<>(sets.values());

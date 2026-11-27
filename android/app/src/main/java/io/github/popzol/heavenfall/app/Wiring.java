@@ -46,6 +46,12 @@ final class Wiring {
                             boolean verifySources, ModBuilder.ProgressSink sink) {
             return Holder.NATIVE.apply(setFd, gameFd, updateFd, xxFd, sharedFd, outDir, verifySources, sink);
         }
+
+        @Override
+        public String applyVariant(int setFd, int variantFd, int gameFd, int updateFd, int xxFd, int sharedFd,
+                                   byte[] outDir, boolean verifySources, ModBuilder.ProgressSink sink) {
+            return Holder.NATIVE.applyVariant(setFd, variantFd, gameFd, updateFd, xxFd, sharedFd, outDir, verifySources, sink);
+        }
     }
 
     static synchronized void install(Context context) {

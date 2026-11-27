@@ -59,7 +59,16 @@ public final class UpdateCheck {
         in.latestAppBuild = apk != null ? latest.appBuild : null;
         in.appBytes = apk != null ? apk.size : -1;
         in.setBytes = in.setXxBytes = in.sharedBytes = -1;
+        in.variantBytes = in.variantXxBytes = null;   // (A16: not known until the mod's release is)
         if (latest.mod.ok()) {
+            in.variantBytes = new java.util.HashMap<>();
+            in.variantXxBytes = new java.util.HashMap<>();
+            for (String v : Variants.others()) {
+                long plain = sizeOf(latest.mod.release, latest.edition.setName(REGION, false, v));
+                long xx = sizeOf(latest.mod.release, latest.edition.setName(REGION, true, v));
+                if (plain > 0) in.variantBytes.put(v, plain);
+                if (xx > 0) in.variantXxBytes.put(v, xx);
+            }
             Editions.Edition edition = latest.edition;
             in.setBytes = sizeOf(latest.mod.release, edition.setName(REGION, false));
             in.setXxBytes = sizeOf(latest.mod.release, edition.setName(REGION, true));
@@ -98,6 +107,11 @@ public final class UpdateCheck {
             in.xx = request.xx && latest.modHasXxSet();
             String setName = edition.setName(REGION, in.xx);
             in.setAsset = setName == null ? null : release.asset(setName);
+            // BEGIN heavenfall (A16): the variant of the player's options, when the release carries its set
+            in.variant = request.variant;
+            String variantName = request.variant.isEmpty() ? null : edition.setName(REGION, in.xx, request.variant);
+            in.variantAsset = variantName == null ? null : release.asset(variantName);
+            // END heavenfall
             in.setNamesShared = edition.sharedFile != null;
             in.sharedAsset = edition.sharedFile == null ? null : release.asset(edition.sharedFile);
         } else {

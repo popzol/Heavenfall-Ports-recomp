@@ -18,7 +18,9 @@ public final class StartChoice {
 
     /** Install, Update to X, Build and Reinstall (a mod changed outside the app), from the big button. */
     public static StartChoice forAction(HomeModel.Action action, HomeModel.Input in) {
-        if (action == HomeModel.Action.BUILD) return new StartChoice(keepsXx(in), false, false);
+        if (action == HomeModel.Action.BUILD || action == HomeModel.Action.APPLY_OPTIONS) {   // (A16: the options keep MH XX as it is)
+            return new StartChoice(keepsXx(in), false, false);
+        }
         if (action == HomeModel.Action.REINSTALL) return reinstall(in);
         boolean xx = in.xx == HomeModel.Source.GOOD;
         // an update that does not change the mod (only the app) keeps what is installed: its MH XX is not dropped

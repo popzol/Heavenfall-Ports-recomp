@@ -23,7 +23,9 @@ import java.util.List;
  */
 public final class UpdatePlan {
     public enum StepKind {
-        APP("hf_step_app"), APP_INSTALL("hf_step_app_install"), SET("hf_step_set"), SHARED("hf_step_shared"), APPLY("hf_step_apply"), BUILD("hf_step_build");
+        APP("hf_step_app"), APP_INSTALL("hf_step_app_install"), SET("hf_step_set"),
+        /** (A16) the variant's set, applied over the default set: only what differs from it. */
+        VARIANT("hf_step_variant"), SHARED("hf_step_shared"), APPLY("hf_step_apply"), BUILD("hf_step_build");
 
         private final String labelKey;
 
@@ -143,6 +145,12 @@ public final class UpdatePlan {
         public boolean xx;
         /** The set names a shared file and the release carries it. */
         public boolean setNamesShared;
+        /**
+         * (A16) The variant the player's options need ({@link Variants}; "" the default) and its set when the release
+         * carries it (null: the release has none, the default is installed and the options stay as the player set them).
+         */
+        public String variant = "";
+        public ReleaseRules.Asset variantAsset;
         public ReleaseRules.Asset sharedAsset;
         /** The set's format is newer than this app applies. */
         public boolean setNeedsNewerApp;
@@ -159,13 +167,16 @@ public final class UpdatePlan {
     /** The mod version the plan goes to (null for a plan that changes only the app or only the library). */
     public final String modTarget;
     public final boolean withXx;
+    /** (A16) The variant this plan installs: the options' when the release carries its set, else the default (""). */
+    public final String variant;
     public final int basePermille;
     private final List<Step> steps;
     private final String editionId;
     private final String appTarget;
 
     private UpdatePlan(Status status, Refusal refusal, List<Step> steps, String editionId, String appTarget,
-                       String modTarget, boolean withXx, int basePermille) {
+                       String modTarget, boolean withXx, String variant, int basePermille) {
+        this.variant = variant;
         this.status = status;
         this.refusal = refusal;
         this.steps = Collections.unmodifiableList(steps);
@@ -177,7 +188,7 @@ public final class UpdatePlan {
     }
 
     private static UpdatePlan refused(Refusal refusal) {
-        return new UpdatePlan(Status.REFUSED, refusal, new ArrayList<Step>(), null, null, null, false, 0);
+        return new UpdatePlan(Status.REFUSED, refusal, new ArrayList<Step>(), null, null, null, false, "", 0);
     }
 
     /** The plan for the edition {@code editionId} from what the app found. */
@@ -188,9 +199,12 @@ public final class UpdatePlan {
         }
         boolean appNewer = in.latestApp != null && in.appAsset != null
                 && Version.newer(in.latestApp, in.appVersion) == 1;
+        // BEGIN heavenfall (A16): the variant of the set follows the player's options (the default when the release lacks it)
+        final String variant = Variants.effective(in.variant, in.variantAsset != null);
         boolean modNeeded = in.forceMod || in.installed == null
                 || (in.latestMod != null && Version.updateTo(in.latestMod, in.installed.modVersion))
-                || in.installed.withXx != in.xx;
+                || in.installed.withXx != in.xx || !in.installed.variant.equals(variant);
+        // END heavenfall
         boolean libraryNeeded = in.forceBuild || in.library != HomeModel.Library.GOOD;
         if (modNeeded && in.latestMod == null) return refused(Refusal.NO_RELEASE);
         if (modNeeded && in.setAsset == null) return refused(Refusal.NO_SET);
@@ -209,6 +223,11 @@ public final class UpdatePlan {
             steps.add(new Step(StepKind.SET, in.setAsset, downloadMs(in.setAsset.size, tuning), after, false,
                     Leftover.PARTIAL_DOWNLOAD));
             long applied = in.setAsset.size;
+            if (!variant.isEmpty()) {   // heavenfall (A16): the variant's set is downloaded after the default's
+                steps.add(new Step(StepKind.VARIANT, in.variantAsset, downloadMs(in.variantAsset.size, tuning), after, false,
+                        Leftover.PARTIAL_DOWNLOAD));
+                applied += in.variantAsset.size;
+            }
             if (in.setNamesShared) {
                 steps.add(new Step(StepKind.SHARED, in.sharedAsset, downloadMs(in.sharedAsset.size, tuning), after,
                         false, Leftover.PARTIAL_DOWNLOAD));
@@ -223,10 +242,10 @@ public final class UpdatePlan {
                     Leftover.BUILD_CACHE));
         }
         if (steps.isEmpty()) {
-            return new UpdatePlan(Status.UP_TO_DATE, null, steps, editionId, null, null, false, in.basePermille);
+            return new UpdatePlan(Status.UP_TO_DATE, null, steps, editionId, null, null, false, "", in.basePermille);
         }
         return new UpdatePlan(Status.STEPS, null, steps, editionId, appNewer ? in.latestApp : null,
-                modNeeded ? in.latestMod : null, in.xx, in.basePermille);
+                modNeeded ? in.latestMod : null, in.xx, modNeeded ? variant : "", in.basePermille);
     }
 
     private static long downloadMs(long bytes, Tuning t) {
@@ -312,7 +331,7 @@ public final class UpdatePlan {
             for (Step s : mod) list.add(s.afterRestart(false));
             list.add(install);
         }
-        return new UpdatePlan(status, refusal, list, editionId, appTarget, modTarget, withXx, basePermille);
+        return new UpdatePlan(status, refusal, list, editionId, appTarget, modTarget, withXx, variant, basePermille);
     }
 
     /**
@@ -325,7 +344,7 @@ public final class UpdatePlan {
             if (s.kind != StepKind.APP && s.kind != StepKind.APP_INSTALL) rest.add(s.withoutRestart());
         }
         return new UpdatePlan(rest.isEmpty() ? Status.UP_TO_DATE : Status.STEPS, null, rest, editionId, null, modTarget,
-                withXx, note.basePermille);
+                withXx, variant, note.basePermille);
     }
 
     /** The plan without its BUILD step (the applied code did not need a build). */
@@ -335,7 +354,7 @@ public final class UpdatePlan {
             if (s.kind != StepKind.BUILD) rest.add(s);
         }
         return new UpdatePlan(rest.isEmpty() ? Status.UP_TO_DATE : status, refusal, rest, editionId, appTarget,
-                modTarget, withXx, basePermille);
+                modTarget, withXx, variant, basePermille);
     }
 
     /**
@@ -345,7 +364,7 @@ public final class UpdatePlan {
     public UpdatePlan withBuildConfirmed() {
         List<Step> list = new ArrayList<>();
         for (Step s : steps) list.add(s.kind == StepKind.BUILD ? s.confirmed() : s);
-        return new UpdatePlan(status, refusal, list, editionId, appTarget, modTarget, withXx, basePermille);
+        return new UpdatePlan(status, refusal, list, editionId, appTarget, modTarget, withXx, variant, basePermille);
     }
 
     /**

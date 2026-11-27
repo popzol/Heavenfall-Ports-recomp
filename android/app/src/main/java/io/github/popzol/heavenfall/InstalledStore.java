@@ -22,10 +22,16 @@ public final class InstalledStore {
      */
     public static Installed after(Installed previous, String edition, String modVersion, String setName, String setSha256,
                                   boolean withXx, String codeSha256, String modCodeSha256) {
+        return after(previous, edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, "");
+    }
+
+    /** The same for the set of {@code variant} ({@link Variants}). */
+    public static Installed after(Installed previous, String edition, String modVersion, String setName, String setSha256,
+                                  boolean withXx, String codeSha256, String modCodeSha256, String variant) {
         if (previous == null || !previous.edition.equals(edition)) {
-            return Installed.fresh(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256);
+            return Installed.fresh(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, variant);
         }
-        return previous.applied(modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256);
+        return previous.applied(modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, variant);
     }
 
     /** Writes the record whole or not at all. */

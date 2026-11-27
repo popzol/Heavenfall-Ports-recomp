@@ -306,4 +306,9 @@
     <string name="hf_cost_app">The app is replaced.</string>
     <string name="hf_skip_reason_all">Skip it if you would rather not wait: this one builds everything again from zero, about %1$s min on this phone, which needs it plugged in and warms it up. The game you have keeps working, and More > Check for updates offers this update again.</string>
     <string name="hf_skip_reason_big">Skip it if you are on mobile data: the download is big (about %1$s MB). The game you have keeps working.</string>
+    <!-- (A16) Heavenfall's options: applying another version of the mod -->
+    <string name="hf_btn_apply_options">Apply your Heavenfall options</string>
+    <string name="hf_state_apply_options">Your Heavenfall options need another version of the mod</string>
+    <string name="hf_step_variant">Downloading the version for your options</string>
+    <string name="hf_note_variant_missing">This release has no version of the mod for your HUD size or screen choice: the standard one is used.</string>
 </resources>

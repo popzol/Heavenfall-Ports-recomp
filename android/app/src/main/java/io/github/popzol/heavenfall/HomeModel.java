@@ -35,7 +35,8 @@ public final class HomeModel {
 
     public enum Job { NONE, RUNNING, HALF_DONE }
 
-    public enum Action { NONE, SET_UP, REINSTALL, INSTALL, UPDATE, BUILD, RESUME, PLAY }
+    /** (A16) APPLY_OPTIONS: the player's Heavenfall options need another version of the installed mod's set. */
+    public enum Action { NONE, SET_UP, REINSTALL, INSTALL, UPDATE, APPLY_OPTIONS, BUILD, RESUME, PLAY }
 
     /** The entries of the "More" list. */
     public enum More {
@@ -92,6 +93,12 @@ public final class HomeModel {
         public long setXxBytes = -1;
         public long sharedBytes = -1;
         public String latestModCodeSha256;
+        /**
+         * (A16) The variant of the mod the player's Heavenfall options need ({@link Variants}; "" the default) and the
+         * sizes of the variants' sets the latest mod release carries (plain and with MH XX; null: not known).
+         */
+        public String chosenVariant = "";
+        public java.util.Map<String, Long> variantBytes, variantXxBytes;
         /** The update the player skipped ({@link Skipped}), or null. */
         public Skipped skipped;
         /** The check for the latest versions is still running. */
@@ -300,6 +307,23 @@ public final class HomeModel {
             // END heavenfall
             return out;
         }
+        // BEGIN heavenfall (A16): the options need another version of the mod: the update's steps with the variant's set
+        String wanted = wantedVariant(in);
+        if (!wanted.equals(installed.variant)) {
+            out.action = Action.APPLY_OPTIONS;
+            out.button = new Text("hf_btn_apply_options");
+            out.state = new Text("hf_state_apply_options");
+            out.includesBuild = true;
+            List<Block> blocks = new ArrayList<>();
+            addNetwork(in, blocks);
+            blocks.addAll(heavy(in, true, true));
+            out.blocks = blocks;
+            out.enabled = blocks.isEmpty();
+            out.canPlay = playable;
+            out.cost = UpdateCost.ofVariant(in, installed, wanted, libraryBad, tuning);
+            return out;
+        }
+        // END heavenfall
         if (libraryBad) {
             out.action = Action.BUILD;
             out.button = new Text("hf_btn_build");
@@ -322,6 +346,18 @@ public final class HomeModel {
         out.state = in.checking && unknown ? new Text("hf_state_checking")
                 : unknown ? new Text("hf_state_offline") : new Text("hf_state_up_to_date");
         return out;
+    }
+
+    /**
+     * (A16) The variant Home installs for the options: the chosen one when the latest release carries its set for the
+     * installed MH XX state (or the release is not known yet: the job asks), else the default.
+     */
+    static String wantedVariant(Input in) {
+        String chosen = in.chosenVariant == null ? "" : in.chosenVariant;
+        if (chosen.isEmpty() || in.installed == null) return chosen;
+        java.util.Map<String, Long> carried = in.installed.withXx ? in.variantXxBytes : in.variantBytes;
+        if (carried == null) return chosen;
+        return Variants.effective(chosen, carried.containsKey(chosen));
     }
 
     private static String displayVersion(String tag) {
@@ -378,6 +414,12 @@ public final class HomeModel {
     private static List<Text> notes(Input in) {
         List<Text> list = new ArrayList<>();
         if (in.xx != Source.GOOD && in.xx != Source.MISSING) list.add(problemText("problem", "xx", in.xx));
+        // BEGIN heavenfall (A16): the latest release has no version of the mod for the options' HUD size or screens
+        if (in.installed != null && in.chosenVariant != null && !in.chosenVariant.isEmpty()
+                && wantedVariant(in).isEmpty()) {
+            list.add(new Text("hf_note_variant_missing"));
+        }
+        // END heavenfall
         return list;
     }
 

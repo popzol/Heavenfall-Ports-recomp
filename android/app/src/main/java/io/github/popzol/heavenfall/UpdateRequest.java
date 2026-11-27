@@ -28,9 +28,21 @@ public final class UpdateRequest {
     public final boolean forceBuild;
     /** Where the bar starts (0..999): after the app replaced itself, where it stood. */
     public final int basePermille;
+    /**
+     * BEGIN heavenfall (A16): the variant of the set the player's options need ({@link Variants}; "" the default). The job
+     * asks the release for it and installs the default when the release lacks it.
+     */
+    public final String variant;
+    // END heavenfall
 
     public UpdateRequest(String editionId, JobPaths paths, String appVersion, boolean xx, boolean forceMod,
                          boolean forceBuild, int basePermille) {
+        this(editionId, paths, appVersion, xx, forceMod, forceBuild, basePermille, "");
+    }
+
+    public UpdateRequest(String editionId, JobPaths paths, String appVersion, boolean xx, boolean forceMod,
+                         boolean forceBuild, int basePermille, String variant) {
+        this.variant = variant == null ? "" : variant;
         if (editionId == null || editionId.isEmpty()) throw new IllegalArgumentException("update request: no edition");
         if (paths == null) throw new IllegalArgumentException("update request: no paths");
         if (!Version.isValid(appVersion)) throw new IllegalArgumentException("update request: the app version is not a version");
@@ -51,7 +63,7 @@ public final class UpdateRequest {
      */
     public UpdateRequest resumed(Resume note, String runningApp) {
         return new UpdateRequest(editionId, paths, runningApp, note != null ? note.withXx : xx, false, false,
-                note != null ? note.basePermille : 0);
+                note != null ? note.basePermille : 0, variant);
     }
 
     /** Saves the request in {@link JobPaths#jobFile}: a job that was interrupted can be started again from it. */
@@ -68,6 +80,7 @@ public final class UpdateRequest {
         Json.put(o, "force_mod", forceMod);
         Json.put(o, "force_build", forceBuild);
         Json.put(o, "base_permille", basePermille);
+        if (!variant.isEmpty()) Json.put(o, "variant", variant);   // heavenfall (A16)
         Json.put(o, "dumps", paths.dumpsJson());
         return o.toString();
     }
@@ -91,7 +104,7 @@ public final class UpdateRequest {
         if (paths == null) return null;
         try {
             return new UpdateRequest(Json.string(o, "edition"), paths, Json.string(o, "app_version"), xx, forceMod,
-                    forceBuild, base.intValue());
+                    forceBuild, base.intValue(), Json.string(o, "variant"));
         } catch (IllegalArgumentException e) {
             return null;
         }

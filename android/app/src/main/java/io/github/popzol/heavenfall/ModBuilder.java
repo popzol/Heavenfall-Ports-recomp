@@ -27,6 +27,18 @@ public final class ModBuilder {
         /** -1 for a file not given. {@code sink} is told the bytes done of the total and answers true to cancel. */
         String apply(int setFd, int gameFd, int updateFd, int xxFd, int sharedFd, byte[] outDir, boolean verifySources,
                      ProgressSink sink);
+
+        // BEGIN heavenfall (A16)
+        /**
+         * The same with a variant's set ({@link Variants}): {@code setFd} is the default set and {@code variantFd} the
+         * set that holds only what differs from it, applied over it (its removals taken out). A layer that cannot say so
+         * is not one that can make the mod: the call fails like any native answer that is no answer.
+         */
+        default String applyVariant(int setFd, int variantFd, int gameFd, int updateFd, int xxFd, int sharedFd, byte[] outDir,
+                                    boolean verifySources, ProgressSink sink) {
+            throw new UnsupportedOperationException("no variant sets in this layer");
+        }
+        // END heavenfall
     }
 
     /** What the native layer calls as the bytes go by (its method is looked up by this name). */
@@ -54,8 +66,16 @@ public final class ModBuilder {
         public final Input set, game, update, xx, shared;
         public final ModSwap swap;
         public final boolean verifySources;
+        /** (A16) The variant's set applied over {@link #set}, or null. */
+        public final Input variant;
 
         public Request(Input set, Input game, Input update, Input xx, Input shared, ModSwap swap, boolean verifySources) {
+            this(set, null, game, update, xx, shared, swap, verifySources);
+        }
+
+        public Request(Input set, Input variant, Input game, Input update, Input xx, Input shared, ModSwap swap,
+                       boolean verifySources) {
+            this.variant = variant;
             if (set == null || game == null || update == null || swap == null) throw new IllegalArgumentException("a request needs the set, the game, its update and the swap");
             this.set = set;
             this.game = game;
@@ -130,6 +150,7 @@ public final class ModBuilder {
             int update = open(r.update, ApplyError.STAGE_UPDATE, open);
             int xx = r.xx == null ? -1 : open(r.xx, ApplyError.STAGE_XX, open);
             int shared = r.shared == null ? -1 : open(r.shared, ApplyError.STAGE_SHARED, open);
+            int variant = r.variant == null ? -1 : open(r.variant, ApplyError.STAGE_SET, open);   // heavenfall (A16)
             File staging;
             try {
                 staging = r.swap.begin();
@@ -139,11 +160,14 @@ public final class ModBuilder {
             staged = true;
             ApplyResult result;
             try {
-                result = ApplyResult.parse(backend.apply(set, game, update, xx, shared,
-                        staging.getPath().getBytes(StandardCharsets.UTF_8), r.verifySources, (done, total) -> {
-                            if (progress != null) progress.update(done, total);
-                            return stop.getAsBoolean();
-                        }));
+                final ProgressSink sink = (done, total) -> {
+                    if (progress != null) progress.update(done, total);
+                    return stop.getAsBoolean();
+                };
+                final byte[] out = staging.getPath().getBytes(StandardCharsets.UTF_8);
+                result = ApplyResult.parse(variant < 0
+                        ? backend.apply(set, game, update, xx, shared, out, r.verifySources, sink)
+                        : backend.applyVariant(set, variant, game, update, xx, shared, out, r.verifySources, sink));
             } catch (RuntimeException e) {      // a native answer that is no answer, or a callback that threw
                 throw new Failed(ApplyError.of(ApplyError.Failure.INTERNAL), e);
             }

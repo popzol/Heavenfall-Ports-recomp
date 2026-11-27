@@ -39,6 +39,8 @@ public final class PhoneFacts {
     public String lastBuildFailure = "";
     /** The update the player skipped ({@link Skipped}), null when none. */
     public Skipped skipped;
+    /** (A16) Heavenfall's own options (heavenfall_options.json): the defaults when the player never set them. */
+    public HeavenfallOptions options = HeavenfallOptions.defaults();
 
     public HomeModel.Storage storage() {
         if (!permission) return HomeModel.Storage.NO_PERMISSION;
@@ -83,6 +85,7 @@ public final class PhoneFacts {
         in.gameOpen = gameOpen;
         in.lastBuildFailure = lastBuildFailure;
         in.skipped = skipped;
+        in.chosenVariant = options.variant();   // (A16)
     }
 
     /**
