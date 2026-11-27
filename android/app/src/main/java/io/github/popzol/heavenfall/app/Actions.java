@@ -7,11 +7,11 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.widget.Toast;
 
-import com.mh4u.port.HeavenfallBridge;
 import com.mh4u.port.HeavenfallScreens;
 
 import io.github.popzol.heavenfall.DumpScan;
 import io.github.popzol.heavenfall.Editions;
+import io.github.popzol.heavenfall.GameOpen;
 import io.github.popzol.heavenfall.JobPaths;
 import io.github.popzol.heavenfall.NotificationAsk;
 import io.github.popzol.heavenfall.PhoneFacts;
@@ -89,7 +89,7 @@ final class Actions {
      */
     static void play(Activity a, PhoneFacts facts) {
         DumpScan.Found found = facts.found;
-        if (HeavenfallBridge.gameStarted()) {   // the game runs in this process already (Home came over it): back to it
+        if (GameOpen.isOpen()) {   // the game screen is open (Home came over it): back to it. A game that started and closed is not (A14)
             a.finish();
             return;
         }

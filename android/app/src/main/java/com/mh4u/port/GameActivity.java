@@ -107,6 +107,9 @@ public class GameActivity extends SDLActivity {
         if (second != null) second.stop();
         second = null;
         super.onDestroy();
+        // BEGIN heavenfall: the main returned: the process ends with the screen (see main())
+        if (io.github.popzol.heavenfall.GameEnd.endsProcess()) Process.killProcess(Process.myPid());
+        // END heavenfall
     }
 
     // (1.0.2) the second display's window closes while the app is away, and opens again when it is back
@@ -209,14 +212,41 @@ public class GameActivity extends SDLActivity {
      * entonces que el reinicio falló y el juego sigue.
      */
     public static void restartApp() {
+        relaunch(false);
+    }
+
+    /**
+     * BEGIN heavenfall: System > Back to Home (app_native/settings_panel.cpp, by JNI from the SDL thread): the same
+     * relaunch as {@link #restartApp}, but Home opens and waits (PhoenixActivity adds no auto-play token).
+     */
+    public static void backToHome() {
+        relaunch(true);
+    }
+
+    private static void relaunch(boolean toHome) {
         SDLActivity activity = mSingleton;
         if (activity == null) throw new IllegalStateException("restartApp: no activity");
         Intent intent = new Intent(activity, PhoenixActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         intent.putExtra(PhoenixActivity.EXTRA_PID, Process.myPid());
+        intent.putExtra(PhoenixActivity.EXTRA_TO_HOME, toHome);
         activity.startActivity(intent);
-        Log.i(TAG, "restart: PhoenixActivity, pid " + Process.myPid());
+        Log.i(TAG, (toHome ? "back to Home" : "restart") + ": PhoenixActivity, pid " + Process.myPid());
     }
+    // END heavenfall
+
+    /**
+     * BEGIN heavenfall: the native main returned (Exit game, Restart, Back to Home, a game that stopped with an error): the
+     * game's screen closes and leaves Recents, and its process ends with it (onDestroy). SDL makes its window once per
+     * process, so a game started in the same process would end it with Home in it: the next Play is a fresh process.
+     */
+    @Override
+    protected void main() {
+        super.main();
+        io.github.popzol.heavenfall.GameEnd.mainReturned();
+        runOnUiThread(() -> finishAndRemoveTask());
+    }
+    // END heavenfall
 
     /** Los carteles del programa (SDL_ShowMessageBox) con los colores de las ventanas del juego. */
     @Override

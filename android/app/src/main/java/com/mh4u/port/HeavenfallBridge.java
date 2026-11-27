@@ -203,11 +203,6 @@ public final class HeavenfallBridge {
      */
     public static final String EXTRA_AUTO_PLAY = "io.github.popzol.heavenfall.AUTO_PLAY";
 
-    /** The game was started in this process (it is running, or was). */
-    public static boolean gameStarted() {
-        return GameActivity.entered;
-    }
-
     /** What the player is told when a page that built the code library (upstream's builder) leads to the launcher. */
     public static String buildInLauncher() {
         return Look.es()
@@ -224,7 +219,7 @@ public final class HeavenfallBridge {
         android.widget.Toast.makeText(from, buildInLauncher(), android.widget.Toast.LENGTH_LONG).show();
         Intent home = new Intent(from, io.github.popzol.heavenfall.app.HomeActivity.class);
         // (over a running game Home opens above it, never clears it: Play there only goes back to the game)
-        if (!gameStarted()) home.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (!io.github.popzol.heavenfall.GameOpen.isOpen()) home.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         from.startActivity(home);
         from.finish();
     }

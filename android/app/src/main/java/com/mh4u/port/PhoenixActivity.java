@@ -17,18 +17,22 @@ import java.io.File;
  */
 public class PhoenixActivity extends Activity {
     static final String EXTRA_PID = "com.mh4u.port.PID";
+    /** (heavenfall) Back to Home: the app opens on Home and waits, with no one-time token to start the game. */
+    static final String EXTRA_TO_HOME = "com.mh4u.port.TO_HOME";
     private static final String TAG = "MH4U";
     // (al menos MIN_WAIT_MS aunque /proc ya no lo muestre; más de MAX_WAIT_MS: se lo mata)
     private static final long MIN_WAIT_MS = 300, MAX_WAIT_MS = 3000, POLL_MS = 50;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int pid;
+    private boolean toHome;  // (heavenfall)
     private long start;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         pid = getIntent().getIntExtra(EXTRA_PID, -1);
+        toHome = getIntent().getBooleanExtra(EXTRA_TO_HOME, false);  // BEGIN/END heavenfall
         start = SystemClock.uptimeMillis();
         handler.postDelayed(this::relaunch, MIN_WAIT_MS);
     }
@@ -52,11 +56,14 @@ public class PhoenixActivity extends Activity {
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
             // BEGIN heavenfall: the app opens on the launcher's Home now; it starts the game itself when it would say Play,
             // asked with a one-time token of the private storage (AutoPlay: any app can open Home with any extra)
-            try {
-                launch.putExtra(HeavenfallBridge.EXTRA_AUTO_PLAY,
-                        io.github.popzol.heavenfall.AutoPlay.issue(getFilesDir(), System.currentTimeMillis()));
-            } catch (java.io.IOException e) {
-                Log.w(TAG, "phoenix: no auto-play token: " + e);
+            // (Back to Home from the game's options adds none: Home opens and waits)
+            if (io.github.popzol.heavenfall.AutoPlay.addsToken(toHome)) {
+                try {
+                    launch.putExtra(HeavenfallBridge.EXTRA_AUTO_PLAY,
+                            io.github.popzol.heavenfall.AutoPlay.issue(getFilesDir(), System.currentTimeMillis()));
+                } catch (java.io.IOException e) {
+                    Log.w(TAG, "phoenix: no auto-play token: " + e);
+                }
             }
             // END heavenfall
             startActivity(launch);

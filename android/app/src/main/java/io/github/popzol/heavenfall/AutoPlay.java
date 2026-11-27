@@ -31,6 +31,14 @@ public final class AutoPlay {
         return requested && out != null && out.canPlay;
     }
 
+    /**
+     * Whether a relaunch asks Home to start the game: a restart does, Back to Home ({@code toHome}) does not (Home
+     * opens and waits for the player).
+     */
+    public static boolean addsToken(boolean toHome) {
+        return !toHome;
+    }
+
     /** Writes a new token into {@code dir} and returns it, for the relaunch's intent. */
     public static String issue(File dir, long nowMs) throws IOException {
         byte[] bytes = new byte[16];
