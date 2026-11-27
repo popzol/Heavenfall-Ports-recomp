@@ -110,6 +110,68 @@ public class BuildEtaTest {
         assertTrue("the line the tools print", build.contains("objects from it, {len(todo)} to compile"));
     }
 
+    private static final long KB = 1024;
+
+    /** A build of 40 units to compile: 20 small ones (10 KB, 1 s each) first, then 20 big ones (100 KB, 10 s each). */
+    private static BuildEta halfwayThroughTheSmallUnits(boolean bytes) {
+        BuildEta e = new BuildEta(0, 1000, 0, 40);
+        e.start(0, 0);
+        e.cache(0, 0, 40);
+        long total = 20 * 10 * KB + 20 * 100 * KB;
+        e.bytes(0, 0, total);
+        for (int i = 1; i <= 10; i++) {
+            e.sample(i * S, "compile", i, 40);
+            if (bytes) e.bytes(i * S, i * 10 * KB, total);
+        }
+        return e;
+    }
+
+    /**
+     * Catches the units' pace told for a build whose units differ in size ("a unit is a unit": ten small ones done
+     * in 10 s made 30 s left, while 20 units of ten times the C were still to come): with the bytes of C the time left
+     * follows the C.
+     */
+    @Test
+    public void theTimeLeftFollowsTheBytesOfCWhenTheBuilderSaysThem() {
+        BuildEta units = halfwayThroughTheSmallUnits(false);
+        assertEquals("the units' pace: 30 units at 1 s", 30 * S, units.msLeft(10 * S));
+        BuildEta bytes = halfwayThroughTheSmallUnits(true);
+        // 10 KB a second so far; 100 KB of small units and 2000 KB of big ones are left
+        assertEquals(210 * S, bytes.msLeft(10 * S), 2 * S);
+        assertTrue(bytes.msLeft(10 * S) > 5 * units.msLeft(10 * S));
+    }
+
+    /** Catches the bytes taken from before the cache's line (the cache's objects are not compiled ones). */
+    @Test
+    public void theBytesOfTheCacheDoNotMakeThePace() {
+        BuildEta e = new BuildEta(0, 1000, 0, 40);
+        e.start(0, 40);
+        e.sample(1 * S, "compile", 30, 41);
+        e.bytes(1 * S, 3000 * KB, 4000 * KB);
+        e.cache(2 * S, 30, 10);
+        long left = e.msLeft(2 * S);
+        assertEquals("before enough compiled: the units to compile at the expected time, scaled by their bytes",
+                10 * S, left, S);
+        e.bytes(3 * S, 3100 * KB, 4000 * KB);
+        e.sample(3 * S, "compile", 31, 41);
+        assertTrue(e.msLeft(3 * S) > 0);
+    }
+
+    /** Catches a builder without the bytes' line (an older one) losing its time left, or the line read wrongly. */
+    @Test
+    public void anOlderBuilderWithoutBytesKeepsTheUnitsAndTheLineIsRead() {
+        BuildEta e = halfwayThroughTheSmallUnits(false);
+        assertEquals(30 * S, e.msLeft(10 * S));
+        assertArrayEquals(new long[] {501000, 511000}, BuildEta.bytesLine("bytes compile 501000 511000"));
+        assertArrayEquals(new long[] {0, 5}, BuildEta.bytesLine("@@bytes compile 0 5"));
+        assertNull(BuildEta.bytesLine("progress compile 1 2"));
+        assertNull(BuildEta.bytesLine("bytes recompile 1 2"));
+        assertNull(BuildEta.bytesLine("bytes compile x 2"));
+        assertNull(BuildEta.bytesLine(null));
+        String phone = Support.readRepo("mh4n/tools/android/phone_build.py");
+        assertTrue("the line the builder prints", phone.contains("@@bytes compile {now[2]} {now[3]}"));
+    }
+
     /** Catches a tuning that makes a first build look short or a rebuild look like a first build. */
     @Test
     public void theTuningGivesAFirstBuildAndARebuildApart() {

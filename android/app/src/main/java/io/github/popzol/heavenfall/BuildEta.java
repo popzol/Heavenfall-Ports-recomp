@@ -24,6 +24,10 @@ import java.util.regex.Pattern;
  *       the link; from then on the pace of the latest half of the units compiled times the units left.</li>
  *   <li>Every unit done (the link and the install): the link's expected time less the time since.</li>
  * </ul>
+ * A builder that also says the bytes of C ({@code @@bytes compile DONE TOTAL}, {@link #bytes}) makes the last two
+ * count bytes: the pace is the latest half of the bytes compiled, times the bytes left (a unit's C goes from a few
+ * KiB to over 500 KiB, so ten small units done say nothing about twenty big ones left); before enough units are
+ * compiled, the units to compile are scaled by the share of the bytes left. An older builder says no bytes: units.
  * The expected times are {@code tuning.json}'s ({@code build_before_compile_s}, {@code build_unit_ms},
  * {@code build_after_compile_s}, {@code build_units}).
  */
@@ -45,6 +49,8 @@ public final class BuildEta {
     private long toCompile = -1;   // the cache's line: the units this run compiles (-1: not said yet)
     private boolean compiling;
     private long allDoneMs = -1;
+    private final List<long[]> byteSamples = new ArrayList<>();   // (time in ms, bytes of C done), since the cache's line
+    private long bytesTotal;
 
     public BuildEta(long beforeCompileMs, long unitMs, long afterCompileMs, long expectedUnits) {
         this.beforeMs = Math.max(0, beforeCompileMs);
@@ -90,10 +96,22 @@ public final class BuildEta {
         this.toCompile = toCompile;
         compiling = true;
         samples.clear();
+        byteSamples.clear();   // (the bytes before the line are the cache's too)
         long at = Math.max(hits, done);
         baseline = at;
         samples.add(new long[] {nowMs, at});
         if (toCompile == 0 && allDoneMs < 0) allDoneMs = nowMs;
+    }
+
+    /**
+     * One reading of the bytes of C: {@code done} of {@code total} bytes are in units with their object. Read after
+     * {@link #cache} in the same turn; before the cache's line the bytes are the cache's and make no pace.
+     */
+    public void bytes(long nowMs, long done, long total) {
+        if (total <= 0 || done < 0) return;
+        bytesTotal = total;
+        if (baseline < 0) return;
+        if (byteSamples.isEmpty() || done > byteSamples.get(byteSamples.size() - 1)[1]) byteSamples.add(new long[] {nowMs, done});
     }
 
     /** The time left at {@code nowMs}, in milliseconds; -1 before {@link #start} and every sample. */
@@ -113,7 +131,32 @@ public final class BuildEta {
         long[] last = samples.get(samples.size() - 1);
         long compiled = last[1] - baseline;
         long left = Math.max(0, toCompile - compiled);
-        if (compiled < MIN_UNITS) return left * unitMs + afterMs;
+        long[] byteFirst = byteSamples.isEmpty() ? null : byteSamples.get(0);
+        long[] byteLast = byteSamples.isEmpty() ? null : byteSamples.get(byteSamples.size() - 1);
+        boolean bytes = byteFirst != null && bytesTotal > byteFirst[1];
+        if (compiled < MIN_UNITS) {
+            if (bytes) {   // (the units to compile, scaled by the share of their bytes still to compile)
+                double share = (bytesTotal - byteLast[1]) / (double) (bytesTotal - byteFirst[1]);
+                return Math.round(toCompile * Math.min(1.0, share) * unitMs) + afterMs;
+            }
+            return left * unitMs + afterMs;
+        }
+        if (bytes && byteLast[1] > byteFirst[1]) {
+            long compiledBytes = byteLast[1] - byteFirst[1];
+            long fromBytes = byteFirst[1] + compiledBytes / 2;
+            long[] begin = byteFirst;
+            for (long[] s : byteSamples) {
+                if (s[1] >= fromBytes) {
+                    begin = s;
+                    break;
+                }
+            }
+            long doneBytes = byteLast[1] - begin[1];
+            long bytesMs = nowMs - begin[0];
+            if (doneBytes > 0 && bytesMs > 0) {
+                return Math.round(bytesMs / (double) doneBytes * Math.max(0, bytesTotal - byteLast[1])) + afterMs;
+            }
+        }
         long from = baseline + compiled / 2;
         long[] start = samples.get(0);
         for (long[] s : samples) {
@@ -126,6 +169,20 @@ public final class BuildEta {
         long ms = nowMs - start[0];
         if (units <= 0 || ms <= 0) return left * unitMs + afterMs;
         return Math.round(ms / (double) units * left) + afterMs;
+    }
+
+    private static final Pattern BYTES_LINE = Pattern.compile("^(?:@@)?bytes compile (\\d+) (\\d+)\\s*$");
+
+    /** The builder's bytes line ({@code @@bytes compile DONE TOTAL}) as {done, total}, or null for any other line. */
+    public static long[] bytesLine(String line) {
+        if (line == null) return null;
+        Matcher m = BYTES_LINE.matcher(line.trim());
+        if (!m.find()) return null;
+        try {
+            return new long[] {Long.parseLong(m.group(1)), Long.parseLong(m.group(2))};
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /** The cache's line of the builder's log as {hits, to compile}, or null for any other line. */

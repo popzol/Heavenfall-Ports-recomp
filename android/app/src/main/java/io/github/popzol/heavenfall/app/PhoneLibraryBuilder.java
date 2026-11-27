@@ -108,6 +108,7 @@ public final class PhoneLibraryBuilder implements LibraryBuilder {
                     eta.cache(now, s.cacheHits, s.toCompile);
                     cacheSaid = true;
                 }
+                if (s.bytesTotal > 0) eta.bytes(now, s.bytesDone, s.bytesTotal);   // (after the cache's line: it clears the bytes before)
                 progress.msLeft(eta.msLeft(now));
                 progress.fraction(Math.max(0, s.percent) / 100.0);
                 if (control.isCancelled()) {

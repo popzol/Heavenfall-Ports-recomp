@@ -30,9 +30,11 @@ public final class HeavenfallBridge {
         public final long done, total;
         /** The log's line of the objects' cache: units it gave, units to compile; -1 until the build printed it. */
         public final long cacheHits, toCompile;
+        /** The builder's bytes of C (units with their object, all the units); -1 when an older builder says none. */
+        public final long bytesDone, bytesTotal;
 
         BuildStatus(String status, String stage, int percent, String errorStage, String errorText, boolean active,
-                    long done, long total, long cacheHits, long toCompile) {
+                    long done, long total, long cacheHits, long toCompile, long bytesDone, long bytesTotal) {
             this.status = status;
             this.stage = stage;
             this.percent = percent;
@@ -43,6 +45,8 @@ public final class HeavenfallBridge {
             this.total = total;
             this.cacheHits = cacheHits;
             this.toCompile = toCompile;
+            this.bytesDone = bytesDone;
+            this.bytesTotal = bytesTotal;
         }
     }
 
@@ -74,11 +78,20 @@ public final class HeavenfallBridge {
     public static BuildStatus buildStatus() {
         BuilderService.Job j = BuilderService.job;
         long[] cache = cacheLine;
+        long[] bytes = bytesSaid;
         return new BuildStatus(j.status, j.stage, BuilderText.percent(j), j.errorStage, j.errorText, j.active(), j.done,
-                j.total, cache == null ? -1 : cache[0], cache == null ? -1 : cache[1]);
+                j.total, cache == null ? -1 : cache[0], cache == null ? -1 : cache[1],
+                bytes == null ? -1 : bytes[0], bytes == null ? -1 : bytes[1]);
     }
 
     private static volatile long[] cacheLine;
+    private static volatile long[] bytesSaid;
+
+    /** The builder's {@code @@bytes compile DONE TOTAL} line (the service passes it without its "@@"). */
+    static void bytesLine(String line) {
+        long[] b = io.github.popzol.heavenfall.BuildEta.bytesLine(line);
+        if (b != null) bytesSaid = b;
+    }
 
     /** A line of the running build's log (the service's reader calls it for every line but its @@ ones). */
     static void builderLine(String line) {
@@ -164,6 +177,7 @@ public final class HeavenfallBridge {
      */
     public static void startBuild(Context c, File game, File update, File dest, String modFlag, File mod) {
         cacheLine = null;
+        bytesSaid = null;
         Intent run = new Intent(c, BuilderService.class)
                 .putExtra(BuilderService.EXTRA_GAME, game.getAbsolutePath())
                 .putExtra(BuilderService.EXTRA_UPDATE, update.getAbsolutePath())

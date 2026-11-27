@@ -29,7 +29,7 @@ def load(path: str | None = None) -> dict:
         raise TuningError(f"{path} can't be read: {e}") from None
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise TuningError(f"{path} is not format {FORMAT}")
-    wanted = {"compile": ("job_mb", "base_mb", "mb_per_mib_of_c", "reserve_mb", "poll_s"),
+    wanted = {"compile": ("job_mb", "base_mb", "mb_per_mib_of_c", "reserve_mb", "poll_s", "crash_retries"),
               "translation": ("peak_mb",),
               "space": ("dump_mb", "sources_mb", "objects_mb", "zig_copies_mb", "library_mb", "cache_floor_mb"),
               "cache": ("keep_free_mb", "max_mb")}
