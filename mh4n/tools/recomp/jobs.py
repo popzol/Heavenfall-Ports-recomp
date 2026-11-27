@@ -19,6 +19,9 @@
   above, the failure saying the compiler crashed. Any other failure is the compiler's error, as before.
 * **Every stop is logged**: the unit, the signal, the last lines the compiler said, the peak, the memory available
   and the compiles running.
+* **The app's launcher of Zig** (the phone): each compile as two processes in turn, clang then Zig's own `ld.lld -r`,
+  instead of `zig cc`'s driver with the two as its children, which turns a child's signal into its own silent SIGABRT
+  (recomp/zigsteps.py; the same objects, the same command and cache key).
 * **Measured**: each compile's seconds and peak memory (the high-water mark of its processes: `wait4`'s on Linux and
   Android, the job object's processes' peak working set on Windows), every retry and every change of the jobs, in the
   build's output, and the totals at the end.
@@ -33,6 +36,8 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, field
+
+from recomp import zigsteps
 
 STOPPED_TEXTS = ("clang terminated unexpectedly", "LLVM ERROR: out of memory", "std::bad_alloc")
 
@@ -206,13 +211,21 @@ class Compile(threading.Thread):
         self.done.put(self)
 
     def _run_posix(self):
-        p = subprocess.Popen(self.cmd, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        # the app's launcher of Zig: its compile as two processes in turn, each stop with its own signal (zigsteps.py)
+        steps = zigsteps.plan(self.cmd, self.env)
+        if steps is not None:
+            return zigsteps.run(steps, self._run_process)
+        return self._run_process(self.cmd, self.env)
+
+    def _run_process(self, cmd, env):
+        p = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         self.pid = p.pid
         err = p.stderr.read().decode("utf-8", "replace")
         p.stderr.close()
         _, status, usage = os.wait4(p.pid, 0)
         p.returncode = os.waitstatus_to_exitcode(status)
-        # ru_maxrss: the largest of the process and its children (Zig's driver and its clang), kB on Linux
+        # ru_maxrss: the largest of the process and its children (Zig's driver and its clang, or clang itself), kB on
+        # Linux
         peak = usage.ru_maxrss / (1 << 20) if sys.platform == "darwin" else usage.ru_maxrss / 1024
         return p.returncode, peak, err
 
