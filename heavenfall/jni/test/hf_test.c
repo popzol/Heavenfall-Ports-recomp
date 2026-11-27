@@ -241,18 +241,20 @@ static int watch_progress(void *ctx, uint64_t done, uint64_t total) {
     return w->calls == w->cancel_at;
 }
 
-typedef struct { const char *set, *game, *update, *xx, *shared; int verify; long cancel_at; } Inputs;
+typedef struct { const char *set, *game, *update, *xx, *shared; int verify; long cancel_at; const char *variant; } Inputs;
 
 /* Opens the named fixtures (NULL: none, -1) and applies. The descriptors are closed afterwards. */
 static HfResult run_apply(const Inputs *in, const char *out, Watch *watch) {
     HfApplyArgs a;
     HfResult res;
-    int fds[5], i;
-    const char *names[5];
+    int fds[6], i;
+    const char *names[6];
     names[0] = in->set; names[1] = in->game; names[2] = in->update; names[3] = in->xx; names[4] = in->shared;
-    for (i = 0; i < 5; i++) fds[i] = names[i] ? fixture(names[i]) : -1;
+    names[5] = in->variant;
+    for (i = 0; i < 6; i++) fds[i] = names[i] ? fixture(names[i]) : -1;
     memset(&a, 0, sizeof a);
     a.set_fd = fds[0]; a.game_fd = fds[1]; a.update_fd = fds[2]; a.xx_fd = fds[3]; a.shared_fd = fds[4];
+    a.has_variant = fds[5] >= 0; a.variant_fd = fds[5];
     a.out_dir = out;
     a.verify_sources = in->verify;
     a.progress = watch_progress;
@@ -260,7 +262,7 @@ static HfResult run_apply(const Inputs *in, const char *out, Watch *watch) {
     watch->cancel_at = in->cancel_at;
     a.progress_ctx = watch;
     hf_apply(&a, &res);
-    for (i = 0; i < 5; i++) if (fds[i] >= 0) CLOSE(fds[i]);
+    for (i = 0; i < 6; i++) if (fds[i] >= 0) CLOSE(fds[i]);
     return res;
 }
 
@@ -379,7 +381,7 @@ static void test_set_info(void) {
 
     begin();
     s = set_info("set_newer.hfpatch");
-    CHECK(s.needs_newer_app && s.format == PS_FORMAT_UPDATE + 1 && s.rc == 0);
+    CHECK(s.needs_newer_app && s.format == PS_FORMAT_DELTA + 1 && s.rc == 0);
     end("set info: a format newer than the applier reads is 'update the app first', not 'damaged'");
 
     begin();
@@ -405,7 +407,7 @@ static void test_apply_makes_the_mod(void) {
     char cdir[1024], out[1024];
     Watch w;
     HfResult r;
-    Inputs in = {"android.hfpatch", "made_up_game.cxi.bin", "made_up_update.cia.bin", NULL, "shared.hfpack", 1, -1};
+    Inputs in = {"android.hfpatch", "made_up_game.cxi.bin", "made_up_update.cia.bin", NULL, "shared.hfpack", 1, -1, NULL};
     begin();
     fresh("plain", cdir, out);
     r = run_apply(&in, out, &w);
@@ -441,11 +443,106 @@ static void test_apply_makes_the_mod(void) {
     end("apply: without the source check the same mod is made (the output's own hashes still hold)");
 }
 
+/* A variant's set (format 5) over the default set: the default's files, the variant's over them, the removed ones gone. */
+static void test_apply_a_variant(void) {
+    char cdir[1024], out[1024];
+    Watch w;
+    HfResult r;
+    Inputs in = {"android.hfpatch", "made_up_game.cxi.bin", "made_up_update.cia.bin", NULL, "shared.hfpack", 1, -1,
+                 "android_variant.hfpatch"};
+    begin();
+    fresh("variant", cdir, out);
+    r = run_apply(&in, out, &w);
+    CHECK(r.rc == 0 && r.files > 5 && r.has_code_sha256);
+    check_tree(out, "variant");                        /* exactly the variant's mod: no file of the removed ones left */
+    {
+        char hex[65];
+        hex_of(r.code_sha256, hex);
+        CHECK(!strcmp(hex, expected_code("variant")) && strcmp(hex, expected_code("android")));   /* the variant's code */
+    }
+    CHECK(w.calls >= 3 && !w.decreased && !w.over && w.total > 0 && w.last_done == w.total);
+    end("variant: the default set and the variant's over it make the variant's mod, its code hash and its removals");
+
+    begin();
+    in.verify = 0;
+    fresh("variant_noverify", cdir, out);
+    r = run_apply(&in, out, &w);
+    CHECK(r.rc == 0);
+    check_tree(out, "variant");
+    end("variant: without the source check the same mod is made (every output's own hash still holds)");
+
+    begin();
+    in.verify = 1;
+    in.variant = NULL;
+    fresh("base_alone", cdir, out);
+    r = run_apply(&in, out, &w);
+    CHECK(r.rc == 0);
+    check_tree(out, "android");
+    end("variant: a run without the variant is the default mod as before");
+
+    begin();
+    in.variant = "android_variant.hfpatch";
+    in.set = "android_other.hfpatch";
+    fresh("wrong_base", cdir, out);
+    r = run_apply(&in, out, &w);
+    CHECK(r.rc == TITLE_E_BASE && r.stage == HF_STAGE_SET && count_entries(out) == 0);
+    end("variant: a variant over another file than the base it names is refused before any file is made");
+
+    begin();
+    in.set = "android.hfpatch";
+    in.variant = "android.hfpatch";                      /* a whole set given as the variant */
+    fresh("not_a_difference", cdir, out);
+    r = run_apply(&in, out, &w);
+    CHECK(r.rc == HF_E_NOT_ANDROID && count_entries(out) == 0);
+    end("variant: a set that is not a difference given as the variant is refused");
+
+    begin();
+    in.set = "android_variant.hfpatch";                  /* a difference given as the set: it holds no mod by itself */
+    in.variant = NULL;
+    fresh("alone", cdir, out);
+    r = run_apply(&in, out, &w);
+    CHECK(r.rc == HF_E_NOT_ANDROID && count_entries(out) == 0);
+    end("variant: a variant's set given alone is refused, it is only a difference");
+
+    begin();
+    in.set = "android.hfpatch";
+    in.variant = "android_variant.hfpatch";
+    in.shared = NULL;
+    fresh("no_shared", cdir, out);
+    r = run_apply(&in, out, &w);
+    CHECK(r.rc == HF_E_NO_SHARED && count_entries(out) == 0);
+    end("variant: the shared file the default set reads is still asked for");
+
+    begin();
+    in.shared = "shared.hfpack";
+    in.cancel_at = -1;
+    fresh("count", cdir, out);
+    r = run_apply(&in, out, &w);
+    CHECK(r.rc == 0 && w.calls >= 3);
+    in.cancel_at = w.calls - 1;                          /* inside the variant's files, the last stretch of the run */
+    fresh("cancel", cdir, out);
+    r = run_apply(&in, out, &w);
+    CHECK(r.rc == TITLE_E_CANCEL);
+    in.cancel_at = -1;
+    fresh("after_cancel", cdir, out);
+    r = run_apply(&in, out, &w);
+    CHECK(r.rc == 0);
+    check_tree(out, "variant");
+    end("variant: a cancel stops the run, and the next run makes the whole mod");
+
+    begin();
+    in.variant = "set_cut.hfpatch";
+    fresh("cut", cdir, out);
+    r = run_apply(&in, out, &w);
+    CHECK(r.rc != 0 && count_entries(out) == 0);
+    end("variant: a cut variant is refused, nothing is made");
+}
+
 static void test_apply_with_xx(void) {
     char cdir[1024], out[1024];
     Watch w;
     HfResult r;
-    Inputs in = {"android_xx.hfpatch", "made_up_game.cxi.bin", "made_up_update.cia.bin", "made_up_xx.cxi.bin", NULL, 1, -1};
+    Inputs in = {"android_xx.hfpatch", "made_up_game.cxi.bin", "made_up_update.cia.bin", "made_up_xx.cxi.bin", NULL, 1, -1, NULL};
     begin();
     fresh("xx", cdir, out);
     r = run_apply(&in, out, &w);
@@ -480,7 +577,7 @@ static void test_wrong_update(void) {
         HfResult r;
         Inputs in;
         in.set = "android.hfpatch"; in.game = "made_up_game.cxi.bin"; in.update = cases[i].update; in.xx = NULL;
-        in.shared = "shared.hfpack"; in.verify = 1; in.cancel_at = -1;
+        in.shared = "shared.hfpack"; in.verify = 1; in.cancel_at = -1; in.variant = NULL;
         fresh("wrongupdate", cdir, out);
         r = run_apply(&in, out, &w);
         if (r.rc != cases[i].rc || r.stage != HF_STAGE_UPDATE || count_entries(out)) printf("    case %zu: rc %d stage %d\n", i, r.rc, r.stage);
@@ -493,7 +590,7 @@ static void test_bad_sets(void) {
     char cdir[1024], out[1024];
     Watch w;
     HfResult r;
-    Inputs in = {"set_cut.hfpatch", "made_up_game.cxi.bin", "made_up_update.cia.bin", NULL, "shared.hfpack", 1, -1};
+    Inputs in = {"set_cut.hfpatch", "made_up_game.cxi.bin", "made_up_update.cia.bin", NULL, "shared.hfpack", 1, -1, NULL};
     begin();
     fresh("cut", cdir, out);
     r = run_apply(&in, out, &w);
@@ -535,7 +632,7 @@ static void test_bad_inputs(void) {
     char cdir[1024], out[1024];
     Watch w;
     HfResult r;
-    Inputs in = {"android.hfpatch", "made_up_game.cxi.bin", "made_up_update.cia.bin", NULL, "shared.hfpack", 1, -1};
+    Inputs in = {"android.hfpatch", "made_up_game.cxi.bin", "made_up_update.cia.bin", NULL, "shared.hfpack", 1, -1, NULL};
     begin();
     {
         int game = copy_of("made_up_game.cxi.bin", flip_offset, -1, "game_flipped.cxi");
@@ -612,7 +709,7 @@ static void test_cancel(void) {
     char cdir[1024], out[1024];
     Watch w;
     HfResult r;
-    Inputs in = {"android.hfpatch", "made_up_game.cxi.bin", "made_up_update.cia.bin", NULL, "shared.hfpack", 1, -1};
+    Inputs in = {"android.hfpatch", "made_up_game.cxi.bin", "made_up_update.cia.bin", NULL, "shared.hfpack", 1, -1, NULL};
     long total, k;
     begin();
     fresh("count", cdir, out);
@@ -642,7 +739,7 @@ static void test_result_text(void) {
     char cdir[1024], out[1024], text[1024];
     Watch w;
     HfResult r;
-    Inputs in = {"android.hfpatch", "made_up_game.cxi.bin", "made_up_update.cia.bin", NULL, "shared.hfpack", 1, -1};
+    Inputs in = {"android.hfpatch", "made_up_game.cxi.bin", "made_up_update.cia.bin", NULL, "shared.hfpack", 1, -1, NULL};
     begin();
     fresh("text", cdir, out);
     r = run_apply(&in, out, &w);
@@ -664,6 +761,7 @@ int main(int argc, char **argv) {
     test_identify();
     test_set_info();
     test_apply_makes_the_mod();
+    test_apply_a_variant();
     test_apply_with_xx();
     test_wrong_update();
     test_bad_sets();

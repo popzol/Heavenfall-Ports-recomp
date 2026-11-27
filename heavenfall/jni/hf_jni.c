@@ -53,15 +53,14 @@ JNIEXPORT jstring JNICALL Java_io_github_popzol_heavenfall_app_HeavenfallNative_
     return text_to_java(env, text);
 }
 
-JNIEXPORT jstring JNICALL Java_io_github_popzol_heavenfall_app_HeavenfallNative_nativeApply(
-    JNIEnv *env, jclass cls, jint set_fd, jint game_fd, jint update_fd, jint xx_fd, jint shared_fd, jbyteArray out_dir,
-    jboolean verify_sources, jobject sink) {
+/* The apply of both calls: variant_fd < 0 is nativeApply's (no variant). */
+static jstring apply_to_java(JNIEnv *env, jint set_fd, jint variant_fd, jint game_fd, jint update_fd, jint xx_fd,
+                             jint shared_fd, jbyteArray out_dir, jboolean verify_sources, jobject sink) {
     HfApplyArgs args;
     HfResult res;
     Sink s;
     char dir[OUT_DIR_MAX], text[TEXT_MAX];
     jsize n;
-    (void)cls;
     memset(&args, 0, sizeof args);
     n = out_dir ? (*env)->GetArrayLength(env, out_dir) : 0;
     if (n <= 0 || n >= OUT_DIR_MAX) {            /* no folder, or one too long to be one of the app's */
@@ -88,6 +87,8 @@ JNIEXPORT jstring JNICALL Java_io_github_popzol_heavenfall_app_HeavenfallNative_
     args.update_fd = (int)update_fd;
     args.xx_fd = (int)xx_fd;
     args.shared_fd = (int)shared_fd;
+    args.has_variant = variant_fd >= 0;
+    args.variant_fd = (int)variant_fd;
     args.out_dir = dir;
     args.verify_sources = verify_sources == JNI_TRUE;
     args.progress = progress_to_java;
@@ -95,4 +96,20 @@ JNIEXPORT jstring JNICALL Java_io_github_popzol_heavenfall_app_HeavenfallNative_
     hf_apply(&args, &res);
     hf_result_text(&res, text, sizeof text);
     return text_to_java(env, text);
+}
+
+JNIEXPORT jstring JNICALL Java_io_github_popzol_heavenfall_app_HeavenfallNative_nativeApply(
+    JNIEnv *env, jclass cls, jint set_fd, jint game_fd, jint update_fd, jint xx_fd, jint shared_fd, jbyteArray out_dir,
+    jboolean verify_sources, jobject sink) {
+    (void)cls;
+    return apply_to_java(env, set_fd, -1, game_fd, update_fd, xx_fd, shared_fd, out_dir, verify_sources, sink);
+}
+
+/* A variant's set (format 5) over the default set: the mod is the default's files with the variant's over them. */
+JNIEXPORT jstring JNICALL Java_io_github_popzol_heavenfall_app_HeavenfallNative_nativeApplyVariant(
+    JNIEnv *env, jclass cls, jint set_fd, jint variant_fd, jint game_fd, jint update_fd, jint xx_fd, jint shared_fd,
+    jbyteArray out_dir, jboolean verify_sources, jobject sink) {
+    (void)cls;
+    return apply_to_java(env, set_fd, variant_fd < 0 ? -1 : variant_fd, game_fd, update_fd, xx_fd, shared_fd, out_dir,
+                         verify_sources, sink);
 }

@@ -265,7 +265,7 @@ void hf_set_info(int fd, HfSetInfo *info) {
         return;
     }
     if (f.size >= sizeof head && !hf_read(NULL, &f, 0, head, sizeof head) && !memcmp(head, "HFPS", 4) &&
-        get_le32(head + 4) > PS_FORMAT_UPDATE) {   /* a set of a format this applier cannot read: said, not opened */
+        get_le32(head + 4) > PS_FORMAT_DELTA) {   /* a set of a format this applier cannot read: said, not opened */
         info->format = (int)get_le32(head + 4);
         info->needs_newer_app = 1;
         return;
@@ -404,7 +404,8 @@ static void fail(HfResult *res, int rc, int stage) {
 
 typedef struct {
     HfFile set, game, update, xx, shared;
-    Patchset *ps;
+    HfFile variant;              /* (a variant's set: with args->has_variant) */
+    Patchset *ps, *vps;
     Dump game_dump, update_dump, xx_dump;
     int have_game, have_update, have_xx;
 } Inputs;
@@ -416,21 +417,80 @@ static int stage_of_source(uint32_t kind) {
 
 /* A read that failed is the file's, not the applier's: the code says so and the stage names whose file. */
 static void settle_read_error(const Inputs *in, HfResult *res) {
-    const HfFile *files[5];
+    const HfFile *files[6];
     size_t i;
     files[0] = &in->set;
     files[1] = &in->game;
     files[2] = &in->update;
     files[3] = &in->xx;
     files[4] = &in->shared;
+    files[5] = &in->variant;
     if (res->rc != TITLE_E_IO) return;
-    for (i = 0; i < 5; i++)
+    for (i = 0; i < 6; i++)
         if (files[i]->err) {
             res->rc = HF_E_READ;
             res->stage = files[i]->stage;
             res->err = files[i]->err;
             return;
         }
+}
+
+/* The variant's set: opened, checked to be a difference over exactly this base (TITLE_E_BASE otherwise). Its sources are
+ * bound after the base's, to the same dumps, by bind_variant. */
+static int open_variant(const HfApplyArgs *a, Inputs *in, HfResult *res) {
+    uint8_t head[8];
+    int rc;
+    if (file_open(&in->variant, a->variant_fd, HF_STAGE_SET) || a->variant_fd < 0) {
+        fail(res, in->variant.err ? HF_E_READ : TITLE_E_ARG, HF_STAGE_SET);
+        res->err = in->variant.err;
+        return 1;
+    }
+    if (in->variant.size >= sizeof head && !hf_read(NULL, &in->variant, 0, head, sizeof head) && !memcmp(head, "HFPS", 4) &&
+        get_le32(head + 4) > PS_FORMAT_DELTA) {
+        fail(res, HF_E_NEWER, HF_STAGE_SET);
+        return 1;
+    }
+    if ((rc = patchset_open(&in->vps, hf_read, NULL, &in->variant, in->variant.size, 1))) {
+        fail(res, rc, HF_STAGE_SET);
+        return 1;
+    }
+    if (patchset_format(in->vps) != PS_FORMAT_DELTA) {
+        fail(res, HF_E_NOT_ANDROID, HF_STAGE_SET);
+        return 1;
+    }
+    if ((rc = patchset_check_base(in->vps, hf_read, NULL, &in->set, in->set.size))) {
+        fail(res, rc, HF_STAGE_SET);
+        return 1;
+    }
+    return 0;
+}
+
+/* The variant's sources go to the dumps the base is bound to; the shared file and MH XX it reads are the base's (a
+ * variant reads only some of them, never one the base does not: that is another base's variant). */
+static int bind_variant(Inputs *in, HfResult *res) {
+    int rc;
+    if ((rc = patchset_bind_dump(in->vps, &in->game_dump))) {
+        fail(res, rc, HF_STAGE_GAME);
+        return 1;
+    }
+    if ((rc = patchset_bind_update(in->vps, in->have_update ? &in->update_dump : NULL))) {
+        fail(res, rc, HF_STAGE_UPDATE);
+        return 1;
+    }
+    if ((patchset_second_game(in->vps, NULL, NULL) && !patchset_second_game(in->ps, NULL, NULL)) ||
+        (patchset_shared(in->vps, NULL, NULL) && !patchset_shared(in->ps, NULL, NULL))) {
+        fail(res, TITLE_E_BASE, HF_STAGE_SET);
+        return 1;
+    }
+    if (patchset_second_game(in->vps, NULL, NULL) && (rc = patchset_bind_second_dump(in->vps, &in->xx_dump))) {
+        fail(res, rc, HF_STAGE_XX);
+        return 1;
+    }
+    if (patchset_shared(in->vps, NULL, NULL) && (rc = patchset_bind_shared(in->vps, &in->shared, in->shared.size))) {
+        fail(res, rc, HF_STAGE_SHARED);
+        return 1;
+    }
+    return 0;
 }
 
 /* The set, the dumps, the shared file: opened and bound, nothing written. */
@@ -449,7 +509,7 @@ static int open_inputs(const HfApplyArgs *a, Inputs *in, HfResult *res) {
         return 1;
     }
     if (in->set.size >= sizeof head && !hf_read(NULL, &in->set, 0, head, sizeof head) && !memcmp(head, "HFPS", 4) &&
-        get_le32(head + 4) > PS_FORMAT_UPDATE) {
+        get_le32(head + 4) > PS_FORMAT_DELTA) {
         fail(res, HF_E_NEWER, HF_STAGE_SET);
         return 1;
     }
@@ -458,10 +518,11 @@ static int open_inputs(const HfApplyArgs *a, Inputs *in, HfResult *res) {
         fail(res, rc, HF_STAGE_SET);
         return 1;
     }
-    if (patchset_format(in->ps) != PS_FORMAT_UPDATE) {
+    if (patchset_format(in->ps) != PS_FORMAT_UPDATE) {   /* (a variant's set given alone is no mod: it holds only a difference) */
         fail(res, HF_E_NOT_ANDROID, HF_STAGE_SET);
         return 1;
     }
+    if (a->has_variant && (rc = open_variant(a, in, res))) return rc;
     if ((rc = dump_open(&in->game_dump, hf_read, NULL, &in->game))) {
         fail(res, rc, HF_STAGE_GAME);
         return 1;
@@ -507,6 +568,7 @@ static int open_inputs(const HfApplyArgs *a, Inputs *in, HfResult *res) {
             return 1;
         }
     }
+    if (in->vps && bind_variant(in, res)) return 1;
     return 0;
 }
 
@@ -579,15 +641,18 @@ static uint64_t verify_bytes(const HfApplyArgs *a, const Inputs *in) {
     return total;
 }
 
-static int write_files(Run *r, Inputs *in) {
+/* Every file of `ps` into the folder, but the ones `over` (the variant's set, or NULL) holds: they are written from it. A
+ * removal record is no file to write (removals are taken out after both sets). */
+static int write_files(Run *r, Patchset *ps, const Patchset *over) {
     HfResult *res = r->res;
-    size_t i, n = patchset_file_count(in->ps);
+    size_t i, n = patchset_file_count(ps);
     char name[1024];
     for (i = 0; i < n; i++) {
         PatchsetFileInfo info;
         TitleOut out;
         int rc, err;
-        patchset_file_info(in->ps, i, &info);
+        patchset_file_info(ps, i, &info);
+        if (info.kind == PS_FILE_REMOVE || (over && patchset_find_file(over, info.path) >= 0)) continue;
         strncpy(res->path, info.path, sizeof res->path - 1);
         if (!path_ok(info.path)) {
             fail(res, TITLE_E_PATH, HF_STAGE_WRITE);
@@ -614,7 +679,7 @@ static int write_files(Run *r, Inputs *in) {
         out.ctx = r;
         out.progress = sink_progress;
         out.progress_ctx = r;
-        rc = patchset_apply_file(in->ps, i, &out, PS_VERIFY_OUTPUT);
+        rc = patchset_apply_file(ps, i, &out, PS_VERIFY_OUTPUT);
         if (!rc && flush_buffer(r)) rc = TITLE_E_IO;
         if (!rc && HF_SYNC(r->fd)) {
             r->werr = errno ? errno : EIO;
@@ -652,10 +717,44 @@ static int write_files(Run *r, Inputs *in) {
 
 static int has_file(const Patchset *ps, const char *path) {
     size_t i;
+    if (!ps) return 0;
     for (i = 0; i < patchset_file_count(ps); i++) {
         PatchsetFileInfo info;
         patchset_file_info(ps, i, &info);
-        if (!strcmp(info.path, path)) return 1;
+        if (info.kind != PS_FILE_REMOVE && !strcmp(info.path, path)) return 1;
+    }
+    return 0;
+}
+
+/* The files the variant removes, taken out of the folder (one the base never made, or made and the variant replaced by a
+ * removal, is simply not there). */
+static int remove_files(Run *r, Inputs *in) {
+    HfResult *res = r->res;
+    size_t i, n = patchset_file_count(in->vps);
+    char name[1024];
+    for (i = 0; i < n; i++) {
+        PatchsetFileInfo info;
+        size_t len = strlen(r->args->out_dir);
+        patchset_file_info(in->vps, i, &info);
+        if (info.kind != PS_FILE_REMOVE) continue;
+        strncpy(res->path, info.path, sizeof res->path - 1);
+        if (!path_ok(info.path)) {
+            fail(res, TITLE_E_PATH, HF_STAGE_WRITE);
+            return 1;
+        }
+        if (len + 1 + strlen(info.path) + 1 > sizeof name) {
+            fail(res, HF_E_WRITE, HF_STAGE_WRITE);
+            res->err = ENAMETOOLONG;
+            return 1;
+        }
+        memcpy(name, r->args->out_dir, len);
+        name[len] = '/';
+        strcpy(name + len + 1, info.path);
+        if (remove(name) && errno != ENOENT) {
+            fail(res, HF_E_WRITE, HF_STAGE_WRITE);
+            res->err = errno;
+            return 1;
+        }
     }
     return 0;
 }
@@ -681,7 +780,8 @@ void hf_apply(const HfApplyArgs *args, HfResult *res) {
         return;
     }
     if (!open_inputs(args, in, res)) {
-        if (!has_file(in->ps, CODE_PATH) || !has_file(in->ps, EXHEADER_PATH)) {
+        if (!(has_file(in->ps, CODE_PATH) || has_file(in->vps, CODE_PATH)) ||
+            !(has_file(in->ps, EXHEADER_PATH) || has_file(in->vps, EXHEADER_PATH))) {
             fail(res, HF_E_INCOMPLETE, HF_STAGE_SET);
         } else {
             size_t i;
@@ -689,16 +789,24 @@ void hf_apply(const HfApplyArgs *args, HfResult *res) {
             for (i = 0; i < patchset_file_count(in->ps); i++) {
                 PatchsetFileInfo info;
                 patchset_file_info(in->ps, i, &info);
+                if (!in->vps || patchset_find_file(in->vps, info.path) < 0) planned += info.size;
+            }
+            for (i = 0; in->vps && i < patchset_file_count(in->vps); i++) {
+                PatchsetFileInfo info;
+                patchset_file_info(in->vps, i, &info);
                 planned += info.size;
             }
             run.total = planned ? planned : 1;
             if (report(&run, 0, 1)) fail(res, TITLE_E_CANCEL, HF_STAGE_SET);
-            else if (!verify_inputs(&run, in)) write_files(&run, in);
+            else if (!verify_inputs(&run, in) && !write_files(&run, in->ps, in->vps) && in->vps &&
+                     !write_files(&run, in->vps, NULL))
+                remove_files(&run, in);
         }
     }
     settle_read_error(in, res);
     if (run.fd >= 0) HF_CLOSE(run.fd);
     free(run.buf);
+    if (in->vps) patchset_close(in->vps);
     if (in->ps) patchset_close(in->ps);
     if (in->have_game) dump_close(&in->game_dump);
     if (in->have_update) dump_close(&in->update_dump);
