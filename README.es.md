@@ -44,14 +44,36 @@ y dice qué falla.
   jugar nada.
 - **Continuar:** sigue donde se detuvo un trabajo. Lo que ya se hizo no se repite. Jugar sigue a su lado mientras el
   juego instalado pueda arrancar, y Descartar borra lo que dejó el trabajo (el juego instalado se queda).
+- **Aplicar tus opciones de Heavenfall:** cambiaste el Modo de pantalla única o el tamaño del HUD en Opciones: la app
+  prepara esa versión del mod y arma la parte del código del juego que cambia.
 - **Jugar:** arranca el juego.
 
+Antes de empezar una actualización, la primera pantalla dice lo que cuesta: su descarga, si vuelve a armar el código del
+juego y cuánto tarda más o menos, y si reemplaza la app. **Saltar esta actualización** deja lo que tienes; una versión
+más nueva se vuelve a ofrecer, y Más, Buscar actualizaciones, ofrece la saltada.
+
 **Cuánto tarda.** Descargar el mod tarda minutos. Armar el código del juego es lo largo: puede llevar muchos minutos y, en
-un teléfono modesto, horas. Deja el teléfono enchufado y, si quieres, la app en segundo plano: el trabajo sigue, con una
-notificación (Android 13 y posteriores preguntan antes si se muestra; el trabajo corre igual sin ella), y la primera
-pantalla muestra el tiempo que falta. Si el teléfono se reinicia o cancelas, Continuar sigue desde donde quedó. Un armado
+un teléfono modesto, horas. Deja el teléfono enchufado. Mientras tanto puedes usar otras apps, pero no cierres Heavenfall
+desde las apps recientes: algunos teléfonos la detienen entonces (en esos, la app sugiere fijarla ahí). El trabajo sigue
+con una notificación (Android 13 y posteriores preguntan antes si se muestra; el trabajo corre igual sin ella), y la
+primera pantalla muestra el tiempo que falta. Antes del primer armado la app pide una vez funcionar sin límites de
+batería; puedes decir que no. Si el teléfono detiene el armado, sigue solo la próxima vez que abras la app; si cancelas,
+Continuar sigue desde donde quedó. Desinstalar para volver a intentarlo tira lo armado: usa Más, Construir de nuevo. Un armado
 posterior para una versión nueva del mod reutiliza las partes que no cambiaron, así que tarda minutos. Armar necesita
 espacio libre y memoria: la app avisa antes de empezar si el teléfono tiene poco.
+
+**Opciones.** Opciones, en la primera pantalla y en Más (o la rueda dentada en el juego), abre los ajustes sin arrancar
+el juego; Buscar opciones encuentra un ajuste por su nombre, y Cambiado por ti lista lo que cambiaste, cada uno con su
+vuelta atrás. La página **Heavenfall** (Mods y trucos) tiene el Modo de pantalla única, el tamaño del HUD (100 a 60 %),
+Equipo superpuesto, la Gramola y los Trucos: los tres últimos cambian al siguiente arranque del juego. Los ajustes de la
+app que Heavenfall también tiene salen en gris y dicen dónde los pone Heavenfall; la página de códigos de trucos de la
+app se oculta mientras Heavenfall está instalado. En el juego, Sistema, Volver al inicio cierra el juego y abre la
+primera pantalla.
+
+**Mandos.** Funciona cualquier mando que vea Android, también por Bluetooth: Opciones, Controles, Mando, tiene Conectar
+un mando (la página de Bluetooth de Android) y lista los conectados; Mapear un mando pone sus botones. Mientras hay uno
+conectado, los controles táctiles se ocultan (la rueda dentada queda). La primera pantalla, Más y la guía también se
+manejan con él.
 
 **Android 9 y 10.** En estas versiones la app guarda todo lo suyo, tu partida incluida, donde ninguna otra app puede
 leerlo. Para sacar tu partida o volver a ponerla, usa Ajustes, Sistema, Tu partida: Exportar partida o

@@ -42,14 +42,33 @@ dump your own game decrypted from your 3DS (for example with GodMode9). The app 
   or played.
 - **Resume:** goes on where a job stopped. What was done is not done again. Play stays beside it while the installed
   game can start, and Discard drops what the job left (the installed game stays).
+- **Apply your Heavenfall options:** Single Screen Mode or the HUD size changed in Options: the app sets up that version
+  of the mod and builds the part of the game's code it changes.
 - **Play:** starts the game.
 
+Before an update starts, the first screen says what it costs: its download, whether it builds the game's code again and
+about how long, and whether the app is replaced. **Skip this update** keeps what you have; a newer release is offered
+again, and More, Check for updates, offers the skipped one.
+
 **How long it takes.** Downloading the mod takes minutes. Building the game's code is the long part: it can take many
-minutes and, on a modest phone, hours. Keep the phone plugged in and leave the app in the background if you like: the
-job goes on, with a notification (Android 13 and later ask first whether to show it; the job runs the same without it),
-and the first screen shows the time left. If the phone restarts or the job is cancelled, Resume goes on from where it
-stopped. A later build for a new mod version reuses the parts that did not change, so it takes minutes. Building needs
+minutes and, on a modest phone, hours. Keep the phone plugged in. You can use other apps meanwhile, but don't close
+Heavenfall from the recent apps: some phones stop it then (on those, the app suggests locking it there). The job goes
+on with a notification (Android 13 and later ask first whether to show it; the job runs the same without it), and the
+first screen shows the time left. Before the first build the app asks once to run without battery limits; you can say
+no. If the phone stops the build, it goes on by itself the next time you open the app; if you cancel, Resume goes on
+from where it stopped. Uninstalling to try again throws away what was built: use More, Build again, instead. A later build for a new mod version reuses the parts that did not change, so it takes minutes. Building needs
 free space and memory: the app says so before it starts if the phone has too little.
+
+**Options.** Options, on the first screen and in More (or the gear in the game), opens the settings without starting
+the game; Search options finds a setting by its name, and Changed by you lists what you changed, each with a way back.
+The **Heavenfall** page (Mods & Cheats) has Single Screen Mode, the HUD size (100 to 60 %), Layered Gear, the Jukebox
+and the Cheats: the last three change at the game's next start. The app's own settings that Heavenfall also has are
+greyed and say where Heavenfall sets them; the app's cheat codes page is hidden while Heavenfall is installed. In the
+game, System, Back to Home closes the game and opens the first screen.
+
+**Controllers.** Any controller Android sees works, Bluetooth too: Options, Controls, Controller, has Connect a
+controller (Android's Bluetooth page) and lists the ones connected; Map a controller sets its buttons. While one is
+connected, the touch controls hide (the gear stays). The first screen, More and the guide work with it too.
 
 **Android 9 and 10.** On these versions the app keeps everything of its own, your save included, where no other app can
 read it. To copy your save out or back, use Settings, System, Your game: Export save or Save folder.

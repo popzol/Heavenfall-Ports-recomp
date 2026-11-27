@@ -4,6 +4,30 @@
 
 ## Heavenfall for Android
 
+### 1.1.0
+
+- Options open from the first screen and from More, without starting the game.
+- In the game's options, System, Back to Home closes the game and opens the first screen.
+- Play works again after Exit game.
+- Search options finds a setting by its name, in English or Spanish.
+- Changed by you lists the settings you changed, each with a way back to its default.
+- A Heavenfall page has Single Screen Mode, HUD size (100 to 60 %), Layered Gear, the Jukebox and Cheats.
+- Layered Gear, the Jukebox and Cheats change at the game's next start, with nothing to build.
+- Single Screen Mode and HUD size use another version of the mod, set up by "Apply your Heavenfall options".
+- The app's settings that Heavenfall also has are greyed and say where Heavenfall sets them.
+- The app's cheat codes page is hidden while Heavenfall is installed.
+- The Lock-on ring has a switch of its own (Controls).
+- "Skip this update" keeps what you have; the first screen says first what an update costs.
+- A skipped update comes back with a newer one, or with More, Check for updates.
+- Controls, Controller can open Android's Bluetooth page and lists the controllers connected.
+- With a controller connected, the chat button hides with the touch controls; the gear stays.
+- The first screen, More and the guide work with a controller.
+- The build uses all the phone's cores, and a compiler that stops alone no longer slows the rest.
+- A build the phone stops, for example from the recent apps, goes on by itself when the app opens.
+- Before the first build, the app asks once to run without battery limits.
+- On phones that close apps swiped from recents, a tip says to lock Heavenfall there.
+- Share log carries the last three builds and knows the official app.
+
 ### 1.0.1
 
 - On wide phones, the 3D models of the Smithy, Layered Gear and the Felynes sit inside their frames.
@@ -759,6 +783,30 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 ## Español
 
 ## Heavenfall para Android
+
+### 1.1.0
+
+- Opciones se abre desde la primera pantalla y desde Más, sin arrancar el juego.
+- En las opciones del juego, Sistema, Volver al inicio cierra el juego y abre la primera pantalla.
+- Jugar vuelve a funcionar después de Salir del juego.
+- Buscar opciones encuentra un ajuste por su nombre, en inglés o en español.
+- Cambiado por ti lista los ajustes que cambiaste, cada uno con su vuelta al valor de fábrica.
+- Una página Heavenfall tiene el Modo de pantalla única, el tamaño del HUD (100 a 60 %), Equipo superpuesto, la Gramola y los Trucos.
+- Equipo superpuesto, la Gramola y los Trucos cambian al siguiente arranque del juego, sin armar nada.
+- El Modo de pantalla única y el tamaño del HUD usan otra versión del mod, que prepara "Aplicar tus opciones de Heavenfall".
+- Los ajustes de la app que Heavenfall también tiene salen en gris y dicen dónde los pone Heavenfall.
+- La página de códigos de trucos de la app se oculta mientras Heavenfall está instalado.
+- El anillo de fijar objetivo tiene su propio interruptor (Controles).
+- "Saltar esta actualización" deja lo que tienes; la primera pantalla dice antes lo que cuesta una actualización.
+- Una actualización saltada vuelve con una más nueva, o con Más, Buscar actualizaciones.
+- Controles, Mando, abre la página de Bluetooth de Android y lista los mandos conectados.
+- Con un mando conectado, el botón del chat se oculta con los controles táctiles; la rueda dentada queda.
+- La primera pantalla, Más y la guía se manejan con un mando.
+- El armado usa todos los núcleos del teléfono, y un compilador que se detiene solo ya no frena al resto.
+- Un armado que el teléfono detiene, por ejemplo desde las apps recientes, sigue solo al abrir la app.
+- Antes del primer armado, la app pide una vez funcionar sin límites de batería.
+- En teléfonos que cierran las apps quitadas de recientes, un consejo dice fijar Heavenfall ahí.
+- Compartir registro lleva los tres últimos armados y reconoce la app oficial.
 
 ### 1.0.1
 
