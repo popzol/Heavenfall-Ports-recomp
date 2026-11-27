@@ -70,6 +70,11 @@ std::vector<mh4n::mods::Mod> content_mods();
 // library from this mod alone). A mod that only changes files stays the player's choice.
 constexpr const char* kLauncherMod = "Heavenfall";
 bool content_mod_is_launcher(const std::string& name);
+// BEGIN heavenfall
+// Heavenfall's own code mod is on in `list` (the launcher's mod, with code): the app's settings that it also has yield to it
+// (mh4n port/src/yield_table.h): the same answer for the game's start and for the settings' rows
+bool content_launcher_code_mod_on(const std::vector<mh4n::mods::Mod>& list);
+// END heavenfall
 enum class ModSwitch { OK, LAUNCHER_STAYS_ON, CODE_STAYS_OFF };
 // Whether `mod` can be set `on` (what the page says when it cannot)
 ModSwitch content_mod_switch(const mh4n::mods::Mod& mod, bool on);
