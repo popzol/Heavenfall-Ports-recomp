@@ -17,6 +17,7 @@
     <item name="hf_discard" type="id" />
     <item name="hf_cancel" type="id" />
     <item name="hf_more" type="id" />
+    <item name="hf_options" type="id" />
     <item name="hf_steps" type="id" />
     <item name="hf_step_title" type="id" />
     <item name="hf_step_problem" type="id" />

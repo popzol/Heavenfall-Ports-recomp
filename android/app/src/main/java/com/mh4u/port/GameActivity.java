@@ -55,7 +55,7 @@ public class GameActivity extends SDLActivity {
         String by = referrer != null ? referrer.getHost() : null;
         // BEGIN heavenfall: adb's start only in a debug build (a referrer can be set by any caller: EntryRule)
         boolean debuggable = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        if (!io.github.popzol.heavenfall.EntryRule.mayStart(entered, by, debuggable)) {
+        if (!optionsOnly() && !io.github.popzol.heavenfall.EntryRule.mayStart(entered, by, debuggable)) {
         // END heavenfall
             // A start that didn't come through the entry: Android bringing the game's task back after its process ended
             // (Recents), a controller's USB start, another app. The entry's checks must come first (the app's folder, the
@@ -79,9 +79,11 @@ public class GameActivity extends SDLActivity {
         Diag.install(this);  // (1.0.1: the versions seen, a Java crash's stack for Share log)
         getExternalFilesDir(null);  // (makes the folder, so the native side and adb can find it)
         if (!entered) AppHome.ensure(this);  // (a test run started with adb: the app's folder checked, as the entry does)
-        SaveFolder.applyPending(this);  // (Settings -> Save folder, before the game reads the save: done by the gate already)
-        SaveActivity.applyPending(this);  // (an imported save, before the game reads it: done by the gate already)
-        ExtraImportActivity.applyPending(this);  // (imported event quests, before the game reads its extra data)
+        if (!optionsOnly()) {  // BEGIN heavenfall: Home's Options starts no game, so nothing is moved under a save
+            SaveFolder.applyPending(this);  // (Settings -> Save folder, before the game reads the save: done by the gate already)
+            SaveActivity.applyPending(this);  // (an imported save, before the game reads it: done by the gate already)
+            ExtraImportActivity.applyPending(this);  // (imported event quests, before the game reads its extra data)
+        }  // END heavenfall
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         drawUnderCutout();
@@ -93,6 +95,21 @@ public class GameActivity extends SDLActivity {
         second = new SecondScreen(this);  // (1.0.2: the touch screen on a second display, when the player picks it)
         second.watch();
     }
+
+    /**
+     * BEGIN heavenfall: Home's Options ({@link OptionsActivity}): the native main runs with --options-only and no game
+     * starts. It needs no entry (the checks are the game's) and moves no save.
+     */
+    protected boolean optionsOnly() {
+        return false;
+    }
+
+    /**
+     * Home's Options while the game is open (app_native/settings_panel.cpp): the game's loop opens its settings panel at
+     * its next turn. Called from Home, which shares this process.
+     */
+    static native void nativeOpenOptions();
+    // END heavenfall
 
     private boolean watching;
     private boolean gameCounted;  // (heavenfall) this activity told GameOpen

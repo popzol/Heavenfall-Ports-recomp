@@ -52,7 +52,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
     private TextView title, versions, state, failureReason, failureAdvice, jobStep, jobTime, jobHint;
     private LinearLayout blocks, notes, jobBox;
     private BarView bar;
-    private Button main, play, discard, cancel, more;
+    private Button main, play, discard, cancel, more, options;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -148,6 +148,11 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         cancel.setId(R.id.hf_cancel);
         cancel.setOnClickListener(v -> tap(screen == null || screen.cancel == null ? HomePresenter.Command.NONE : screen.cancel.press()));
         right.addView(cancel, wide(-1, 8));
+        options = button("", false);   // (A15: the settings, with no game running)
+        options.setId(R.id.hf_options);
+        options.setOnClickListener(v -> tap(screen == null || screen.options == null ? HomePresenter.Command.NONE
+                : screen.options.press()));
+        right.addView(options, wide(-1, 8));
         more = button("", false);
         more.setId(R.id.hf_more);
         more.setOnClickListener(v -> tap(HomePresenter.Command.OPEN_MORE));
@@ -271,7 +276,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
             blocks.removeAllViews();
             notes.removeAllViews();
             jobBox.setVisibility(View.GONE);
-            for (Button b : new Button[] {main, play, discard, cancel}) b.setVisibility(View.GONE);
+            for (Button b : new Button[] {main, play, discard, cancel, options}) b.setVisibility(View.GONE);
             more.setText(str(new Text("hf_btn_more")));
             more.setEnabled(false);
             return;
@@ -315,6 +320,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         show(play, screen.play);
         show(discard, screen.discard);
         show(cancel, screen.cancel);
+        show(options, screen.options);
         more.setVisibility(View.VISIBLE);
         apply(more, screen.more);
         if (screen.keepScreenOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -367,6 +373,9 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
                 break;
             case PLAY:
                 Actions.play(this, facts);
+                break;
+            case OPEN_OPTIONS:
+                Actions.options(this);
                 break;
             case OPEN_MORE:
                 startActivity(new Intent(this, MoreActivity.class));

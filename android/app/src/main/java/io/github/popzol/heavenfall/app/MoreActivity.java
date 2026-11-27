@@ -110,6 +110,9 @@ public final class MoreActivity extends ScreenActivity {
 
     private void run(MorePresenter.Command command) {
         switch (command) {
+            case OPEN_OPTIONS:
+                Actions.options(this);
+                break;
             case CHOOSE_FOLDER:
                 Actions.chooseFolder(this, this::refresh);
                 break;

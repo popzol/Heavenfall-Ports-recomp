@@ -13,6 +13,8 @@ public final class HomePresenter {
     /** What a tap on a button makes the screen do. */
     public enum Command {
         NONE, OPEN_ASSISTANT, ASK_ALLOW_INSTALLS, START_JOB, RESUME_JOB, PLAY, OPEN_MORE, CANCEL_JOB,
+        /** The settings panel, from Home (A15). */
+        OPEN_OPTIONS,
         /** Asks first, then deletes what the half-done job left ({@link JobState#discard}). */
         DISCARD_JOB
     }
@@ -69,6 +71,8 @@ public final class HomePresenter {
         /** Resume's Discard entry; null when it is not offered. */
         public final Button discard;
         public final Button more;
+        /** The options (A15), under Play; null while a job runs (the bar and Cancel are what the screen is for then). */
+        public final Button options;
         /** Null unless a job runs. */
         public final Button cancel;
         public final boolean keepScreenOn;
@@ -78,8 +82,9 @@ public final class HomePresenter {
         public final Text hint;
 
         Screen(Text state, List<HomeModel.Block> blocks, List<Text> notes, HomeModel.Block failure, Bar bar, Button main,
-               Button play, Button discard, Button more, Button cancel, Text versions) {
+               Button play, Button discard, Button more, Button cancel, Text versions, Button options) {
             this.discard = discard;
+            this.options = options;
             this.versions = versions;
             this.hint = bar != null ? ScreenTexts.JOB_HINT : null;
             this.state = state;
@@ -130,7 +135,8 @@ public final class HomePresenter {
         Button play = out.canPlay && out.action != HomeModel.Action.PLAY
                 ? new Button(new Text("hf_btn_play"), true, Command.PLAY) : null;
         Button discard = out.canDiscard ? new Button(new Text("hf_btn_discard"), true, Command.DISCARD_JOB) : null;
-        return new Screen(out.state, blocks, out.notes, failure, null, main, play, discard, more, null, versions);
+        Button options = new Button(new Text("hf_btn_options"), true, Command.OPEN_OPTIONS);
+        return new Screen(out.state, blocks, out.notes, failure, null, main, play, discard, more, null, versions, options);
     }
 
     /** The big button starts (or goes on with) an update job: the last job's failure is shown above it. */
@@ -155,7 +161,7 @@ public final class HomePresenter {
         Button cancel = cancelling ? new Button(new Text("hf_btn_stopping"), false, Command.NONE)
                 : new Button(new Text("hf_btn_cancel"), true, Command.CANCEL_JOB);
         return new Screen(out.state, Collections.<HomeModel.Block>emptyList(), out.notes, null, bar, null, null, null,
-                more, cancel, versions);
+                more, cancel, versions, null);
     }
 
     private static HomeModel.Block failure(JobProgress p) {

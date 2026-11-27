@@ -24,6 +24,7 @@
     <string name="hf_btn_play">Jugar</string>
 
     <!-- Inicio: Más -->
+    <string name="hf_more_options">Opciones</string>
     <string name="hf_more_game_folder">Carpeta del juego</string>
     <string name="hf_more_mh_xx">MH XX</string>
     <string name="hf_more_reinstall">Reinstalar el mod</string>
@@ -206,6 +207,7 @@
     <string name="hf_advice_apply_internal">Vuelve a intentarlo. Si falla otra vez, comparte el registro desde Más.</string>
 
     <!-- Las pantallas: Inicio -->
+    <string name="hf_btn_options">Opciones</string>
     <string name="hf_btn_more">Más</string>
     <string name="hf_btn_cancel">Cancelar</string>
     <string name="hf_btn_stopping">Deteniendo…</string>
