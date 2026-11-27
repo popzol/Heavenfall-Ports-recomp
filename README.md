@@ -22,7 +22,8 @@ in its releases: everything is made on your phone from your own copy of the game
 
 1. Let the app read files, and choose the folder on your phone where your game files are (or will be).
 2. Your own decrypted copy of the American game, Monster Hunter 4 Ultimate (a `.3ds`, `.cci` or `.cxi` file).
-3. Your own decrypted copy of the game's 1.3.0 update (a `.cia` file).
+3. Your own decrypted copy of the game's 1.1 update (a `.cia` file). It is the game's only update; some programs show it
+   as version 1.3.0.
 4. Optional: your own decrypted copy of Monster Hunter XX, to add its gear looks and rare materials. You can skip it.
 
 Copy the files into the folder with a USB cable or a file manager, then tap Check again. Encrypted copies cannot be used:

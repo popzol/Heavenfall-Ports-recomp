@@ -22,7 +22,8 @@ sus versiones publicadas: todo se hace en tu teléfono a partir de tu propia cop
 
 1. Dejar que la app lea archivos, y elegir la carpeta de tu teléfono donde están (o estarán) los archivos de tu juego.
 2. Tu propia copia sin cifrar del juego americano, Monster Hunter 4 Ultimate (un archivo `.3ds`, `.cci` o `.cxi`).
-3. Tu propia copia sin cifrar de la actualización 1.3.0 del juego (un archivo `.cia`).
+3. Tu propia copia sin cifrar de la actualización 1.1 del juego (un archivo `.cia`). Es la única actualización del juego;
+   algunos programas la muestran como versión 1.3.0.
 4. Opcional: tu propia copia sin cifrar de Monster Hunter XX, para sumar sus aspectos de equipo y materiales raros. Puedes
    omitirla.
 
