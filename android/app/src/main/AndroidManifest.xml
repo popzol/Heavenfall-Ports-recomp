@@ -19,7 +19,10 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- the on-phone builder (BuilderService): it goes on in the background, with a notification, and keeps the CPU awake -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- heavenfall: the services are of type specialUse, not dataSync (Android 15 stops a data-sync service after 6 hours in 24) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- heavenfall: the request to leave the app out of battery optimisation, before a build (the player may refuse) -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- the app's own update (io.github.popzol.heavenfall.app.SelfUpdate): a PackageInstaller session for this app only;
@@ -203,13 +206,19 @@
             android:excludeFromRecents="true"
             android:exported="false" />
         <service android:name=".BuilderService"
-            android:foregroundServiceType="dataSync"
-            android:exported="false" />
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Builds the game's code on the phone: a long job with no fixed length, resumable" />
+        </service>
 
         <!-- The update job (the APK, the mod, the library under one bar): a foreground service, resumable -->
         <service android:name="io.github.popzol.heavenfall.app.UpdateService"
-            android:foregroundServiceType="dataSync"
-            android:exported="false" />
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Updates the app, the mod and the game's code library, ending with a build of hours: a long job with no fixed length, resumable" />
+        </service>
         <!-- The PackageInstaller's result for the app's own update, and the update going on after the app was replaced -->
         <receiver android:name="io.github.popzol.heavenfall.app.InstallResultReceiver"
             android:exported="false" />

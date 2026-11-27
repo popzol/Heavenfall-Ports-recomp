@@ -3,13 +3,18 @@ package io.github.popzol.heavenfall.app;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.widget.Toast;
 
 import com.mh4u.port.HeavenfallBridge;
 import com.mh4u.port.HeavenfallScreens;
 
+import io.github.popzol.heavenfall.BatteryAsk;
 import io.github.popzol.heavenfall.DumpScan;
 import io.github.popzol.heavenfall.Editions;
 import io.github.popzol.heavenfall.GameOpen;
@@ -82,6 +87,41 @@ final class Actions {
                 new HeavenfallScreens.Choice(Texts.resolve(a, ScreenTexts.ALLOW_NOTIFICATIONS), true,
                         () -> a.requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFY_REQUEST)),
                 new HeavenfallScreens.Choice(Texts.resolve(a, ScreenTexts.NOT_NOW), false, null));
+    }
+
+    /**
+     * Before a job that builds: once, with the reason, asks Android to leave the app out of battery optimisation (a
+     * phone's battery manager may end an app that works long in the background). {@code go} starts the job and says
+     * whether it started; it runs whatever the answer, and the request follows it (the app is in front for the start).
+     * Without the question ({@link BatteryAsk}: not a build, the app is left out already, asked before) {@code go} runs
+     * at once.
+     */
+    static void askBatteryThen(Activity a, boolean jobBuilds, java.util.function.BooleanSupplier go) {
+        PowerManager pm = (PowerManager) a.getSystemService(Context.POWER_SERVICE);
+        boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(a.getPackageName());
+        if (!BatteryAsk.ask(Build.VERSION.SDK_INT, ignoring, jobBuilds, KeepAliveState.batteryMemory(a))) {
+            go.getAsBoolean();
+            return;
+        }
+        HeavenfallScreens.notice(a, Texts.resolve(a, ScreenTexts.BATTERY_TITLE), Texts.resolve(a, ScreenTexts.BATTERY_TEXT),
+                new HeavenfallScreens.Choice(Texts.resolve(a, ScreenTexts.ALLOW_BATTERY), true, () -> {
+                    if (go.getAsBoolean()) requestLeaveOutOfBatteryOptimisation(a);
+                }),
+                new HeavenfallScreens.Choice(Texts.resolve(a, ScreenTexts.NOT_NOW), false, go::getAsBoolean));
+    }
+
+    /** Android's own request (a small dialog); a phone without it opens the battery settings list; else nothing. */
+    private static void requestLeaveOutOfBatteryOptimisation(Activity a) {
+        try {
+            a.startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + a.getPackageName())));
+        } catch (RuntimeException e) {
+            try {
+                a.startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (RuntimeException ignored) {
+                // (no such screen on this phone: the build runs the same)
+            }
+        }
     }
 
     /**

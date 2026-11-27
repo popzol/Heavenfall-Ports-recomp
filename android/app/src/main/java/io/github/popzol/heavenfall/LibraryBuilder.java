@@ -28,13 +28,23 @@ public interface LibraryBuilder {
     final class Built {
         public final String toolsId;
         public final LibraryFile file;
+        /** The objects' key the build compiled with ("" when the builder left none), {@link Installed#libraryKey}. */
+        public final String objectsKey;
+        /** Seconds the build took when it compiled most of the units, else 0 ({@link Installed#fullBuildSeconds}). */
+        public final long fullBuildSeconds;
 
         public Built(String toolsId, LibraryFile file) {
+            this(toolsId, file, "", 0);
+        }
+
+        public Built(String toolsId, LibraryFile file, String objectsKey, long fullBuildSeconds) {
             if (toolsId == null || toolsId.trim().isEmpty() || file == null) {
                 throw new IllegalArgumentException("a build gives its tools' id and its file");
             }
             this.toolsId = toolsId.trim();
             this.file = file;
+            this.objectsKey = objectsKey == null ? "" : objectsKey.trim();
+            this.fullBuildSeconds = Math.max(0, fullBuildSeconds);
         }
     }
 

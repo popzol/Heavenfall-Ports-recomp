@@ -19,6 +19,7 @@ import io.github.popzol.heavenfall.HomePresenter;
 import io.github.popzol.heavenfall.Languages;
 import io.github.popzol.heavenfall.MorePresenter;
 import io.github.popzol.heavenfall.ScreenTexts;
+import io.github.popzol.heavenfall.Skipped;
 import io.github.popzol.heavenfall.StartChoice;
 
 /**
@@ -133,6 +134,13 @@ public final class MoreActivity extends ScreenActivity {
             case SHARE_LOG:
                 startActivity(HeavenfallScreens.logShareIntent(this));
                 break;
+            case CHECK_UPDATES:
+                // BEGIN heavenfall: a skipped update is offered again, and Home asks for the latest releases once more
+                Skipped.clear(Locations.skippedFile(this));
+                UpdateChecker.requestRecheck();
+                finish();
+                // END heavenfall
+                break;
             default:
                 break;
         }
@@ -152,6 +160,11 @@ public final class MoreActivity extends ScreenActivity {
         }
         StartChoice choice = command == MorePresenter.Command.CONFIRM_REINSTALL ? StartChoice.reinstall(snapshot.input)
                 : StartChoice.rebuild(snapshot.input);
-        if (Actions.start(this, snapshot.facts, choice)) finish();
+        // (both entries build: Android's request to leave the app out of battery optimisation comes first, once)
+        Actions.askBatteryThen(this, true, () -> {
+            boolean started = Actions.start(this, snapshot.facts, choice);
+            if (started) finish();
+            return started;
+        });
     }
 }

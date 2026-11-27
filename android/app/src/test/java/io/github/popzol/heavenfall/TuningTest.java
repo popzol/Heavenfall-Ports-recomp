@@ -31,6 +31,7 @@ public class TuningTest {
         assertTrue(t.minBatteryPercent > 0 && t.minBatteryPercent < 100);
         assertTrue(t.downloadKibPerSecond > 0 && t.applyKibPerSecond > 0 && t.buildSeconds > 0);
         assertTrue(t.buildUnits > 0 && t.buildUnitMs > 0);
+        assertTrue(t.fullBuildMinPercent > 0 && t.fullBuildMinPercent <= 100 && t.bigDownloadMb > 0);
     }
 
     /**
@@ -55,7 +56,32 @@ public class TuningTest {
         refused(with("\"min_battery_percent\": 25", "\"min_battery_percent\": 250"));
         refused(with("\"download_kib_s\": 3000", "\"download_kib_s\": 0"));
         refused(with("\"build_units\"", "\"other\""));
+        refused(with("\"full_build_min_percent\": 80", "\"full_build_min_percent\": 0"));
+        refused(with("\"big_download_mb\": 200", "\"big_download_mb\": \"big\""));
+        refused(with("\"skip\"", "\"skipped\""));
         refused(with("\"build_unit_ms\"", "\"build_object_s\""));
+    }
+
+    /**
+     * Catches (A20) the keep-alive numbers going back into code, and a table that would hide a mistake: no table, a brand in
+     * capitals (the match is on lower case), an empty list, a wait of zero or of an hour for a stop the system gives
+     * seconds for.
+     */
+    @Test
+    public void keepAliveTable() {
+        Tuning.KeepAlive k = Support.tuning().keepAlive;
+        assertTrue(k.cleanerBrands.contains("infinix") && k.cleanerBrands.contains("samsung"));
+        assertTrue(k.cleanerWords.contains("swip"));
+        assertTrue(k.systemStopWaitMs >= 1000 && k.systemStopWaitMs <= 10_000);
+        assertTrue("the player's Cancel waits longer than the system's seconds", k.cancelStopWaitMs > k.systemStopWaitMs);
+        assertTrue(k.autoResumeMax >= 1 && k.logRuns == 3);
+        refused(with("\"keep_alive\"", "\"keep_awake\""));
+        refused(with("\"infinix\"", "\"Infinix\""));
+        refused(with("[\"clean\", \"swip\"]", "[]"));
+        refused(with("\"system_stop_wait_s\": 3", "\"system_stop_wait_s\": 0"));
+        refused(with("\"system_stop_wait_s\": 3", "\"system_stop_wait_s\": 3600"));
+        refused(with("\"log_runs\": 3", "\"log_runs\": 0"));
+        refused(with("\"auto_resume_max\": 3", "\"auto_resume_max\": \"3\""));
     }
 
     /**

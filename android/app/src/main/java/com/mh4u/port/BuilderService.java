@@ -166,6 +166,7 @@ public class BuilderService extends Service {
         new File(work(c), "inputs.txt.part").delete();
         stateFile(c).delete();
         new File(root, "last_failure.txt").delete();
+        KeepAlive.clearStop(c);   // heavenfall: the record of how the run ended goes with it
         if (tools) {
             deleteAside(root);
         } else {
@@ -249,11 +250,17 @@ public class BuilderService extends Service {
         return START_NOT_STICKY;
     }
 
+    // BEGIN heavenfall: the service is of type specialUse (no daily limit on Android 15); should the system still time it
+    // out, the run is recorded as cut by the phone (Home goes on with it) and the service ends within Android's seconds
     @Override
-    public void onTimeout(int startId, int fgsType) {  // (Android 15: a data-sync service's daily time is over; resumable)
+    public void onTimeout(int startId, int fgsType) {
         Log.w(TAG, "builder: the system's time limit for this service: stopping (the next run goes on from here)");
+        KeepAlive.markSystemStop(this, "the system's time limit for the service");
         cancel();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
     }
+    // END heavenfall
 
     private void cancel() {
         cancel = true;
@@ -262,6 +269,7 @@ public class BuilderService extends Service {
     }
 
     private void run(String game, String update, String modFlag, String mod, String dest) {
+        KeepAlive.beginRun(this);   // heavenfall: the last runs' logs are kept (builder_log.txt, .1, .2)
         try (OutputStream log = new FileOutputStream(logFile(this), false)) {
             say(log, "MH4U builder, " + new java.util.Date() + ", " + Build.MANUFACTURER + " " + Build.MODEL + ", Android "
                     + Build.VERSION.RELEASE + ", " + Runtime.getRuntime().availableProcessors() + " cores, "
@@ -291,7 +299,10 @@ public class BuilderService extends Service {
             int code = build(log, game, update, modFlag, mod, dest);
             if (cancel) finish("cancelled", "", "");
             else if (code == 0 && !job.library.isEmpty()) finish("done", "", "");
-            else if (code == 137 || code == 9) finish("failed", "memory", "a process was closed by Android (most likely for memory)");
+            else if (code == 137 || code == 9) {
+                KeepAlive.markSystemStop(this, "a process was closed by Android (exit " + code + ")");   // heavenfall
+                finish("failed", "memory", "a process was closed by Android (most likely for memory)");
+            }
             else if (job.errorStage.isEmpty()) finish("failed", job.stage, "exit " + code);
             else finish("failed", job.errorStage, job.errorText);
         } catch (BuilderTools.Cancelled e) {
@@ -459,7 +470,8 @@ public class BuilderService extends Service {
             BuilderTools.writeText(stateFile(this), status);
         } catch (IOException ignored) {
         }
-        Log.i(TAG, "builder: " + status + (errorStage.isEmpty() ? "" : " in " + errorStage + ": " + errorText));
+        // heavenfall: a warning, so Share log (which keeps warnings and errors) says how every build ended
+        Log.w(TAG, "builder: " + status + (errorStage.isEmpty() ? "" : " in " + errorStage + ": " + errorText));
         if (wake != null && wake.isHeld()) wake.release();
         main.post(() -> {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -757,7 +769,9 @@ public class BuilderService extends Service {
             nm.createNotificationChannel(ch);
         }
         if (Build.VERSION.SDK_INT >= 29)
-            startForeground(NOTE, notification(false), Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC : 0);
+            // BEGIN heavenfall: specialUse (Android 14 and later; before, the types are the manifest's own)
+            startForeground(NOTE, notification(false), Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0);
+            // END heavenfall
         else
             startForeground(NOTE, notification(false));
     }

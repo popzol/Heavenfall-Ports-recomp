@@ -43,7 +43,9 @@ public final class HomeModel {
         OPTIONS("hf_more_options"),
         GAME_FOLDER("hf_more_game_folder"), MH_XX("hf_more_mh_xx"), REINSTALL("hf_more_reinstall"),
         REBUILD("hf_more_rebuild"), LANGUAGE("hf_more_language"), CREDITS("hf_more_credits"),
-        SHARE_LOG("hf_more_share_log");
+        SHARE_LOG("hf_more_share_log"),
+        /** Asks for the latest releases again and offers a skipped update again. */
+        CHECK_UPDATES("hf_more_check_updates");
 
         private final String labelKey;
 
@@ -78,6 +80,20 @@ public final class HomeModel {
         public String latestMod;
         /** The latest mod release carries the set with MH XX. */
         public boolean releaseHasXxSet;
+        /**
+         * What the update check learned about the cost of an update (all "not known" by default): the app release's
+         * build file ({@link BuildInfo}), the sizes of the files on offer in bytes (the APK, the set, the set with MH XX,
+         * the shared file; -1 not known) and the mod release's mod-code digest when something says it before the
+         * download.
+         */
+        public BuildInfo latestAppBuild;
+        public long appBytes = -1;
+        public long setBytes = -1;
+        public long setXxBytes = -1;
+        public long sharedBytes = -1;
+        public String latestModCodeSha256;
+        /** The update the player skipped ({@link Skipped}), or null. */
+        public Skipped skipped;
         /** The check for the latest versions is still running. */
         public boolean checking;
         /**
@@ -94,6 +110,17 @@ public final class HomeModel {
         public Job job = Job.NONE;
         /** The game is open in its own task ({@link GameOpen}): no job may start until it is closed. */
         public boolean gameOpen;
+        /**
+         * What a build the phone cut leaves for Home ({@link AutoResume}): the builder's own record of its last failure
+         * ("compile 8": it stopped compiling with 8 at once), "" for none.
+         */
+        public String lastBuildFailure = "";
+        /** The one-time tip about the phone's cleaner is due (a brand that ends apps swiped from the recent apps). */
+        public boolean cleanerTip;
+        /** The running job was started by Home itself after the phone cut a build. */
+        public boolean autoResumed;
+        /** Why Home did not resume a cut build by itself (space, battery, memory): shown above Resume. */
+        public List<Block> resumeHeld = Collections.emptyList();
     }
 
     /** A reason with what to do about it. */
@@ -153,6 +180,13 @@ public final class HomeModel {
         public Set<More> more = EnumSet.noneOf(More.class);
         /** UPDATE: the update includes building the library (the mod's code changes or the library is not good). */
         public boolean includesBuild;
+        /** UPDATE: what it costs, said before it starts ({@link UpdateCost}). */
+        public UpdateCost cost;
+        /**
+         * UPDATE: the update can be skipped (the installed game can start: the library is good) and the record that
+         * skips it; null when it cannot.
+         */
+        public Skipped skipRecord;
     }
 
     private final Tuning tuning;
@@ -226,6 +260,19 @@ public final class HomeModel {
         boolean xxCame = in.latestMod != null && in.xx == Source.GOOD && !installed.withXx && in.releaseHasXxSet;
         boolean libraryBad = in.library != Library.GOOD;
         boolean playable = !libraryBad;
+        // BEGIN heavenfall: a skipped update is not offered again; one newer than it is. Never with a library that is not
+        // good: skipping must not leave nothing to play.
+        if (playable && in.skipped != null && (modNewer || appNewer || xxCame)
+                && in.skipped.covers(in.latestApp, in.latestMod, appNewer, modNewer, xxCame)) {
+            String target = displayVersion(modNewer ? in.latestMod : xxCame ? installed.modVersion : in.latestApp);
+            List<Text> withSkip = new ArrayList<>(out.notes);
+            withSkip.add(new Text("hf_note_skipped", target));
+            out.notes = withSkip;
+            modNewer = false;
+            appNewer = false;
+            xxCame = false;
+        }
+        // END heavenfall
         if (modNewer || appNewer || xxCame) {
             out.action = Action.UPDATE;
             boolean build = modNewer || xxCame || libraryBad;
@@ -245,6 +292,12 @@ public final class HomeModel {
             out.blocks = blocks;
             out.enabled = blocks.isEmpty();
             out.canPlay = playable;
+            // BEGIN heavenfall: what it costs, and the Skip button's record (only when the installed game can start)
+            out.cost = UpdateCost.of(in, installed, appNewer, modNewer, xxCame, libraryBad, tuning);
+            if (playable) {
+                out.skipRecord = new Skipped(appNewer ? in.latestApp : null, modNewer || xxCame ? in.latestMod : null, xxCame);
+            }
+            // END heavenfall
             return out;
         }
         if (libraryBad) {
@@ -353,6 +406,20 @@ public final class HomeModel {
     private List<Block> heavy(Input in, boolean downloads, boolean build) {
         List<Block> blocks = new ArrayList<>();
         addGameOpen(in, blocks);
+        blocks.addAll(stops(in, downloads, build));
+        return blocks;
+    }
+
+    /**
+     * What a build lacks to start (the space, the battery, the memory) for a job that only builds: what Home looks at
+     * before it resumes a cut build by itself.
+     */
+    public List<Block> buildStops(Input in) {
+        return stops(in, false, true);
+    }
+
+    private List<Block> stops(Input in, boolean downloads, boolean build) {
+        List<Block> blocks = new ArrayList<>();
         long need = downloads ? tuning.minFreeDownloadBytes() : 0;
         if (build) need = Math.max(need, needs.freeBytesNeeded(needs.roomBytes(in.builderWorkBytes, in.objectCacheBytes)));
         if (in.freeBytes >= 0 && need > 0 && in.freeBytes < need) {
@@ -382,6 +449,7 @@ public final class HomeModel {
         Set<More> set = EnumSet.of(More.LANGUAGE, More.CREDITS, More.SHARE_LOG);
         if (in.job == Job.RUNNING) return set;
         set.add(More.OPTIONS);   // (the options are the app's: they need no game folder, no dump)
+        set.add(More.CHECK_UPDATES);
         if (in.storage != Storage.NO_PERMISSION) {
             set.add(More.GAME_FOLDER);
             set.add(More.MH_XX);

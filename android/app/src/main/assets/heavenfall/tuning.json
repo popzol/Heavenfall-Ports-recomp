@@ -13,6 +13,18 @@
     "step_up_margin_c": 1,
     "step_up_hold_s": 30
   },
+  "keep_alive": {
+    "cleaner_brands": ["transsion", "infinix", "tecno", "itel", "xiaomi", "redmi", "poco", "oppo", "realme", "oneplus", "vivo", "iqoo", "huawei", "honor", "samsung"],
+    "cleaner_words": ["clean", "swip"],
+    "cancel_stop_wait_s": 60,
+    "system_stop_wait_s": 3,
+    "auto_resume_max": 3,
+    "log_runs": 3
+  },
+  "skip": {
+    "full_build_min_percent": 80,
+    "big_download_mb": 200
+  },
   "expected": {
     "download_kib_s": 3000,
     "apply_kib_s": 25000,

@@ -73,6 +73,7 @@
 #include "shared_screens.h"
 #include "town.h"
 #include "verify_files.h"
+#include "yield_table.h"  // heavenfall: the app's settings that yield to Heavenfall's code mod
 #include "ui.h"
 #include "gpu/queue/queue_gpu.h"
 #include "input_live/live_input.h"
@@ -689,9 +690,12 @@ int main(int argc, char* argv[]) {
     // the single-screen mod (a code mod that is on in the user folder's load/mods, GameFolderActivity.syncMods or the
     // settings' Mods page): the game's touch menus are on the top screen, so the touch screen's corner starts hidden
     bool code_mod = false, touch_start_set = false;
+    bool heavenfall_mod = false;  // heavenfall: Heavenfall's own code mod is on (yield_table.h)
     {
         const auto mods = mh4n::mods::Enabled(mh4n::mods::Folder(user), content_title_of(game));
         code_mod = std::any_of(mods.begin(), mods.end(), [](const mh4n::mods::Mod& m) { return m.code; });
+        heavenfall_mod = content_launcher_code_mod_on(mods);  // heavenfall
+        Port::Yield::SetOn(heavenfall_mod);                   // heavenfall: before the options are read (Hooks Install)
         // (MH4U_TOUCH_START=hidden|shown in launch.txt's env=: a test run's start, whatever the library)
         const char* start = std::getenv("MH4U_TOUCH_START");
         if (start != nullptr && (std::strcmp(start, "hidden") == 0 || std::strcmp(start, "shown") == 0)) {
@@ -879,6 +883,13 @@ int main(int argc, char* argv[]) {
                                          "--input-source", "live", "--audio", "sdl",
                                          // (--frames without --ms: no time limit; this frame is years away)
                                          "--frames", "4000000000"};
+        // BEGIN heavenfall: Heavenfall's code mod is on: its cheats are its own (the app's Cheats page is hidden), so none of
+        // the app's cheat codes runs, not even one the file marks on (mh4n cheats_step.cpp --no-cheats)
+        if (heavenfall_mod) {
+            args.push_back("--no-cheats");
+            Logf("Heavenfall's code mod is on: the app's cheat codes do not run, and the settings it also has do not act");
+        }
+        // END heavenfall
         if (!save_folder.empty()) {
             args.push_back("--saves");
             args.push_back(save_folder + "/sdmc");

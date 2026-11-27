@@ -76,8 +76,9 @@ import java.util.regex.Pattern;
  */
 final class Diag {
     private static final String TAG = "MH4U";
-    // (the release key's certificate, SHA-256: a build signed with another key is someone else's)
-    private static final String OFFICIAL_CERT = "8de88d5c5cf89397845ad893b5aab7e7966474ecfd66db757838c32a137cc403";
+    // (the release key's certificate, SHA-256: a build signed with another key is someone else's. heavenfall: Heavenfall's own release
+    // key, the one that signs Heavenfall-android.apk; upstream's was 8de88d5c... and named every Heavenfall release "not an official build", B174)
+    private static final String OFFICIAL_CERT = "571d5912cff77a2be1ed5f419d20906e4a2af7a2a92e7d3a64fce7463d2281fa";
     static final String CRASH_FILE = "java_crash.txt";
 
     private Diag() {}
@@ -829,8 +830,12 @@ final class Diag {
             if (prev2.isFile()) section(out, prev2, "two sessions before", HEAD_PREV2, TAIL_PREV2);
             File imported = new File(home, "save_import.txt");  // (Import save's last try: where from, which game, what happened)
             if (imported.isFile()) section(out, imported, "the last save import", 0, 64 << 10);
-            File built = new File(home, "builder_log.txt");  // (the phone builder's last run: its stages, heat and battery)
-            if (built.isFile()) section(out, built, "the last code build", 64 << 10, 192 << 10);
+            // BEGIN heavenfall: the phone builder's last runs (its stages, heat and battery), the newest last
+            for (File built : io.github.popzol.heavenfall.RunLogs.existing(home, KeepAlive.LOG, io.github.popzol.heavenfall.app.Config.tuning(c).keepAlive.logRuns)) {
+                boolean newest = built.getName().equals(KeepAlive.LOG);
+                section(out, built, newest ? "the last code build" : "an earlier code build (" + built.getName() + ")", 64 << 10, newest ? 192 << 10 : 96 << 10);
+            }
+            // END heavenfall
             List<String> sys = systemLog(c, 300, false);
             w(out, "\n===== the system log: this app's warnings and errors (logcat, the last " + sys.size() + ") =====\n");
             for (String l : sys) w(out, l + "\n");

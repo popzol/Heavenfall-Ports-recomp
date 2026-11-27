@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 public final class BuildFailures {
     private static final Pattern SPACE = Pattern.compile("^(\\d+) MB more free space needed");
     private static final Pattern NEVER = Pattern.compile("needs about (\\d+) MB of memory and this device has (\\d+) MB in all");
+    private static final Pattern LAST_RECORD = Pattern.compile("compile (\\d{1,3})");
     private static final String COMPILE_MEMORY = "the phone ran out of memory compiling";
 
     private BuildFailures() {
@@ -54,6 +55,15 @@ public final class BuildFailures {
             default:
                 return UpdateFailure.BUILD_FAILED;
         }
+    }
+
+    /**
+     * The builder's own record of its last failure ({@code last_failure.txt}: "compile 8", it stopped while compiling with
+     * 8 at once) as the reason Home shows after the app was started again; null for a record this app does not know.
+     */
+    public static Text lastRecord(String record) {
+        Matcher m = LAST_RECORD.matcher(record == null ? "" : record.trim());
+        return m.matches() ? new Text("hf_fail_last_build_compile", m.group(1)) : null;
     }
 
     /** The stop as the job's failure: the build's numbers in its text where it gives them. */

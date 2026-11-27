@@ -1,6 +1,7 @@
 package io.github.popzol.heavenfall.app;
 
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -16,12 +17,15 @@ import com.mh4u.port.R;
 
 import io.github.popzol.heavenfall.AutoLeave;
 import io.github.popzol.heavenfall.AutoPlay;
+import io.github.popzol.heavenfall.AutoResume;
+import io.github.popzol.heavenfall.CleanerTip;
 import io.github.popzol.heavenfall.GameOpen;
 import io.github.popzol.heavenfall.HomeModel;
 import io.github.popzol.heavenfall.HomePresenter;
 import io.github.popzol.heavenfall.JobProgress;
 import io.github.popzol.heavenfall.PhoneFacts;
 import io.github.popzol.heavenfall.ScreenTexts;
+import io.github.popzol.heavenfall.Skipped;
 import io.github.popzol.heavenfall.StartChoice;
 import io.github.popzol.heavenfall.Text;
 
@@ -48,11 +52,17 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
     private boolean autoPlay;
     /** The page is about to take the player out for the app's install (leaveForTheInstall). */
     private boolean leaving;
+    /** Home looked, once since it opened, whether to go on with a build the phone cut (AutoResume). */
+    private boolean autoResumeTried;
+    /** The tip about the phone's cleaner was on the screen: it is done when the job ends. */
+    private boolean tipSeen;
+    /** The running job was started by Home itself after the phone cut a build (kept across Home's reopenings in the process). */
+    private static boolean resumedByItself;
 
-    private TextView title, versions, state, failureReason, failureAdvice, jobStep, jobTime, jobHint;
-    private LinearLayout blocks, notes, jobBox;
+    private TextView title, versions, state, failureReason, failureAdvice, jobStep, jobTime, jobHint, jobTip;
+    private LinearLayout blocks, notes, jobBox, cost;
     private BarView bar;
-    private Button main, play, discard, cancel, more, options;
+    private Button main, play, discard, cancel, more, skip, options;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -62,6 +72,8 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         autoPlay = AutoPlay.consume(getFilesDir(), getIntent().getStringExtra(HeavenfallBridge.EXTRA_AUTO_PLAY),
                 System.currentTimeMillis());
         getIntent().removeExtra(HeavenfallBridge.EXTRA_AUTO_PLAY);
+        input.cleanerTip = CleanerTip.due(Config.tuning(this).keepAlive, KeepAliveState.tipShown(this), Build.MANUFACTURER,
+                Build.BRAND);
         build();
         render();
     }
@@ -106,6 +118,11 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         notes = column();
         notes.setId(R.id.hf_notes);
         left.addView(notes, wide(-1, 8));
+        // BEGIN heavenfall: what "Update to X" costs, and why to skip it when it is heavy
+        cost = column();
+        cost.setId(R.id.hf_cost);
+        left.addView(cost, wide(-1, 8));
+        // END heavenfall
 
         jobBox = column();
         jobStep = text("", 15, HeavenfallScreens.GOLD, true);
@@ -120,6 +137,9 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         jobHint = text("", 13, HeavenfallScreens.CREAM, false);
         jobHint.setId(R.id.hf_job_hint);
         jobBox.addView(jobHint, wide(-1, 8));
+        jobTip = text("", 13, HeavenfallScreens.GOLD, false);
+        jobTip.setId(R.id.hf_job_tip);
+        jobBox.addView(jobTip, wide(-1, 6));
         left.addView(jobBox, wide(-1, 12));
 
         ScrollView scroll = new ScrollView(this);
@@ -139,6 +159,12 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         play.setId(R.id.hf_play);
         play.setOnClickListener(v -> tap(screen == null || screen.play == null ? HomePresenter.Command.NONE : screen.play.press()));
         right.addView(play, wide(-1, 8));
+        // BEGIN heavenfall: "Skip this update"
+        skip = button("", false);
+        skip.setId(R.id.hf_skip);
+        skip.setOnClickListener(v -> tap(screen == null || screen.skip == null ? HomePresenter.Command.NONE : screen.skip.press()));
+        right.addView(skip, wide(-1, 8));
+        // END heavenfall
         discard = button("", false);
         discard.setId(R.id.hf_discard);
         discard.setOnClickListener(v -> tap(screen == null || screen.discard == null ? HomePresenter.Command.NONE
@@ -181,9 +207,10 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         }
         resumed = true;
         refresh();
-        if (!checked) {
+        boolean asked = UpdateChecker.takeRecheck();   // (More > Check for updates)
+        if (!checked || asked) {
             checked = true;
-            if (UpdateChecker.check(this, input, this::recompute)) recompute();
+            if (UpdateChecker.check(this, input, this::recompute, asked)) recompute();
         }
     }
 
@@ -219,6 +246,9 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         facts.applyTo(input);
         if (UpdateService.running()) input.job = HomeModel.Job.RUNNING;
         output = model().compute(input);
+        input.autoResumed = resumedByItself && UpdateService.running();
+        AutoResume.Decision resume = autoResumeDecision();
+        input.resumeHeld = resume.held;
         offerAssistant();
         if (resumed && UpdateService.running()) Actions.askNotifications(this);
         render();
@@ -227,6 +257,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
             autoPlay = false;
             if (AutoPlay.start(true, output)) Actions.play(this, facts);
         }
+        if (resume.go && resumed && !autoResumeTried) goOnByItself();
     }
 
     @Override
@@ -234,6 +265,9 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         if (p.phase == JobProgress.Phase.DONE || p.phase == JobProgress.Phase.FAILED
                 || p.phase == JobProgress.Phase.CANCELLED) {
             cancelling = false;
+            resumedByItself = false;
+            if (tipSeen) KeepAliveState.tipDone(this);   // (the tip went through a whole build: not shown again)
+            input.cleanerTip = input.cleanerTip && !tipSeen;
             refresh();
         } else {
             recompute();
@@ -256,6 +290,32 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         }, Config.tuning(this).appLeaveShowSeconds * 1000L);
     }
 
+    /**
+     * Whether Home goes on by itself with a build the phone cut ({@link AutoResume}): the builder's records say the
+     * phone ended it, the build's space, battery and memory are right, the game is not open, the app may install (a
+     * resume that asks for that waits for the player) and it did not happen too many times in a row. What stops the
+     * build is shown above Resume.
+     */
+    private AutoResume.Decision autoResumeDecision() {
+        if (UpdateService.running() || HomePresenter.asksToAllowInstalls(input, SelfUpdate.canInstall(this))) {
+            return AutoResume.decide(HomeModel.Action.NONE, false, AutoResume.Stop.NONE, 0, 0, java.util.Collections.<HomeModel.Block>emptyList());
+        }
+        return AutoResume.decide(output.action, input.gameOpen, facts.buildStop, KeepAliveState.autoResumes(this),
+                Config.tuning(this).keepAlive.autoResumeMax, model().buildStops(input));
+    }
+
+    /** Starts the resume without a tap, once per opening of Home; the bar says the phone stopped the build. */
+    private void goOnByItself() {
+        autoResumeTried = true;
+        KeepAliveState.countAutoResume(this);   // (before the start: a job cut every time is left to the player after a few)
+        if (UpdateService.resume(this)) {
+            resumedByItself = true;
+            recompute();
+        } else {
+            refresh();
+        }
+    }
+
     private void offerAssistant() {
         if (!resumed || assistantOffered || output == null || output.action != HomeModel.Action.SET_UP || input.installed != null) return;
         assistantOffered = true;
@@ -276,7 +336,8 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
             blocks.removeAllViews();
             notes.removeAllViews();
             jobBox.setVisibility(View.GONE);
-            for (Button b : new Button[] {main, play, discard, cancel, options}) b.setVisibility(View.GONE);
+            for (Button b : new Button[] {main, play, discard, cancel, skip, options}) b.setVisibility(View.GONE);
+            cost.removeAllViews();
             more.setText(str(new Text("hf_btn_more")));
             more.setEnabled(false);
             return;
@@ -303,6 +364,11 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         }
         notes.removeAllViews();
         for (Text n : screen.notes) notes.addView(text(str(n), 13, HeavenfallScreens.CREAM, false), wide(-1, 2));
+        // BEGIN heavenfall: the update's cost, and the reasons to skip it when it is heavy
+        cost.removeAllViews();
+        for (Text c : screen.cost) cost.addView(text(str(c), 14, HeavenfallScreens.CREAM, false), wide(-1, 2));
+        for (Text r : screen.skipReasons) cost.addView(text(str(r), 14, HeavenfallScreens.GOLD, true), wide(-1, 6));
+        // END heavenfall
 
         if (screen.bar != null) {
             jobBox.setVisibility(View.VISIBLE);
@@ -313,11 +379,15 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
             if (screen.bar.timeLeft != null) line.append(line.length() > 0 ? "  ·  " : "").append(str(screen.bar.timeLeft));
             jobTime.setText(line);
             jobHint.setText(screen.hint == null ? "" : str(screen.hint));
+            jobTip.setText(screen.tip == null ? "" : str(screen.tip));
+            jobTip.setVisibility(screen.tip == null ? View.GONE : View.VISIBLE);
+            tipSeen |= screen.tip != null;
         } else {
             jobBox.setVisibility(View.GONE);
         }
         show(main, screen.main);
         show(play, screen.play);
+        show(skip, screen.skip);
         show(discard, screen.discard);
         show(cancel, screen.cancel);
         show(options, screen.options);
@@ -349,11 +419,20 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
             case START_JOB:
                 if (output == null) break;
                 StartChoice choice = StartChoice.forAction(output.action, input);
-                if (Actions.start(this, facts, choice)) recompute();
+                // (a job that builds: Android's request to leave the app out of battery optimisation first, once)
+                Actions.askBatteryThen(this, output.includesBuild, () -> {
+                    boolean started = Actions.start(this, facts, choice);
+                    if (started) recompute();
+                    return started;
+                });
                 break;
             case RESUME_JOB:
-                if (UpdateService.resume(this)) recompute();
-                else refresh();
+                Actions.askBatteryThen(this, true, () -> {
+                    boolean started = UpdateService.resume(this);
+                    if (started) recompute();
+                    else refresh();
+                    return started;
+                });
                 break;
             case DISCARD_JOB:
                 Actions.askDiscard(this, () -> {
@@ -376,6 +455,17 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
                 break;
             case OPEN_OPTIONS:
                 Actions.options(this);
+                break;
+            case SKIP_UPDATE:
+                // BEGIN heavenfall: the update on offer is recorded as skipped; Home goes back to Play
+                if (output == null || output.skipRecord == null) break;
+                try {
+                    Skipped.write(Locations.skippedFile(this), output.skipRecord);
+                } catch (java.io.IOException e) {
+                    break;   // not recorded: the update is still on offer
+                }
+                refresh();
+                // END heavenfall
                 break;
             case OPEN_MORE:
                 startActivity(new Intent(this, MoreActivity.class));

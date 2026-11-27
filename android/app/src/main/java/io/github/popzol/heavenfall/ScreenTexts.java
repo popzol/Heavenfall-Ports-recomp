@@ -11,6 +11,14 @@ public final class ScreenTexts {
     public static final Text CANCEL = new Text("hf_btn_cancel");
     /** Shown under the bar while a job runs. */
     public static final Text JOB_HINT = new Text("hf_job_hint");
+    /** Under the bar of a build, once, on a brand whose cleaner ends apps swiped from the recent apps. */
+    public static final Text JOB_TIP_LOCK = new Text("hf_job_tip_lock");
+    /** Above the bar of a build Home started by itself after the phone cut it. */
+    public static final Text JOB_RESUMED = new Text("hf_job_resumed");
+    /** The question before the app asks Android to leave it out of battery optimisation; its button asks. */
+    public static final Text BATTERY_TITLE = new Text("hf_battery_title");
+    public static final Text BATTERY_TEXT = new Text("hf_battery_text");
+    public static final Text ALLOW_BATTERY = new Text("hf_btn_allow_battery");
     /** The question before the app asks Android to allow installs. */
     public static final Text ALLOW_TITLE = new Text("hf_allow_installs_title");
     public static final Text ALLOW_TEXT = new Text("hf_allow_installs_text");

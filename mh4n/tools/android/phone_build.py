@@ -518,6 +518,14 @@ def install(lib: str, dest_dir: str) -> str:
         with open(part, "rb+") as f:
             os.fsync(f.fileno())
         os.replace(part, dst)
+    # the objects' key these tools compile with, beside the library: the launcher records it with the library's id, to say
+    # before an update whether the objects the phone keeps would still serve (build_game.objects_key)
+    key_file = build_game.key_path(os.path.join(dest_dir, LIBRARY))
+    with open(key_file + ".part", "w", encoding="ascii") as f:
+        f.write(build_game.objects_key() + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(key_file + ".part", key_file)
     return pairs[0][1]
 
 
