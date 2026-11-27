@@ -128,6 +128,35 @@ public class HeavenfallOptionsTest {
         assertArrayEquals(hex("48 46 4F 50 01 00 00 00 03 00 00 00 00 00 00 00"), HeavenfallFlags.optionBytes(false, false));
     }
 
+    /**
+     * Catches the bytes drifting from what Heavenfall's reader takes: the constants of core/save/beta_sidecar.c
+     * (CHEATS_FLAG_MAGIC 0x48434648, OPTIONS_MAGIC 0x504F4648, both versions 1, 16 bytes, the value word at 8, a zero word
+     * last) and core/save/files.py (LAUNCHER_OFF_LAYERED 0x01, LAUNCHER_OFF_JUKEBOX 0x02), checked as little-endian words.
+     */
+    @Test
+    public void theFlagBytesAreTheWordsHeavenfallsReaderChecks() {
+        java.nio.ByteBuffer cheat = java.nio.ByteBuffer.wrap(HeavenfallFlags.cheatBytes(true)).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        assertEquals(16, cheat.capacity());
+        assertEquals(0x48434648, cheat.getInt(0));     // "HFCH"
+        assertEquals(1, cheat.getInt(4));              // the version
+        assertEquals(1, cheat.getInt(8));              // allowed: exactly 1 (any other value is off)
+        assertEquals(0, cheat.getInt(12));             // the last word must be 0
+        assertEquals(0, java.nio.ByteBuffer.wrap(HeavenfallFlags.cheatBytes(false)).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(8));
+        int[] off = {0, 0x01, 0x02, 0x03};
+        boolean[][] on = {{true, true}, {false, true}, {true, false}, {false, false}};   // {Layered Gear, Jukebox}
+        for (int i = 0; i < off.length; i++) {
+            java.nio.ByteBuffer o = java.nio.ByteBuffer.wrap(HeavenfallFlags.optionBytes(on[i][0], on[i][1])).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            assertEquals(16, o.capacity());
+            assertEquals(0x504F4648, o.getInt(0));     // "HFOP"
+            assertEquals(1, o.getInt(4));
+            assertEquals("the bits turned off", off[i], o.getInt(8));
+            assertEquals(0, o.getInt(12));
+        }
+        assertEquals("hfcheat", HeavenfallFlags.CHEAT_FILE);
+        assertEquals("hfoption", HeavenfallFlags.OPTION_FILE);
+        assertEquals(16, HeavenfallFlags.SIZE);
+    }
+
     private File extdata() throws IOException {
         return tmp.newFolder("extdata");
     }
