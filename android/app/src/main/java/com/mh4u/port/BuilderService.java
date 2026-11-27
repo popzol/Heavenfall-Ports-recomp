@@ -388,6 +388,11 @@ public class BuilderService extends Service {
                     }
                 }
                 break;
+            // BEGIN heavenfall: the bytes of C beside the units' progress, for the launcher's time left
+            case "bytes":
+                HeavenfallBridge.bytesLine(line);
+                break;
+            // END heavenfall
             case "error":
                 job.errorStage = w.length > 1 ? w[1] : job.stage;
                 job.errorText = line.substring(Math.min(line.length(), 6 + job.errorStage.length() + 1)).trim();

@@ -78,7 +78,7 @@ import recompile  # noqa: E402
 import version_map  # noqa: E402
 from recomp import build as rbuild  # noqa: E402
 from recomp.analysis import Image  # noqa: E402
-from recomp.jobs import own_peak_mb  # noqa: E402
+from recomp.jobs import configure as configure_jobs, own_peak_mb  # noqa: E402
 
 # What a code library's code depends on (code_library_id): the translator, the runtime it is compiled with and the tables of
 # config/ it is translated with (functions, hook points, tunables). A change to any of them makes a library of another kind,
@@ -523,6 +523,7 @@ def main(argv=None) -> int:
         tuning = build_tuning.load(args.tuning)
     except build_tuning.TuningError as e:
         raise SystemExit(str(e)) from None
+    configure_jobs(tuning)   # (recomp/jobs.py reads compile.crash_retries from it)
     if args.pc and args.android:
         ap.error("--pc and --android are two different apps' libraries: one at a time")
     if args.print_id:

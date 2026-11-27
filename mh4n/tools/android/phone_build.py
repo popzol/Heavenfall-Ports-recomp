@@ -22,13 +22,15 @@ Besides build_game.py's own output it prints lines for the app, each starting wi
     @@id ID                     the code library id these tools give (the app compares it with its own first)
     @@stage NAME                extract, version, mods, recompile, shaders, compile, link, install
     @@progress NAME DONE TOTAL  how far a stage is
+    @@bytes compile DONE TOTAL  beside it while compiling: the bytes of C of the units with their object, of all
     @@error NAME MESSAGE        the stage that failed and why (the last line of a failed run)
     @@done PATH                 the library is in place, with its .id beside it
 
 Memory and space (config/build_tuning.json, tools/build_tuning.py): before anything, the space a build needs is checked
 (the objects' cache gives up its oldest objects when that makes room); before the translation, its memory; while
-compiling, as many compiles run as the memory available holds (--jobs the most), and one the system stops for its
-memory is compiled again alone, then one function per file (tools/recomp/jobs.py).
+compiling, as many compiles run as the cores allow (--jobs) while their expected memory fits the memory available, and
+one the system stops for its memory is compiled again alone, then one function per file; a stop that is not the
+memory's (a signal other than SIGKILL) is compiled again beside the others first (tools/recomp/jobs.py).
 
 Resuming: the work folder stays between runs. The recompiled C is written only where it changed and every object goes
 into the objects' cache (--cache, beside the work folder: --clean leaves it) as it is made, keyed by its C, flags and
@@ -419,30 +421,47 @@ def drop_broken_objects(obj_dir: str) -> int:
 
 
 class CompileProgress(threading.Thread):
-    """While compiling: how many of the C files have their object (build.py prints only every 20 files)."""
+    """While compiling: how many of the C files have their object (build.py prints only every 20 files), and the bytes
+    of C they hold: `@@progress compile DONE TOTAL` (the files) and, beside it, `@@bytes compile DONE TOTAL` (the C's
+    bytes of the files with their object, of all the files; the app's time left counts bytes when the builder says
+    them, files when it is an older builder)."""
 
     def __init__(self, recomp_dir: str):
         super().__init__(daemon=True)
         self.src = os.path.join(recomp_dir, "src")
         self.obj = os.path.join(recomp_dir, "obj")
         self.stop = threading.Event()
+        self.last: tuple | None = None
+
+    def counts(self) -> tuple[int, int, int, int]:
+        """(files done, files in all, C bytes done, C bytes in all)."""
+        sources = [f[:-2] for f in os.listdir(self.src) if f.endswith(".c")]
+        done = done_bytes = total_bytes = 0
+        objects = os.listdir(self.obj) if os.path.isdir(self.obj) else []
+        for s in sources:
+            path = os.path.join(self.src, s + ".c")
+            stat = os.stat(path)
+            total_bytes += stat.st_size
+            if any(o.startswith(s + "-") and o.endswith(".o")
+                   and os.path.getmtime(os.path.join(self.obj, o)) >= stat.st_mtime
+                   for o in objects):
+                done += 1
+                done_bytes += stat.st_size
+        return done, len(sources) + 1, done_bytes, total_bytes  # (+1: rc_dll.c, the glue)
+
+    def lines(self) -> list[str]:
+        """The lines to say now: none when nothing changed since the last ones."""
+        now = self.counts()
+        if now == self.last:
+            return []
+        self.last = now
+        return [f"@@progress compile {now[0]} {now[1]}", f"@@bytes compile {now[2]} {now[3]}"]
 
     def run(self):
-        last = None
         while not self.stop.wait(3):
             try:
-                sources = [f[:-2] for f in os.listdir(self.src) if f.endswith(".c")]
-                done = 0
-                objects = os.listdir(self.obj) if os.path.isdir(self.obj) else []
-                for s in sources:
-                    src_time = os.path.getmtime(os.path.join(self.src, s + ".c"))
-                    if any(o.startswith(s + "-") and o.endswith(".o") and os.path.getmtime(os.path.join(self.obj, o)) >= src_time
-                           for o in objects):
-                        done += 1
-                now = (done, len(sources) + 1)  # (+1: rc_dll.c, the glue)
-                if now != last:
-                    emit(f"@@progress compile {now[0]} {now[1]}")
-                    last = now
+                for line in self.lines():
+                    emit(line)
             except OSError:
                 pass
 
