@@ -10,7 +10,7 @@ import java.util.List;
  */
 public final class MorePresenter {
     public enum Command {
-        NONE, OPEN_OPTIONS, CHOOSE_FOLDER, OPEN_XX, CONFIRM_REINSTALL, CONFIRM_REBUILD, CHOOSE_LANGUAGE, OPEN_CREDITS, SHARE_LOG,
+        NONE, OPEN_OPTIONS, CHOOSE_FOLDER, OPEN_XX, CONFIRM_REINSTALL, CONFIRM_REBUILD, CHOOSE_LANGUAGE, OPEN_CONTROLLERS, OPEN_CREDITS, SHARE_LOG,
         /** Forgets a skipped update and asks for the latest releases again. */
         CHECK_UPDATES
     }
@@ -69,6 +69,7 @@ public final class MorePresenter {
             case REINSTALL: return Command.CONFIRM_REINSTALL;
             case REBUILD: return Command.CONFIRM_REBUILD;
             case LANGUAGE: return Command.CHOOSE_LANGUAGE;
+            case CONTROLLERS: return Command.OPEN_CONTROLLERS;
             case CREDITS: return Command.OPEN_CREDITS;
             case SHARE_LOG: return Command.SHARE_LOG;
             case CHECK_UPDATES: return Command.CHECK_UPDATES;

@@ -36,6 +36,10 @@ bool touch_mouse_click_on_picture(Uint64 click_ns);
 bool touch_bottom_wanted();
 // the touch controls are on the screen (or the settings button alone): the chat's button shows with them (chat_app.cpp)
 bool touch_controls_shown();
+// BEGIN heavenfall (A22): the touch controls are hidden by a controller (show the touch controls: Auto, one connected): the gear
+// alone stays, and the chat's button goes with the rest (it opens from the settings, which START + SELECT open)
+bool touch_pad_hidden();
+// END heavenfall
 // (1.0.2) a menu of the game's is open (the touch controls' menu layout): the chat window afloat hides meanwhile, and the
 // chat's lines beside its button go (settings_panel.cpp, chat_app.cpp)
 bool touch_game_menu();

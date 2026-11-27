@@ -55,6 +55,7 @@ public class MorePresenterTest {
         assertEquals(Command.CONFIRM_REINSTALL, row(rows, More.REINSTALL).press());
         assertEquals(Command.CONFIRM_REBUILD, row(rows, More.REBUILD).press());
         assertEquals(Command.CHOOSE_LANGUAGE, row(rows, More.LANGUAGE).press());
+        assertEquals(Command.OPEN_CONTROLLERS, row(rows, More.CONTROLLERS).press());
         assertEquals(Command.OPEN_CREDITS, row(rows, More.CREDITS).press());
         assertEquals(Command.SHARE_LOG, row(rows, More.SHARE_LOG).press());
         for (MorePresenter.Row r : rows) assertNull(r.unavailable);
@@ -74,6 +75,7 @@ public class MorePresenterTest {
             assertNotNull(m.name(), r.unavailable);
         }
         assertEquals(Command.CHOOSE_LANGUAGE, row(rows, More.LANGUAGE).press());
+        assertEquals(Command.OPEN_CONTROLLERS, row(rows, More.CONTROLLERS).press());
         assertEquals(Command.OPEN_CREDITS, row(rows, More.CREDITS).press());
         assertEquals(Command.SHARE_LOG, row(rows, More.SHARE_LOG).press());
     }
@@ -88,6 +90,7 @@ public class MorePresenterTest {
         assertEquals(Command.NONE, row(rows, More.REBUILD).press());
         assertEquals(Command.NONE, row(rows, More.GAME_FOLDER).press());
         assertEquals(Command.OPEN_CREDITS, row(rows, More.CREDITS).press());
+        assertEquals(Command.OPEN_CONTROLLERS, row(rows, More.CONTROLLERS).press());
     }
 
     /** Reinstall and Build again ask first, each in its own words. */

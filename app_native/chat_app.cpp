@@ -71,7 +71,9 @@ void chat_app_init() {
     p.log = chat_log;
     chat::init(p);
     chat::OverlayPort o;
-    o.controls_shown = []() { return touch_controls_shown(); };
+    // BEGIN heavenfall (A22): with a controller connected the chat's button hides as the touch controls do (Auto)
+    o.controls_shown = []() { return touch_controls_shown() && !touch_pad_hidden(); };
+    // END heavenfall
     // (1.0.2, after tabarong's floating chat: with the chat window afloat the button stays, and a tap on it closes the
     // window; the lines beside it go while a menu of the game's is open, or the chat window is up)
     o.menu_open = []() { return ui_settings_open() && !settings_panel_chat_floating(); };

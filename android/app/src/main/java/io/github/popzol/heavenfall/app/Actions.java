@@ -162,6 +162,32 @@ final class Actions {
         a.startActivity(HeavenfallScreens.optionsIntent(a));
     }
 
+    // BEGIN heavenfall (A22): controllers
+    /**
+     * More > Controllers. The controllers' own options (Controls > Controller: the buttons, the map) live in the game's
+     * options, so the one place that opens them is this function: today it says how to get there and offers Android's
+     * Bluetooth settings; the options-only start (Home's Options, A15 / A16) points it at the options' Controller page.
+     */
+    static void openControllerOptions(Activity a) {
+        java.util.List<String> names = ConnectedPads.names();
+        io.github.popzol.heavenfall.Text connected = io.github.popzol.heavenfall.PadDevices.connectedLine(names);
+        String body = Texts.resolve(a, ScreenTexts.PAD_TEXT) + "\n\n"
+                + Texts.resolve(a, connected == null ? ScreenTexts.PAD_NONE : connected);
+        HeavenfallScreens.notice(a, Texts.resolve(a, ScreenTexts.PAD_TITLE), body,
+                new HeavenfallScreens.Choice(Texts.resolve(a, ScreenTexts.BLUETOOTH), true, () -> openBluetoothSettings(a)),
+                new HeavenfallScreens.Choice(Texts.resolve(a, ScreenTexts.CLOSE), false, null));
+    }
+
+    /** Android's Bluetooth settings, where a controller is paired (no permission is needed to open them). */
+    static void openBluetoothSettings(Context c) {
+        try {
+            c.startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            Toast.makeText(c, Texts.resolve(c, ScreenTexts.BLUETOOTH), Toast.LENGTH_SHORT).show();
+        }
+    }
+    // END heavenfall
+
     /** The game folder chooser: the choice is kept, then {@code done} runs on the main thread. */
     static void chooseFolder(Activity a, Runnable done) {
         HeavenfallScreens.chooseFolder(a, Texts.resolve(a, ScreenTexts.FOLDER_TITLE), Texts.resolve(a, ScreenTexts.FOLDER_HERE),

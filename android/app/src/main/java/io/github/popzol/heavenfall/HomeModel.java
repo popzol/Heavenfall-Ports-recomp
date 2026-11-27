@@ -42,7 +42,7 @@ public final class HomeModel {
         /** The settings panel, with no game running (A15; with the game open it comes up over it). Not while a job runs. */
         OPTIONS("hf_more_options"),
         GAME_FOLDER("hf_more_game_folder"), MH_XX("hf_more_mh_xx"), REINSTALL("hf_more_reinstall"),
-        REBUILD("hf_more_rebuild"), LANGUAGE("hf_more_language"), CREDITS("hf_more_credits"),
+        REBUILD("hf_more_rebuild"), LANGUAGE("hf_more_language"), CONTROLLERS("hf_more_controllers"), CREDITS("hf_more_credits"),
         SHARE_LOG("hf_more_share_log"),
         /** Asks for the latest releases again and offers a skipped update again. */
         CHECK_UPDATES("hf_more_check_updates");
@@ -446,7 +446,7 @@ public final class HomeModel {
     // ---- More ----
 
     private static Set<More> more(Input in) {
-        Set<More> set = EnumSet.of(More.LANGUAGE, More.CREDITS, More.SHARE_LOG);
+        Set<More> set = EnumSet.of(More.LANGUAGE, More.CONTROLLERS, More.CREDITS, More.SHARE_LOG);
         if (in.job == Job.RUNNING) return set;
         set.add(More.OPTIONS);   // (the options are the app's: they need no game folder, no dump)
         set.add(More.CHECK_UPDATES);

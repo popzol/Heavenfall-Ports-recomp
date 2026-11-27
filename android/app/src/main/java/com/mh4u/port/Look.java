@@ -56,6 +56,28 @@ final class Look {
         return d;
     }
 
+    // BEGIN heavenfall: a pad's focus ring (A22). The plate gets a thick gold edge and a lighter fill while it has the focus
+    // (the D-pad and the left stick move it, A presses): the default ring is lost with the plate's own background
+    static final int FOCUS_FILL = Color.rgb(96, 60, 30);
+
+    static GradientDrawable focusPlate(Context c, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(FOCUS_FILL);
+        d.setStroke(dp(c, 4), GOLD);
+        d.setCornerRadius(dp(c, radius));
+        return d;
+    }
+
+    /** The button's background: its plate, and the focus ring and a pressed plate when it is in focus or held. */
+    static android.graphics.drawable.StateListDrawable buttonBackground(Context c) {
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[] {android.R.attr.state_focused}, focusPlate(c, 6));
+        states.addState(new int[] {android.R.attr.state_pressed}, focusPlate(c, 6));
+        states.addState(new int[0], plate(c, BRONZE, 6));
+        return states;
+    }
+    // END heavenfall
+
     static Button button(Context c, String s, boolean main) {
         Button b = new Button(c);
         b.setText(s);
@@ -63,7 +85,8 @@ final class Look {
         b.setTextColor(main ? GOLD : CREAM);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         if (main) b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setBackground(plate(c, BRONZE, 6));
+        b.setBackground(buttonBackground(c));   // heavenfall: the plate with a focus ring (a pad)
+        b.setFocusable(true);
         b.setPadding(dp(c, 18), 0, dp(c, 18), 0);
         return b;
     }
@@ -121,7 +144,17 @@ final class Look {
         }
         box.addView(row);
         final Choice last = choices.length > 0 ? choices[choices.length - 1] : null;
-        d.setOnKeyListener((dlg, key, event) -> {  // (Back, or a pad's B: the last choice, "Cancel" / "Later" / "Exit")
+        d.setOnKeyListener((dlg, key, event) -> {  // (Back, or a pad's B: the last choice, "Cancel" / "Later" / "Exit"; A presses the one in focus)
+            if (key == KeyEvent.KEYCODE_BUTTON_A) {   // heavenfall (A22): the framework leaves A to the app
+                View focus = d.getCurrentFocus();
+                if (focus == null || !focus.isEnabled()) return false;
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) focus.setPressed(true);
+                if (event.getAction() == KeyEvent.ACTION_UP) {
+                    focus.setPressed(false);
+                    focus.performClick();
+                }
+                return true;
+            }
             if (key != KeyEvent.KEYCODE_BACK && key != KeyEvent.KEYCODE_BUTTON_B && key != KeyEvent.KEYCODE_ESCAPE) return false;
             if (event.getAction() == KeyEvent.ACTION_UP && last != null) {
                 d.dismiss();

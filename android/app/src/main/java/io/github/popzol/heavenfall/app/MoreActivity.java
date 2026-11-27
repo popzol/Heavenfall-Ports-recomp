@@ -31,6 +31,8 @@ public final class MoreActivity extends ScreenActivity {
     private Snapshot snapshot;
     private LinearLayout left, right;
     private boolean destroyed;
+    private Button back;   // heavenfall (A22): the rows' buttons and Back are the pad's focus
+    private final java.util.List<Button> rowButtons = new java.util.ArrayList<>();
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -54,7 +56,7 @@ public final class MoreActivity extends ScreenActivity {
         scroll.addView(columns);
         page.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
 
-        Button back = button(str(ScreenTexts.BACK), false);
+        back = button(str(ScreenTexts.BACK), false);
         back.setId(R.id.hf_back);
         back.setOnClickListener(v -> finish());
         LinearLayout row = new LinearLayout(this);
@@ -63,7 +65,6 @@ public final class MoreActivity extends ScreenActivity {
         row.setPadding(0, dp(8), 0, 0);
         page.addView(row);
         showPage(page);
-        back.requestFocus();
     }
 
     @Override
@@ -87,6 +88,8 @@ public final class MoreActivity extends ScreenActivity {
     }
 
     private void render() {
+        int focused = rowButtons.indexOf(getCurrentFocus());   // heavenfall (A22): the pad keeps its place across a redraw
+        rowButtons.clear();
         left.removeAllViews();
         right.removeAllViews();
         List<MorePresenter.Row> rows = MorePresenter.rows(snapshot.output);
@@ -102,11 +105,19 @@ public final class MoreActivity extends ScreenActivity {
             b.setEnabled(row.enabled);
             b.setAlpha(row.enabled ? 1f : 0.5f);
             b.setOnClickListener(v -> run(row.press()));
+            rowButtons.add(b);
             column.addView(b, wide(-1, 8));
             if (row.unavailable != null) {
                 column.addView(text(str(row.unavailable), 12, HeavenfallScreens.CREAM, false), wide(-1, 2));
             }
         }
+        // BEGIN heavenfall (A22): the focus: the row the pad was on, else the first row that takes a tap, else Back
+        java.util.List<Button> order = new java.util.ArrayList<>();
+        if (focused >= 0 && focused < rowButtons.size()) order.add(rowButtons.get(focused));
+        order.addAll(rowButtons);
+        order.add(back);
+        focusFirstUsable(order.toArray(new View[0]));
+        // END heavenfall
     }
 
     private void run(MorePresenter.Command command) {
@@ -127,6 +138,9 @@ public final class MoreActivity extends ScreenActivity {
             case CHOOSE_LANGUAGE:
                 LanguageSetting.set(this, LanguageSetting.next(LanguageSetting.get(this)));
                 recreate();
+                break;
+            case OPEN_CONTROLLERS:
+                Actions.openControllerOptions(this);   // heavenfall (A22): the one place A15 / A16 point at the options
                 break;
             case OPEN_CREDITS:
                 startActivity(HeavenfallScreens.licensesIntent(this));

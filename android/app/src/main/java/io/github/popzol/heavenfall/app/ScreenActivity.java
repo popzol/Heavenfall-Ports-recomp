@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -12,6 +13,7 @@ import android.widget.TextView;
 import com.mh4u.port.HeavenfallScreens;
 
 import io.github.popzol.heavenfall.HomePresenter;
+import io.github.popzol.heavenfall.PadKeys;
 import io.github.popzol.heavenfall.Text;
 
 /**
@@ -29,6 +31,54 @@ abstract class ScreenActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
     }
+
+    // BEGIN heavenfall: a controller on these screens (A22). The D-pad and the left stick move Android's focus (the
+    // framework turns the stick into D-pad keys), the focused button shows its ring (Look.buttonBackground), A presses it
+    // and B goes back. Android leaves A and B to the app, so they are handled here, both keys of a press consumed.
+
+    /** What B does: leaves the page. Home has nowhere to go back to and leaves it alone. */
+    boolean onPadBack() {
+        finish();
+        return true;
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        PadKeys.Press press = PadKeys.press(event.getKeyCode());
+        if (press == PadKeys.Press.NONE) return super.dispatchKeyEvent(event);
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        if (press == PadKeys.Press.BACK) {
+            return event.getAction() == KeyEvent.ACTION_UP ? onPadBack() : true;
+        }
+        View focus = getCurrentFocus();
+        if (focus == null || !focus.isEnabled()) {   // (nothing to press yet, after a touch: A first finds a button)
+            if (down && event.getRepeatCount() == 0) getWindow().getDecorView().requestFocus(View.FOCUS_FORWARD);
+            return true;
+        }
+        if (down && event.getRepeatCount() == 0) focus.setPressed(true);
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            focus.setPressed(false);
+            focus.performClick();
+        }
+        return true;
+    }
+
+    /**
+     * Gives the focus to the first of {@code views} that is shown and can be pressed, unless the button that has it
+     * still can be (a player on the third button keeps their place when the screen is drawn again).
+     */
+    final void focusFirstUsable(View... views) {
+        View now = getCurrentFocus();
+        if (now != null && PadKeys.keepFocus(now.getVisibility() == View.VISIBLE, now.isEnabled())) return;
+        boolean[] shown = new boolean[views.length], usable = new boolean[views.length];
+        for (int i = 0; i < views.length; i++) {
+            shown[i] = views[i].getVisibility() == View.VISIBLE;
+            usable[i] = views[i].isEnabled();
+        }
+        int first = PadKeys.firstFocus(shown, usable);
+        if (first >= 0) views[first].requestFocus();
+    }
+    // END heavenfall
 
     final String str(Text t) {
         return Texts.resolve(this, t);
