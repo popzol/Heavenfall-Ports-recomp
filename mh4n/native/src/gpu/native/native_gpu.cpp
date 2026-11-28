@@ -316,8 +316,8 @@ void JoinRows(std::vector<std::pair<u32, u32>>& rows, u32 first, u32 last) {
 // once trusted), is taken at the hand-over, while the image is still the renderer's: the same blit, earlier, into an
 // image the snapshot then adopts (PretakeSnapshot). Owed pixels taken back while the app still holds the picture (rare:
 // the game sampling its last picture before the expected clear, a fade) are taken from the published image itself, at
-// full scale, and only on GPUs where that was seen to work (Mali and Adreno with their own drivers, Vulkan 1.2 or newer:
-// OwingAllowed); elsewhere nothing is owed: the box is copied at the hand-over. Once no picture of the image is left,
+// full scale, and only on GPUs where that was seen to work or tried (Mali with its own drivers at Vulkan 1.2 or newer,
+// Adreno with its own: OwingAllowed); elsewhere nothing is owed: the box is copied at the hand-over. Once no picture of the image is left,
 // the owed pixels are taken from the image itself, acquired back and kept.
 // A hand-over that copies more than a quarter of the picture three times in a row (the touch screen shown: its draws come
 // into the target right after the transfer and keep little of it) sends the target back to the upright copy for a
@@ -3544,18 +3544,20 @@ private:
     // Owing (a hand-over that leaves the box the next frame's first clear writes to that clear) needs the owed pixels
     // taken back from the published image when something else reaches the box first, even while the app's side holds
     // and draws the picture (the game sampling its last picture: a fade). That was seen to work on Mali and Adreno with
-    // their own drivers (Vulkan 1.3: Mali r40 and r49, Adreno 830), the only GPUs that owe; the others copy the box at
-    // the hand-over, as the rules for memory another API uses allow. So do drivers below Vulkan 1.2 and drivers that
-    // don't say which they are (no driver properties): older ones, where it was never seen. MH4N_OWING=0: never owe,
-    // =1: owe on any GPU (measurement aids).
+    // their own drivers (Vulkan 1.3: Mali r40 and r49, Adreno 830), the GPUs that owe, with Adreno's own drivers below
+    // Vulkan 1.2 (below); the others copy the box at the hand-over, as the rules for memory another API uses allow. So do
+    // Mali drivers below Vulkan 1.2 and drivers that don't say which they are (no driver properties): older ones, where
+    // it was never seen. An Adreno 642L on its Vulkan 1.1.128 driver (a Galaxy A52s at 5x) copied the 1200x2680 box every
+    // frame: owing it, 33.9 -> 35.9 FPS in the village and 40.4 -> 44.7 in a hunt, with nothing wrong seen and no owed
+    // pixel taken back in either. MH4N_OWING=0: never owe, =1: owe on any GPU (measurement aids).
     bool OwingAllowed() const { return owing_allowed_; }
     static bool OwingFor(const rhi::Capabilities& caps) {
         const char* v = std::getenv("MH4N_OWING");
         if (v != nullptr && (*v == '0' || *v == '1')) return *v == '1';
-        constexpr u32 kVulkan12 = (1u << 22) | (2u << 12);
-        if (caps.api_version < kVulkan12 || caps.driver_id == 0) return false;
         constexpr u32 kDriverQualcomm = 8, kDriverArm = 9;  // (VkDriverId)
-        return caps.driver_id == kDriverQualcomm || caps.driver_id == kDriverArm;
+        if (caps.driver_id == kDriverQualcomm) return true;
+        constexpr u32 kVulkan12 = (1u << 22) | (2u << 12);
+        return caps.api_version >= kVulkan12 && caps.driver_id == kDriverArm;
     }
 
     // The pixels the image owes (the expected clear did not come first), taken back from the image that has them. Once
