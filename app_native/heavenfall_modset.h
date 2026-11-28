@@ -1,0 +1,697 @@
+// Mod Settings in the app (the settings panel's Mods & Cheats > Heavenfall > Mod Settings): the rows of the game's Mod
+// Settings (START menu, third page), read from the rows file Heavenfall's mod carries, and the app's two files beside the
+// save. Plain C++17 with no SDL, Android or runtime so a host test builds it (tests/heavenfall_modset_test.cpp); the game's
+// side is heavenfall_modset_live.cpp. The formats are Heavenfall's docs/install/android_app.md, "Mod Settings in the app".
+//
+//   <mod>/mod_settings_rows.json   the rows (Heavenfall's core/interface/mod_settings/app_rows.py): groups, rows, values
+//                                  in English and Spanish, where the save zone keeps each choice, the mailbox's address
+//   <extdata>/<id>/user/hfmodreq   the app's requests, 132 bytes: each row changed, its value and the serial it was
+//                                  asked at (the game applies each to every character once: the zone's byte 36)
+//   <extdata>/<id>/user/hfmodset   the last character played: its 48-byte save zone, 60 bytes
+//
+// The page shows the zone (the character in play, else hfmodset's) with the requests it has not seen yet over it; a save
+// gives every row changed the next serial. The app never writes the save: the game's code applies the requests.
+#pragma once
+
+#include <array>
+#include <cerrno>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <sys/stat.h>
+
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace hfms {
+
+inline constexpr const char* kRowsFile = "mod_settings_rows.json";
+inline constexpr const char* kRequestFile = "hfmodreq";
+inline constexpr const char* kSnapshotFile = "hfmodset";
+inline constexpr const char* kRowsFormat = "heavenfall.mod_settings_rows";
+inline constexpr int kRowsVersion = 1;
+inline constexpr int kOptions = 52, kWheel = 6, kSlots = kOptions + kWheel;  // a slot: option n, or the wheel's field 52 + f
+inline constexpr int kZone = 48;
+inline constexpr int kMaxValues = 15;  // a choice's place + 1 fits half a byte
+// the game's mailbox (Heavenfall's mod_mailbox.h struct mod_mailbox)
+inline constexpr uint32_t kMailboxMagic = 0x424D4648u;  // "HFMB"
+inline constexpr int kMailboxVersion = 1, kMailboxSize = 176, kMailboxZoneAt = 8, kMailboxAskedAt = 56;
+inline constexpr int kMailboxTable = kMailboxSize - kMailboxAskedAt;  // the app's part: asked, serial, version, pad, codes, ats
+// the app's files
+inline constexpr int kFileVersion = 1, kRequestSize = 132, kSnapshotSize = 60;
+inline constexpr size_t kRowsMax = 1u << 20;  // a rows file past this is not one
+
+// ---------------------------------------------------------------- CRC-32 (zlib's: the same as Python's zlib.crc32)
+inline uint32_t crc32(const uint8_t* data, size_t size) {
+    uint32_t c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < size; i++) {
+        c ^= data[i];
+        for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+    }
+    return ~c;
+}
+inline void put32(uint8_t* at, uint32_t v) {
+    for (int i = 0; i < 4; i++) at[i] = static_cast<uint8_t>(v >> (8 * i));
+}
+inline uint32_t get32(const uint8_t* at) {
+    return static_cast<uint32_t>(at[0]) | static_cast<uint32_t>(at[1]) << 8 | static_cast<uint32_t>(at[2]) << 16 |
+           static_cast<uint32_t>(at[3]) << 24;
+}
+
+// ---------------------------------------------------------------- a small JSON reader (objects, arrays, strings, numbers)
+struct Json {
+    enum Kind { Null, Bool, Number, String, Array, Object } kind = Null;
+    bool boolean = false;
+    double number = 0;
+    std::string text;
+    std::vector<Json> items;
+    std::vector<std::pair<std::string, Json>> fields;
+    const Json* get(const char* key) const {
+        if (kind != Object) return nullptr;
+        for (const auto& [name, value] : fields)
+            if (name == key) return &value;
+        return nullptr;
+    }
+};
+
+class JsonReader {
+   public:
+    explicit JsonReader(const std::string& text) : s_(text) {}
+    bool read(Json* out) {
+        if (!value(out, 0)) return false;
+        space();
+        return at_ == s_.size();
+    }
+
+   private:
+    const std::string& s_;
+    size_t at_ = 0;
+    void space() {
+        while (at_ < s_.size() && (s_[at_] == ' ' || s_[at_] == '\t' || s_[at_] == '\n' || s_[at_] == '\r')) at_++;
+    }
+    bool literal(const char* word) {
+        const size_t n = std::strlen(word);
+        if (s_.compare(at_, n, word) != 0) return false;
+        at_ += n;
+        return true;
+    }
+    static void utf8(std::string& out, uint32_t c) {
+        if (c < 0x80) {
+            out += static_cast<char>(c);
+        } else if (c < 0x800) {
+            out += static_cast<char>(0xC0 | (c >> 6)), out += static_cast<char>(0x80 | (c & 0x3F));
+        } else if (c < 0x10000) {
+            out += static_cast<char>(0xE0 | (c >> 12)), out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (c & 0x3F));
+        } else {
+            out += static_cast<char>(0xF0 | (c >> 18)), out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+            out += static_cast<char>(0x80 | ((c >> 6) & 0x3F)), out += static_cast<char>(0x80 | (c & 0x3F));
+        }
+    }
+    bool hex4(uint32_t* out) {
+        if (at_ + 4 > s_.size()) return false;
+        uint32_t v = 0;
+        for (int i = 0; i < 4; i++) {
+            const char c = s_[at_++];
+            v <<= 4;
+            if (c >= '0' && c <= '9') v |= static_cast<uint32_t>(c - '0');
+            else if (c >= 'a' && c <= 'f') v |= static_cast<uint32_t>(c - 'a' + 10);
+            else if (c >= 'A' && c <= 'F') v |= static_cast<uint32_t>(c - 'A' + 10);
+            else return false;
+        }
+        *out = v;
+        return true;
+    }
+    bool string(std::string* out) {
+        if (at_ >= s_.size() || s_[at_] != '"') return false;
+        at_++;
+        out->clear();
+        while (at_ < s_.size()) {
+            const char c = s_[at_++];
+            if (c == '"') return true;
+            if (static_cast<unsigned char>(c) < 0x20) return false;
+            if (c != '\\') {
+                *out += c;
+                continue;
+            }
+            if (at_ >= s_.size()) return false;
+            const char e = s_[at_++];
+            switch (e) {
+                case '"': *out += '"'; break;
+                case '\\': *out += '\\'; break;
+                case '/': *out += '/'; break;
+                case 'b': *out += '\b'; break;
+                case 'f': *out += '\f'; break;
+                case 'n': *out += '\n'; break;
+                case 'r': *out += '\r'; break;
+                case 't': *out += '\t'; break;
+                case 'u': {
+                    uint32_t c1;
+                    if (!hex4(&c1)) return false;
+                    if (c1 >= 0xD800 && c1 < 0xDC00) {  // a pair
+                        uint32_t c2;
+                        if (!literal("\\u") || !hex4(&c2) || c2 < 0xDC00 || c2 >= 0xE000) return false;
+                        c1 = 0x10000 + ((c1 - 0xD800) << 10) + (c2 - 0xDC00);
+                    }
+                    utf8(*out, c1);
+                    break;
+                }
+                default: return false;
+            }
+        }
+        return false;
+    }
+    bool value(Json* out, int depth) {
+        if (depth > 32) return false;
+        space();
+        if (at_ >= s_.size()) return false;
+        const char c = s_[at_];
+        if (c == '{') {
+            out->kind = Json::Object;
+            at_++;
+            space();
+            if (at_ < s_.size() && s_[at_] == '}') return at_++, true;
+            while (true) {
+                std::string key;
+                space();
+                if (!string(&key)) return false;
+                space();
+                if (at_ >= s_.size() || s_[at_++] != ':') return false;
+                Json v;
+                if (!value(&v, depth + 1)) return false;
+                out->fields.emplace_back(std::move(key), std::move(v));
+                space();
+                if (at_ >= s_.size()) return false;
+                if (s_[at_] == ',') { at_++; continue; }
+                if (s_[at_] == '}') return at_++, true;
+                return false;
+            }
+        }
+        if (c == '[') {
+            out->kind = Json::Array;
+            at_++;
+            space();
+            if (at_ < s_.size() && s_[at_] == ']') return at_++, true;
+            while (true) {
+                Json v;
+                if (!value(&v, depth + 1)) return false;
+                out->items.push_back(std::move(v));
+                space();
+                if (at_ >= s_.size()) return false;
+                if (s_[at_] == ',') { at_++; continue; }
+                if (s_[at_] == ']') return at_++, true;
+                return false;
+            }
+        }
+        if (c == '"') return out->kind = Json::String, string(&out->text);
+        if (literal("true")) return out->kind = Json::Bool, out->boolean = true, true;
+        if (literal("false")) return out->kind = Json::Bool, out->boolean = false, true;
+        if (literal("null")) return out->kind = Json::Null, true;
+        const size_t from = at_;
+        while (at_ < s_.size() && (std::strchr("+-0123456789.eE", s_[at_]) != nullptr)) at_++;
+        if (at_ == from) return false;
+        const std::string number = s_.substr(from, at_ - from);
+        char* end = nullptr;
+        out->kind = Json::Number;
+        out->number = std::strtod(number.c_str(), &end);
+        return end != nullptr && *end == 0;
+    }
+};
+
+// ---------------------------------------------------------------- the rows
+struct Text {
+    std::string en, es;
+    const std::string& in(bool spanish) const { return spanish && !es.empty() ? es : en; }
+};
+// Where a character keeps a choice: (zone[byte] >> shift) & mask is the code kept, codes[place] each value's
+struct Place {
+    int byte = 0, shift = 0, mask = 0;
+    std::vector<int> codes;
+};
+// An option's row, or one of the wheel's fields: what the page can change
+struct Item {
+    int slot = -1;  // the option's number, or kOptions + the wheel's field
+    std::string id;
+    Text name, help;
+    std::vector<Text> values;
+    int def = 0;  // the place a character with no choice has
+    Place zone;
+    std::vector<std::string> needs;  // the app's switches it shows with (heavenfall_options.json keys)
+};
+struct Node {
+    enum Kind { List, Option, Wheel } kind = List;
+    std::string id;
+    Text name, help, help_off, note;
+    std::vector<std::string> needs, help_needs;
+    std::vector<Node> rows;   // a list's
+    Item item;                // an option's
+    std::vector<Item> fields; // the wheel's
+};
+struct Rows {
+    bool ok = false;
+    std::string error;
+    uint32_t signature = 0;
+    Text title, help, shown_from, shown_none;
+    std::string zone_magic;
+    int zone_version = 0, mark = 36;
+    uint32_t mailbox = 0;
+    std::vector<Node> rows;
+    // every option row and wheel field, by slot (nullptr: none)
+    std::array<const Item*, kSlots> by_slot{};
+    void index() {
+        by_slot.fill(nullptr);
+        std::vector<const Node*> todo;
+        for (const Node& n : rows) todo.push_back(&n);
+        while (!todo.empty()) {
+            const Node* n = todo.back();
+            todo.pop_back();
+            if (n->kind == Node::List)
+                for (const Node& inner : n->rows) todo.push_back(&inner);
+            else if (n->kind == Node::Option)
+                by_slot[n->item.slot] = &n->item;
+            else
+                for (const Item& f : n->fields) by_slot[f.slot] = &f;
+        }
+    }
+};
+
+namespace detail {
+inline bool whole(const Json* j, long long low, long long high, long long* out) {
+    if (!j || j->kind != Json::Number) return false;
+    const double v = j->number;
+    if (v != static_cast<double>(static_cast<long long>(v)) || v < static_cast<double>(low) || v > static_cast<double>(high))
+        return false;
+    *out = static_cast<long long>(v);
+    return true;
+}
+inline bool text(const Json* j, Text* out, bool optional = false) {
+    if (!j) return optional;
+    const Json *en = j->get("en"), *es = j->get("es");
+    if (!en || !es || en->kind != Json::String || es->kind != Json::String || en->text.empty() || en->text.size() > 2000 ||
+        es->text.size() > 2000)
+        return false;
+    out->en = en->text, out->es = es->text;
+    return true;
+}
+inline bool names(const Json* j, std::vector<std::string>* out) {
+    if (!j) return true;
+    if (j->kind != Json::Array || j->items.size() > 4) return false;
+    for (const Json& n : j->items) {
+        if (n.kind != Json::String || n.text.empty() || n.text.size() > 40) return false;
+        out->push_back(n.text);
+    }
+    return true;
+}
+inline bool place(const Json* j, size_t values, Place* out) {
+    long long byte, shift, mask;
+    if (!j || !whole(j->get("byte"), 0, kZone - 1, &byte) || !whole(j->get("shift"), 0, 7, &shift) ||
+        !whole(j->get("mask"), 1, 15, &mask))
+        return false;
+    const Json* codes = j->get("codes");
+    if (!codes || codes->kind != Json::Array || codes->items.size() != values) return false;
+    out->byte = static_cast<int>(byte), out->shift = static_cast<int>(shift), out->mask = static_cast<int>(mask);
+    for (const Json& c : codes->items) {
+        long long code;
+        if (!whole(&c, 1, mask, &code)) return false;
+        for (int seen : out->codes)
+            if (seen == code) return false;
+        out->codes.push_back(static_cast<int>(code));
+    }
+    return true;
+}
+inline bool item(const Json& j, int slot, Item* out) {
+    const Json* values = j.get("values");
+    long long def;
+    const Json* id = j.get("id");
+    if (!id || id->kind != Json::String || id->text.empty() || !text(j.get("name"), &out->name) ||
+        !text(j.get("help"), &out->help, true) || !values || values->kind != Json::Array || values->items.empty() ||
+        values->items.size() > static_cast<size_t>(kMaxValues))
+        return false;
+    for (const Json& v : values->items) {
+        Text t;
+        if (!text(&v, &t)) return false;
+        out->values.push_back(t);
+    }
+    if (!whole(j.get("default"), 0, static_cast<long long>(out->values.size()) - 1, &def)) return false;
+    out->slot = slot, out->id = id->text, out->def = static_cast<int>(def);
+    return place(j.get("zone"), out->values.size(), &out->zone) && names(j.get("needs"), &out->needs);
+}
+inline bool node(const Json& j, int depth, Node* out, std::array<bool, kSlots>& seen) {
+    const Json* kind = j.get("kind");
+    if (!kind || kind->kind != Json::String || depth > 4) return false;
+    if (kind->text == "list") {
+        out->kind = Node::List;
+        const Json* rows = j.get("rows");
+        if (!text(j.get("name"), &out->name) || !text(j.get("help"), &out->help, true) ||
+            !text(j.get("help_off"), &out->help_off, true) || !names(j.get("help_needs"), &out->help_needs) || !rows ||
+            rows->kind != Json::Array || rows->items.empty() || rows->items.size() > 40)
+            return false;
+        for (const Json& r : rows->items) {
+            Node inner;
+            if (!node(r, depth + 1, &inner, seen)) return false;
+            out->rows.push_back(std::move(inner));
+        }
+        return true;
+    }
+    if (kind->text == "option") {
+        long long number;
+        out->kind = Node::Option;
+        if (!whole(j.get("option"), 0, kOptions - 1, &number) || seen[number] || !item(j, static_cast<int>(number), &out->item))
+            return false;
+        seen[number] = true;
+        out->id = out->item.id, out->name = out->item.name, out->needs = out->item.needs;
+        return true;
+    }
+    if (kind->text == "wheel") {
+        out->kind = Node::Wheel;
+        const Json *fields = j.get("fields"), *id = j.get("id");
+        if (!id || id->kind != Json::String || !text(j.get("name"), &out->name) || !text(j.get("help"), &out->help, true) ||
+            !text(j.get("note"), &out->note, true) || !names(j.get("needs"), &out->needs) || !fields ||
+            fields->kind != Json::Array || fields->items.empty() || fields->items.size() > static_cast<size_t>(kWheel))
+            return false;
+        out->id = id->text;
+        for (const Json& f : fields->items) {
+            long long field;
+            Item it;
+            if (!whole(f.get("field"), 0, kWheel - 1, &field) || seen[kOptions + field] ||
+                !item(f, kOptions + static_cast<int>(field), &it))
+                return false;
+            seen[kOptions + field] = true;
+            it.needs = out->needs;
+            out->fields.push_back(std::move(it));
+        }
+        return true;
+    }
+    return false;
+}
+}  // namespace detail
+
+// The rows of the file's text: ok false (with why) for any text that is not a rows file this app reads whole and right
+inline Rows parse_rows(const std::string& text) {
+    Rows r;
+    Json j;
+    auto fail = [&](const char* why) {
+        Rows bad;
+        bad.error = why;
+        return bad;
+    };
+    if (text.size() > kRowsMax || !JsonReader(text).read(&j) || j.kind != Json::Object) return fail("not JSON");
+    const Json* format = j.get("format");
+    long long version, signature, address, size, magic, mbox_version, zone_at, asked_at, options, wheel, zsize, zversion, mark;
+    if (!format || format->kind != Json::String || format->text != kRowsFormat ||
+        !detail::whole(j.get("version"), kRowsVersion, kRowsVersion, &version))
+        return fail("another format or version");
+    if (!detail::whole(j.get("signature"), 0, 0xFFFFFFFFll, &signature)) return fail("no signature");
+    const Json *mailbox = j.get("mailbox"), *zone = j.get("zone"), *rows = j.get("rows");
+    if (!mailbox || !detail::whole(mailbox->get("address"), 0x100000, 0x0FFFFFFF, &address) ||
+        !detail::whole(mailbox->get("size"), kMailboxSize, kMailboxSize, &size) ||
+        !detail::whole(mailbox->get("magic"), kMailboxMagic, kMailboxMagic, &magic) ||
+        !detail::whole(mailbox->get("version"), kMailboxVersion, kMailboxVersion, &mbox_version) ||
+        !detail::whole(mailbox->get("zone_at"), kMailboxZoneAt, kMailboxZoneAt, &zone_at) ||
+        !detail::whole(mailbox->get("asked_at"), kMailboxAskedAt, kMailboxAskedAt, &asked_at) ||
+        !detail::whole(mailbox->get("options"), kOptions, kOptions, &options) ||
+        !detail::whole(mailbox->get("wheel"), kWheel, kWheel, &wheel) || (address & 3) != 0)
+        return fail("another mailbox");
+    const Json* zmagic = zone ? zone->get("magic") : nullptr;
+    if (!zone || !detail::whole(zone->get("size"), kZone, kZone, &zsize) || !zmagic || zmagic->kind != Json::String ||
+        zmagic->text.size() != 4 || !detail::whole(zone->get("version"), 1, 0xFFFF, &zversion) ||
+        !detail::whole(zone->get("mark"), 10, kZone - 1, &mark))
+        return fail("another save zone");
+    if (!detail::text(j.get("title"), &r.title) || !detail::text(j.get("help"), &r.help, true) ||
+        !detail::text(j.get("shown_from"), &r.shown_from, true) || !detail::text(j.get("shown_none"), &r.shown_none, true))
+        return fail("a text is missing");
+    if (!rows || rows->kind != Json::Array || rows->items.empty() || rows->items.size() > 40) return fail("no rows");
+    std::array<bool, kSlots> seen{};
+    for (const Json& row : rows->items) {
+        Node n;
+        if (!detail::node(row, 0, &n, seen)) return fail("a row is wrong");
+        r.rows.push_back(std::move(n));
+    }
+    r.signature = static_cast<uint32_t>(signature), r.mailbox = static_cast<uint32_t>(address);
+    r.zone_magic = zmagic->text, r.zone_version = static_cast<int>(zversion), r.mark = static_cast<int>(mark);
+    r.ok = true;
+    r.index();
+    return r;
+}
+
+// ---------------------------------------------------------------- a character's save zone
+inline bool zone_ours(const Rows& r, const uint8_t* zone) {
+    return zone && std::memcmp(zone, r.zone_magic.data(), 4) == 0 &&
+           (zone[4] | zone[5] << 8) == r.zone_version;
+}
+// The place the zone keeps for `item` (-1: no choice, or a zone that is not the mod's)
+inline int zone_place(const Rows& r, const Item& item, const uint8_t* zone) {
+    if (!zone_ours(r, zone)) return -1;
+    const int code = (zone[item.zone.byte] >> item.zone.shift) & item.zone.mask;
+    for (size_t p = 0; p < item.zone.codes.size(); p++)
+        if (item.zone.codes[p] == code) return static_cast<int>(p);
+    return -1;
+}
+// The newest serial of the app's requests the zone has had (0: none, or a zone that is not the mod's)
+inline int zone_mark(const Rows& r, const uint8_t* zone) { return zone_ours(r, zone) ? zone[r.mark] : 0; }
+
+// ---------------------------------------------------------------- the requests
+struct Requests {
+    int serial = 0;  // the newest (1-255; 0: none)
+    uint32_t signature = 0;
+    std::array<uint8_t, kSlots> code{}, at{};  // the place + 1 asked (0: none), the serial it was asked at
+    bool operator==(const Requests& o) const {
+        return serial == o.serial && signature == o.signature && code == o.code && at == o.at;
+    }
+    bool operator!=(const Requests& o) const { return !(*this == o); }
+};
+inline int next_serial(int serial) { return serial >= 255 || serial < 1 ? 1 : serial + 1; }
+// A request asked at `at` is one a zone marked `mark` has not seen (the game's rule: mod_options.c asked_since)
+inline bool asked_since(int at, int mark, int newest) {
+    if (at == 0) return false;
+    const int step = (at - mark) & 0xFF;
+    return mark == 0 || (step != 0 && step <= ((newest - mark) & 0xFF));
+}
+
+// hfmodreq: "HFMR", the version, the newest serial, 0, 0, the rows' signature, the options' places + 1 and serials, the
+// wheel's, a CRC-32 of the 128 bytes before it
+inline std::vector<uint8_t> request_bytes(const Requests& q) {
+    std::vector<uint8_t> b(kRequestSize, 0);
+    std::memcpy(b.data(), "HFMR", 4);
+    b[4] = kFileVersion, b[5] = static_cast<uint8_t>(q.serial);
+    put32(&b[8], q.signature);
+    for (int i = 0; i < kOptions; i++) b[12 + i] = q.code[i], b[64 + i] = q.at[i];
+    for (int f = 0; f < kWheel; f++) b[116 + f] = q.code[kOptions + f], b[122 + f] = q.at[kOptions + f];
+    put32(&b[128], crc32(b.data(), 128));
+    return b;
+}
+// The requests of a file's bytes, made for the rows of `signature`; false (and none) for any other bytes
+inline bool parse_requests(const uint8_t* b, size_t size, uint32_t signature, Requests* out) {
+    *out = Requests();
+    out->signature = signature;
+    if (!b || size != static_cast<size_t>(kRequestSize) || std::memcmp(b, "HFMR", 4) != 0 || b[4] != kFileVersion ||
+        b[6] != 0 || b[7] != 0 || get32(&b[128]) != crc32(b, 128) || get32(&b[8]) != signature)
+        return false;
+    Requests q;
+    q.serial = b[5], q.signature = signature;
+    for (int i = 0; i < kOptions; i++) q.code[i] = b[12 + i], q.at[i] = b[64 + i];
+    for (int f = 0; f < kWheel; f++) q.code[kOptions + f] = b[116 + f], q.at[kOptions + f] = b[122 + f];
+    for (int s = 0; s < kSlots; s++)
+        if ((q.code[s] == 0) != (q.at[s] == 0) || q.code[s] > kMaxValues) return false;
+    if (q.serial == 0) {
+        for (int s = 0; s < kSlots; s++)
+            if (q.code[s]) return false;
+    }
+    *out = q;
+    return true;
+}
+// The app's part of the mailbox (from kMailboxAskedAt): its mark, the serial, the version, the codes and the serials
+inline std::array<uint8_t, kMailboxTable> mailbox_table(const Requests& q) {
+    std::array<uint8_t, kMailboxTable> t{};
+    t[0] = q.serial ? 1 : 0, t[1] = static_cast<uint8_t>(q.serial), t[2] = kMailboxVersion;
+    for (int i = 0; i < kOptions; i++) t[4 + i] = q.code[i], t[4 + kOptions + i] = q.at[i];
+    for (int f = 0; f < kWheel; f++) t[4 + 2 * kOptions + f] = q.code[kOptions + f], t[4 + 2 * kOptions + kWheel + f] = q.at[kOptions + f];
+    return t;
+}
+
+// hfmodset: "HFMS", the version, 0, 0, 0, the zone, a CRC-32 of the 56 bytes before it
+inline std::vector<uint8_t> snapshot_bytes(const uint8_t* zone) {
+    std::vector<uint8_t> b(kSnapshotSize, 0);
+    std::memcpy(b.data(), "HFMS", 4);
+    b[4] = kFileVersion;
+    std::memcpy(&b[8], zone, kZone);
+    put32(&b[56], crc32(b.data(), 56));
+    return b;
+}
+inline bool parse_snapshot(const uint8_t* b, size_t size, uint8_t* zone) {
+    if (!b || size != static_cast<size_t>(kSnapshotSize) || std::memcmp(b, "HFMS", 4) != 0 || b[4] != kFileVersion ||
+        b[5] || b[6] || b[7] || get32(&b[56]) != crc32(b, 56))
+        return false;
+    std::memcpy(zone, &b[8], kZone);
+    return true;
+}
+
+// ---------------------------------------------------------------- what the page shows, and a save
+using Values = std::vector<int>;  // by slot: the place shown (-1: no row there)
+// Every row's value: the zone's choice (`zone` may be null: none), else the default; over it the requests the zone has
+// not seen
+inline Values shown(const Rows& r, const uint8_t* zone, const Requests& q) {
+    Values v(kSlots, -1);
+    if (!r.ok) return v;
+    const int mark = zone_mark(r, zone);
+    for (int s = 0; s < kSlots; s++) {
+        const Item* it = r.by_slot[s];
+        if (!it) continue;
+        const int kept = zone_place(r, *it, zone);
+        v[s] = kept >= 0 ? kept : it->def;
+        const int asked = q.code[s] - 1;
+        if (q.serial && asked >= 0 && asked < static_cast<int>(it->values.size()) && asked_since(q.at[s], mark, q.serial))
+            v[s] = asked;
+    }
+    return v;
+}
+inline Values defaults(const Rows& r) {
+    Values v(kSlots, -1);
+    if (!r.ok) return v;
+    for (int s = 0; s < kSlots; s++)
+        if (r.by_slot[s]) v[s] = r.by_slot[s]->def;
+    return v;
+}
+// A save: every row whose value went from `before` to another in `after` is asked again at the next serial; false when
+// nothing changed (the requests stay as they are)
+inline bool ask(const Rows& r, Requests& q, const Values& before, const Values& after) {
+    if (!r.ok || before.size() != static_cast<size_t>(kSlots) || after.size() != static_cast<size_t>(kSlots)) return false;
+    bool any = false;
+    const int serial = next_serial(q.serial);
+    for (int s = 0; s < kSlots; s++) {
+        const Item* it = r.by_slot[s];
+        if (!it || after[s] == before[s] || after[s] < 0 || after[s] >= static_cast<int>(it->values.size())) continue;
+        q.code[s] = static_cast<uint8_t>(after[s] + 1), q.at[s] = static_cast<uint8_t>(serial);
+        any = true;
+    }
+    if (any) q.serial = serial, q.signature = r.signature;
+    return any;
+}
+
+// Whether a row shows with the app's switches: each it needs is on (`on` answers by key)
+template <typename On>
+inline bool shows(const std::vector<std::string>& needs, On on) {
+    for (const std::string& n : needs)
+        if (!on(n)) return false;
+    return true;
+}
+
+// ---------------------------------------------------------------- the files
+inline bool read_bytes(const std::string& path, std::vector<uint8_t>* out, size_t most) {
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    out->clear();
+    uint8_t buf[4096];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) {
+        out->insert(out->end(), buf, buf + n);
+        if (out->size() > most) break;
+    }
+    std::fclose(f);
+    return out->size() <= most;
+}
+// Written whole or not at all: a temporary file, synced, renamed over the old one
+inline bool write_bytes(const std::string& path, const std::vector<uint8_t>& data) {
+    const std::string temp = path + ".tmp";
+    std::FILE* f = std::fopen(temp.c_str(), "wb");
+    if (!f) return false;
+    bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size() && std::fflush(f) == 0;
+#ifdef _WIN32
+    ok = ok && _commit(_fileno(f)) == 0;
+#else
+    ok = ok && fsync(fileno(f)) == 0;
+#endif
+    ok = (std::fclose(f) == 0) && ok;
+#ifdef _WIN32
+    if (ok) std::remove(path.c_str());
+#endif
+    if (ok) ok = std::rename(temp.c_str(), path.c_str()) == 0;
+    if (!ok) std::remove(temp.c_str());
+    return ok;
+}
+inline Rows read_rows(const std::string& path) {
+    std::vector<uint8_t> b;
+    if (!read_bytes(path, &b, kRowsMax)) {
+        Rows none;
+        none.error = "no rows file";
+        return none;
+    }
+    return parse_rows(std::string(b.begin(), b.end()));
+}
+
+// Where the files are: the launcher's mod folder (its rows file) and the save folder (it holds sdmc/), set by
+// android_main.cpp; empty: none (no section)
+struct Paths {
+    std::string mod_dir, save_root;
+};
+inline Paths& paths() {
+    static Paths p;
+    return p;
+}
+inline const char* const kExtdataIds[] = {"00001263", "00001261"};  // the American game's, the European game's
+// The extdata's user/ folders of the save folder that are there (the game made them)
+inline std::vector<std::string> user_dirs(const std::string& save_root) {
+    std::vector<std::string> out;
+    if (save_root.empty()) return out;
+    const std::string zeros = "00000000000000000000000000000000";
+    for (const char* id : kExtdataIds) {
+        const std::string dir = save_root + "/sdmc/Nintendo 3DS/" + zeros + "/" + zeros + "/extdata/00000000/" + id + "/user";
+        struct stat st {};
+        if (stat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) out.push_back(dir);
+    }
+    return out;
+}
+inline std::string rows_path() { return paths().mod_dir.empty() ? std::string() : paths().mod_dir + "/" + kRowsFile; }
+// The requests of the first good file of the save's folders (none: no file, or one made for other rows)
+inline Requests read_requests(uint32_t signature) {
+    Requests q;
+    q.signature = signature;
+    for (const std::string& dir : user_dirs(paths().save_root)) {
+        std::vector<uint8_t> b;
+        Requests found;
+        if (read_bytes(dir + "/" + kRequestFile, &b, kRequestSize) && parse_requests(b.data(), b.size(), signature, &found))
+            return found;
+    }
+    return q;
+}
+// Written in every folder; how many took it
+inline int write_requests(const Requests& q) {
+    int n = 0;
+    const std::vector<uint8_t> b = request_bytes(q);
+    for (const std::string& dir : user_dirs(paths().save_root)) n += write_bytes(dir + "/" + kRequestFile, b) ? 1 : 0;
+    return n;
+}
+inline bool read_snapshot(uint8_t* zone) {
+    for (const std::string& dir : user_dirs(paths().save_root)) {
+        std::vector<uint8_t> b;
+        if (read_bytes(dir + "/" + kSnapshotFile, &b, kSnapshotSize) && parse_snapshot(b.data(), b.size(), zone)) return true;
+    }
+    return false;
+}
+inline int write_snapshot(const uint8_t* zone) {
+    int n = 0;
+    const std::vector<uint8_t> b = snapshot_bytes(zone);
+    for (const std::string& dir : user_dirs(paths().save_root)) n += write_bytes(dir + "/" + kSnapshotFile, b) ? 1 : 0;
+    return n;
+}
+
+// ---------------------------------------------------------------- the game's side (heavenfall_modset_live.cpp)
+// What the mailbox held at the last two frames that agreed: `running` once the game's frames fill it (the mod's code
+// runs), `character` while a character is loaded (`zone` is theirs, after the requests it has had)
+struct Live {
+    bool running = false, character = false;
+    std::array<uint8_t, kZone> zone{};
+};
+Live live_snapshot();
+// The requests the mailbox holds from now on (a save of the page, written in hfmodreq too)
+void live_set(const Requests& q);
+
+}  // namespace hfms
