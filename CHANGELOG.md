@@ -13,8 +13,11 @@
 - Changed by you lists the settings you changed, each with a way back to its default.
 - A Heavenfall page has Single Screen Mode, HUD size (100 to 60 %), Layered Gear, the Jukebox and Cheats.
 - Layered Gear, the Jukebox and Cheats change at the game's next start, with nothing to build.
+- It also switches Unlock by rank, the Exchange, quality of life, MH XX's songs and Skip the prologue.
+- Its Mod Settings page has the game's Mod Settings rows; a change there reaches every character.
 - Single Screen Mode and HUD size use another version of the mod, set up by "Apply your Heavenfall options".
 - The app's settings that Heavenfall also has are greyed and say where Heavenfall sets them.
+- With Heavenfall, the right stick is the game's C-stick, so the Radial Menu and Better Camera work.
 - The app's cheat codes page is hidden while Heavenfall is installed.
 - The Lock-on ring has a switch of its own (Controls).
 - "Skip this update" keeps what you have; the first screen says first what an update costs.
@@ -794,8 +797,11 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Cambiado por ti lista los ajustes que cambiaste, cada uno con su vuelta al valor de fábrica.
 - Una página Heavenfall tiene el Modo de pantalla única, el tamaño del HUD (100 a 60 %), Equipo superpuesto, la Gramola y los Trucos.
 - Equipo superpuesto, la Gramola y los Trucos cambian al siguiente arranque del juego, sin armar nada.
+- También activa o desactiva el desbloqueo por rango, el Intercambio, la comodidad, la música de MH XX y Saltar el prólogo.
+- Su página Mod Settings tiene las filas de Mod Settings del juego; un cambio ahí llega a todos los personajes.
 - El Modo de pantalla única y el tamaño del HUD usan otra versión del mod, que prepara "Aplicar tus opciones de Heavenfall".
 - Los ajustes de la app que Heavenfall también tiene salen en gris y dicen dónde los pone Heavenfall.
+- Con Heavenfall, la palanca derecha es la palanca C del juego: funcionan la rueda de objetos y Better Camera.
 - La página de códigos de trucos de la app se oculta mientras Heavenfall está instalado.
 - El anillo de fijar objetivo tiene su propio interruptor (Controles).
 - "Saltar esta actualización" deja lo que tienes; la primera pantalla dice antes lo que cuesta una actualización.
