@@ -28,6 +28,7 @@
 #include "mh4n/host.h"
 #include "town.h"
 #include "weapon_tree_ui.h"
+#include "yield_table.h"  // heavenfall: Heavenfall's mod takes the right stick as the C-stick (B187)
 #include "padmap.h"
 #include "settings_panel.h"
 #include "touch.h"
@@ -1385,12 +1386,17 @@ ControlsInput controls_input(std::uint32_t game_frame) {
     // without the Circle Pad Pro), else the C-stick
     const float m = std::hypot(right.x, right.y);
     const bool hook = Port::Hooks::CameraTurnActive();
+    // BEGIN heavenfall (B187): with Heavenfall's code mod on the stick, the keys and the mouse are the game's C-stick, which
+    // the Radial Menu, Better Camera and Camera Speed read; the port's turn never replaces it (yield_table.h)
+    const bool turn_stick = Port::Yield::TurnsPortCamera(Port::Yield::Source::Stick, hook, g_set.cstick, Port::Yield::On());
+    const bool turn_drag = Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, hook, g_set.cstick, Port::Yield::On());
+    // END heavenfall
     if (g_debug && m > 0) {
         static int said = -1;
-        if (said != (int)hook) std::fprintf(stderr, "[Info] Controls: the right stick %s\n", hook ? "turns the camera (the port's hook)" : "is the C-stick (no camera takes the hook's turn here)");
-        said = hook;
+        if (said != (int)turn_stick) std::fprintf(stderr, "[Info] Controls: the right stick %s\n", turn_stick ? "turns the camera (the port's hook)" : "is the C-stick (no camera takes the hook's turn here)");
+        said = turn_stick;
     }
-    if (!g_set.cstick && hook) {
+    if (turn_stick) {
         if (m > 0 && dt > 0) {
             const float k = std::pow(m, kCurve) / m * g_set.speed * dt;
             out.cam_yaw = right.x * k * kYawSpeed * (g_set.invert_x ? -1.0f : 1.0f);
@@ -1399,7 +1405,7 @@ ControlsInput controls_input(std::uint32_t game_frame) {
     } else {
         out.cstick_x = units(right.x), out.cstick_y = units(right.y);
     }
-    mouse_camera(hook, dt, out);
+    mouse_camera(turn_drag, dt, out);  // heavenfall (B187): the port's turn only while Heavenfall's mod is off
     script_input(game_frame, out);
     g_out_buttons = out.buttons;
     return out;

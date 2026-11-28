@@ -47,7 +47,11 @@ public class YieldTest {
      *  of view. */
     private static final Set<String> NAMED = new HashSet<>(Arrays.asList(
             "hud_size", "damage_numbers", "monsters_on_map", "weapon_tree", "qol_hold_gather", "gather_all",
-            "rewards_send_all", "qol_flex_cancel", "qol_sharpen_cancel", "qol_rewards_no_limit", "skip_end", "fov"));
+            "rewards_send_all", "qol_flex_cancel", "qol_sharpen_cancel", "qol_rewards_no_limit", "skip_end", "fov",
+            "RightStick"));
+
+    /** The table's keys the app's own controls read (mh4u-app.ini, through TurnsPortCamera), not the hooks (B187). */
+    private static final Set<String> APP_KEYS = new HashSet<>(Arrays.asList("RightStick"));
 
     /** What the app keeps (the player: its frame rate, bloom and 3D stay), and the ones with no Heavenfall twin. */
     private static final String[] KEPT = {"fps", "refresh_rate", "bloom", "motion_blur", "depth_of_field", "stereo_3d",
@@ -108,6 +112,10 @@ public class YieldTest {
         // its key (it would not be greyed).
         String hooks = hooksSources(), panel = panelSources(), live = read("app_native/game_options.cpp");
         for (Entry e : table()) {
+            if (APP_KEYS.contains(e.key)) {
+                assertTrue(e.row + " is not a row of the panel", panel.contains("\"" + e.row + "\""));
+                continue;
+            }
             assertTrue(e.key + " is not read by the hooks", hooks.contains("\"" + e.key + "\""));
             if (e.row.startsWith("show_")) {
                 // (a touch button's row: "show_" + TOUCH_BUTTONS' key)
@@ -137,8 +145,9 @@ public class YieldTest {
             boolean size = e.key.equals("hud_size") || e.key.equals("fov");
             if (e.key.equals("hud_size")) assertEquals("100", e.neutral);
             else if (e.key.equals("fov")) assertEquals("1", e.neutral);
+            else if (e.key.equals("RightStick")) assertEquals("cstick", e.neutral);
             else assertEquals(e.key, "off", e.neutral);
-            assertTrue(size || e.neutral.equals("off"));
+            assertTrue(size || e.neutral.equals("off") || e.key.equals("RightStick"));
         }
     }
 
@@ -178,6 +187,47 @@ public class YieldTest {
         assertTrue(read("app_native/content.cpp").contains("m.on && m.code && content_mod_is_launcher(m.name)"));
         // the layout editor's own reading of the HUD size (touch.cpp hud_load) is the game's too: size 1
         assertTrue(read("app_native/touch.cpp").contains("if (Port::Yield::On()) hs = 100.0f;"));
+    }
+
+    @Test
+    public void theRightStickMouseDragAndGyroGoThroughTheRoutingFunction() throws Exception {
+        // Catches B187: the Radial Menu could not be aimed because the app's right stick (Camera) turned the port's camera
+        // instead of the game's C-stick, with Heavenfall on. Every source that feeds the port's camera turn asks
+        // Port::Yield::TurnsPortCamera, so with Heavenfall on none of them does.
+        String controls = read("app_native/controls.cpp"), touch = read("app_native/touch.cpp");
+        assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Stick, hook, g_set.cstick, Port::Yield::On())"));
+        assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, hook, g_set.cstick, Port::Yield::On())"));
+        assertTrue(touch.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, Port::Hooks::CameraTurnActive(), false, Port::Yield::On())"));
+        // no other place adds to the port's camera turn
+        assertEquals(1, count(controls, "out.cam_yaw = "));
+        assertEquals(1, count(touch, "out.cam_yaw += "));
+    }
+
+    private static int count(String text, String part) {
+        int n = 0;
+        for (int at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) n++;
+        return n;
+    }
+
+    @Test
+    public void theGamesCirclePadProOptionIsForcedOnByTheHookWithHeavenfall() throws Exception {
+        // Catches B187's second half: the C-stick reaches the game only through its extra pad, which it starts only with its
+        // Circle Pad Pro option on (off by default), so a player with it off lost the camera, the drag and the gyro once they
+        // all became the C-stick. The hook on the button-layout read (0x2B0174) must be in all three tables the library is built
+        // from, be a function start of the function table, answer through the table's functions, and ZL and ZR stay the app's.
+        String hookPoints = read("mh4n/config/hooks.txt"), addresses = read("mh4n/config/port_addresses.txt");
+        String hooks = read("mh4n/port/src/hooks.cpp"), functions = read("mh4n/config/functions.tsv");
+        assertTrue(Pattern.compile("(?m)^0x002b0174 sGameControl::extraPadLayout\s").matcher(hookPoints).find());
+        assertTrue(Pattern.compile("(?m)^0x002b0174 hook:sGameControl::extraPadLayout\s").matcher(addresses).find());
+        assertTrue(hooks.contains("{0x002b0174, \"sGameControl::extraPadLayout\", ExtraPadLayout}"));
+        assertTrue("0x002b0174 must start a function", Pattern.compile("(?m)^0x002b0174\t").matcher(functions).find());
+        assertTrue(hooks.contains("Port::Yield::ExtraPadConfig(answer, yield)"));
+        assertTrue(hooks.contains("Port::Yield::ExtraPadForced(answer, yield)"));
+        String main = read("app_native/android_main.cpp");
+        int host = main.indexOf("Port::Hooks::SetHostTriggers(in.zl, in.zr);");
+        int mask = main.indexOf("in.zl = Port::Yield::TriggerToGame(in.zl, Port::Hooks::ExtraPadForced());");
+        assertTrue("the port's own buttons see ZL and ZR before they are kept from the game", host > 0 && mask > host);
+        assertTrue(main.contains("in.zr = Port::Yield::TriggerToGame(in.zr, Port::Hooks::ExtraPadForced());"));
     }
 
     @Test

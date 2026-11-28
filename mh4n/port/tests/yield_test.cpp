@@ -49,11 +49,53 @@ void table_is_well_formed() {
     for (const Y::Entry& e : Y::kTable) {
         ok = ok && keys.insert(e.key).second && rows.insert(e.row).second;
         ok = ok && *e.key && *e.neutral && *e.row && *e.place_en && *e.place_es;
-        ok = ok && (!std::strcmp(e.neutral, "off") || !std::strcmp(e.neutral, "100") || !std::strcmp(e.neutral, "1"));
+        ok = ok && (!std::strcmp(e.neutral, "off") || !std::strcmp(e.neutral, "100") || !std::strcmp(e.neutral, "1") ||
+                    !std::strcmp(e.neutral, "cstick"));
         ok = ok && std::strcmp(e.place_en, e.place_es) != 0;  // (a place named in both languages)
     }
     report("the table lists each key and row once, with its neutral value and its place in both languages", ok);
-    report("the table has the twelve rows the player named", sizeof Y::kTable / sizeof Y::kTable[0] == 12);
+    report("the table has the twelve rows the player named and the right stick", sizeof Y::kTable / sizeof Y::kTable[0] == 13);
+}
+
+// B187: the right stick's row yields with its three followers (the camera's speed and its two inverts), which mean
+// something only while the port turns the camera; the place is the Better Camera page of Heavenfall's Mod Settings
+void right_stick_row_yields_with_its_followers() {
+    const Y::Entry* e = Y::Find("RightStick");
+    report("the right stick is a row of the table that takes the C-stick", e && !std::strcmp(e->neutral, "cstick") &&
+                                                                              !std::strcmp(e->row, "RightStick"));
+    report("its place names Heavenfall's Better Camera in both languages",
+           e && std::strstr(e->place_en, "Camera, Better Camera") && std::strstr(e->place_es, "Cámara, Cámara mejorada"));
+    bool ok = true;
+    for (const char* row : {"StickSpeed", "InvertX", "InvertY"}) ok = ok && Y::FindRow(row) == e && e != nullptr;
+    report("the stick's speed and its two inverts follow it", ok);
+    Y::SetOn(true);
+    report("with Heavenfall the setting reads as the C-stick whatever the player set",
+           Y::Apply("RightStick", "camera") == "cstick");
+    Y::SetOn(false);
+    report("without it the setting is the player's", Y::Apply("RightStick", "camera") == "camera");
+}
+
+// B187: where the right stick, the keys, the mouse, the touch drag and the gyro go. The port's camera turn only while the
+// game's camera hook runs, the player chose Camera for the stick and Heavenfall is off; with Heavenfall on all of them
+// are the game's C-stick (the Radial Menu, Better Camera and Camera Speed read only that)
+void routing_of_the_camera_turn() {
+    using Y::Source;
+    auto camera = [](Source s, bool hook, bool cstick, bool yield) { return Y::TurnsPortCamera(s, hook, cstick, yield); };
+    report("stick on Camera, hook running, no Heavenfall: the port's camera", camera(Source::Stick, true, false, false));
+    report("stick on Camera, hook running, Heavenfall on: the C-stick (the break: the Radial Menu could not be aimed)",
+           !camera(Source::Stick, true, false, true));
+    report("stick on C-stick: never the port's camera", !camera(Source::Stick, true, true, false));
+    report("no hook (a menu, a town): the C-stick", !camera(Source::Stick, false, false, false));
+    report("the mouse and the touch drag turn the camera without Heavenfall, whatever the stick's setting",
+           camera(Source::Drag, true, false, false) && camera(Source::Drag, true, true, false));
+    report("the mouse, the drag and the gyro go as the C-stick with Heavenfall",
+           !camera(Source::Drag, true, false, true) && !camera(Source::Drag, true, true, true));
+    report("the drag without the hook is the C-stick", !camera(Source::Drag, false, false, false));
+    // every combination: with Heavenfall on, the port's camera never turns
+    bool never = true;
+    for (int bits = 0; bits < 8; bits++)
+        for (Source s : {Source::Stick, Source::Drag}) never = never && !camera(s, bits & 1, bits & 2, true);
+    report("with Heavenfall on nothing turns the port's camera", never);
 }
 
 void followers_follow_a_listed_leader() {
@@ -65,12 +107,33 @@ void followers_follow_a_listed_leader() {
                Y::FindRow("fps") == nullptr && Y::FindRow("LockOn") == nullptr);
 }
 
+// B187, the game's own Circle Pad Pro option (settings + 0x7D; off by default): the game starts its extra pad, the only way
+// the C-stick reaches it, only when its answer to "which button layout" (0x2B0174) is not 0xFF. With Heavenfall on the answer
+// 0xFF becomes layout 0 (ZL and ZR as L and R) so the C-stick always arrives; any other answer is the player's own
+void extra_pad_is_always_on_with_heavenfall() {
+    report("the game's option off (0xFF) with Heavenfall: the default layout, so the game starts its extra pad",
+           Y::ExtraPadConfig(0xFF, true) == 0 && Y::ExtraPadForced(0xFF, true));
+    report("the game's option on keeps the player's layout, whatever Heavenfall says",
+           Y::ExtraPadConfig(0, true) == 0 && Y::ExtraPadConfig(1, true) == 1 && Y::ExtraPadConfig(2, true) == 2 &&
+               Y::ExtraPadConfig(3, true) == 3 && !Y::ExtraPadForced(2, true));
+    report("without Heavenfall the answer is the game's, the option off included (the break: a player without the mod "
+           "would get an extra pad)",
+           Y::ExtraPadConfig(0xFF, false) == 0xFF && Y::ExtraPadConfig(1, false) == 1 && !Y::ExtraPadForced(0xFF, false));
+    // ZL and ZR: with the extra pad forced they stay the app's own (the kick, target and skip buttons); the game would take
+    // them as L and R, which nobody asked for with its option off
+    report("a forced extra pad keeps ZL and ZR out of the game, a real one passes them",
+           !Y::TriggerToGame(true, true) && Y::TriggerToGame(true, false) && !Y::TriggerToGame(false, false));
+}
+
 }  // namespace
 
 int main() {
     passes_through_without_the_mod();
     takes_the_neutral_value_with_the_mod();
     table_is_well_formed();
+    right_stick_row_yields_with_its_followers();
+    routing_of_the_camera_turn();
+    extra_pad_is_always_on_with_heavenfall();
     followers_follow_a_listed_leader();
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed;

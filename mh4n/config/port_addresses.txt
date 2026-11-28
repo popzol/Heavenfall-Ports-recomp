@@ -114,6 +114,7 @@
 0x00288f4c hook:PanelManager::isTapped          # hooks.cpp
 0x00694c98 hook:sMhPad::update                  # hooks.cpp
 0x00bfcfd8 hook:sMhCamera::turnByInput          # hooks.cpp
+0x002b0174 hook:sGameControl::extraPadLayout    # hooks.cpp (heavenfall, B187)
 0x0065c18c hook:aQuest::playing                 # hooks.cpp
 0x00ae65a4 hook:nLayout::objectConstants        # hooks.cpp
 0x00b92e24 hook:QuestHud::updatePanels          # hooks.cpp
