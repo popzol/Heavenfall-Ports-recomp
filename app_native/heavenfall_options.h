@@ -4,11 +4,14 @@
 // and on how a variant is named (Variants.java); a JVM test reads this header and fails when they differ.
 //
 //   <files>/heavenfall_options.json:
-//   {"format":1,"single_screen":true,"hud_size":100,"layered_gear":true,"jukebox":true,"cheats":false}
+//   {"format":1,"single_screen":true,"hud_size":100,"layered_gear":true,"jukebox":true,"cheats":false,
+//    "layered_by_rank":true,"rare_exchange":true,"jukebox_xx":true,"skip_intro":false,"quality_of_life":true}
 //
 // Single Screen Mode and the HUD size are in the mod itself: they need another version of it (a variant of the set,
-// applied by Home). Layered Gear, the Jukebox and Cheats are read by the game at its start from two small files in its extra
-// data that the Java side writes from this file (HeavenfallFlags.java).
+// applied by Home). The others (Layered Gear, its unlocking by rank, the Rare Materials Exchange, the Jukebox, MH XX's songs,
+// skipping the prologue, the quality-of-life options, Cheats) are read by the game at its start from two small files in its
+// extra data that the Java side writes from this file (HeavenfallFlags.java). Each starts as Heavenfall Beta's installer has
+// it; the game turns off what depends on a switch that is off (needs(), which the page greys).
 #pragma once
 
 #include <cerrno>
@@ -38,12 +41,35 @@ struct Options {
     bool single_screen = true;
     int hud_size = kHudDefault;  // kept while Single Screen is off: it has no effect then
     bool layered_gear = true, jukebox = true, cheats = false;
+    bool layered_by_rank = true, rare_exchange = true, jukebox_xx = true, skip_intro = false, quality_of_life = true;
+    // the options the game reads at its start (all but Single Screen and the HUD size) are the same
+    bool same_run_time(const Options& o) const {
+        return layered_gear == o.layered_gear && jukebox == o.jukebox && cheats == o.cheats &&
+               layered_by_rank == o.layered_by_rank && rare_exchange == o.rare_exchange && jukebox_xx == o.jukebox_xx &&
+               skip_intro == o.skip_intro && quality_of_life == o.quality_of_life;
+    }
     bool operator==(const Options& o) const {
-        return single_screen == o.single_screen && hud_size == o.hud_size && layered_gear == o.layered_gear &&
-               jukebox == o.jukebox && cheats == o.cheats;
+        return single_screen == o.single_screen && hud_size == o.hud_size && same_run_time(o);
     }
     bool operator!=(const Options& o) const { return !(*this == o); }
 };
+
+// A change of the options the game reads at its start: it applies when the game starts again
+inline bool run_time_differs(const Options& a, const Options& b) { return !a.same_run_time(b); }
+
+// What a run-time switch waits on: nothing when it acts, else the switch (or the mod's set) that turns it off in the game
+// (docs/install/android_app.md in Heavenfall, "What depends on what"). The page greys a row that waits on something.
+enum class Needs { nothing, layered_gear, quality_of_life, jukebox, xx_set };
+inline Needs layered_by_rank_needs(const Options& o) { return o.layered_gear ? Needs::nothing : Needs::layered_gear; }
+inline Needs rare_exchange_needs(const Options& o) { return o.layered_gear ? Needs::nothing : Needs::layered_gear; }
+inline Needs jukebox_needs(const Options& o) { return o.quality_of_life ? Needs::nothing : Needs::quality_of_life; }
+inline Needs skip_intro_needs(const Options& o) { return o.quality_of_life ? Needs::nothing : Needs::quality_of_life; }
+// MH XX's songs: only a set made with MH XX has them (installed.json's "xx")
+inline Needs jukebox_xx_needs(const Options& o, bool xx_set) {
+    if (!xx_set) return Needs::xx_set;
+    if (!o.quality_of_life) return Needs::quality_of_life;
+    return o.jukebox ? Needs::nothing : Needs::jukebox;
+}
 
 inline bool valid_hud(int percent) {
     for (int size : kHudSizes)
@@ -74,6 +100,17 @@ inline std::string installed_variant(const std::string& installed_json) {
     return name;
 }
 
+// Whether installed.json says its set was made with MH XX ("xx": true; Installed.java), the only sets with MH XX's songs
+inline bool installed_xx(const std::string& installed_json) {
+    const std::string key = "\"xx\"";
+    size_t at = installed_json.find(key);
+    if (at == std::string::npos) return false;
+    at = installed_json.find(':', at + key.size());
+    if (at == std::string::npos) return false;
+    at = installed_json.find_first_not_of(" \t\r\n", at + 1);
+    return at != std::string::npos && installed_json.compare(at, 4, "true") == 0;
+}
+
 // The mod installed is of another variant than the options need: the page says so, and Home offers to apply them
 inline bool needs_other_version(const Options& o, const std::string& installed_variant_name) { return variant(o) != installed_variant_name; }
 
@@ -93,11 +130,16 @@ inline std::string& files_dir() {
 inline std::string options_path() { return files_dir() + "/" + kFile; }
 inline std::string installed_path() { return files_dir() + "/heavenfall/installed.json"; }
 
+inline const char* json_bool(bool on) { return on ? "true" : "false"; }
+
 inline std::string to_json(const Options& o) {
-    char text[200];
-    std::snprintf(text, sizeof text, "{\"format\":%d,\"single_screen\":%s,\"hud_size\":%d,\"layered_gear\":%s,\"jukebox\":%s,\"cheats\":%s}",
-                  kFormat, o.single_screen ? "true" : "false", o.hud_size, o.layered_gear ? "true" : "false",
-                  o.jukebox ? "true" : "false", o.cheats ? "true" : "false");
+    char text[400];
+    std::snprintf(text, sizeof text,
+                  "{\"format\":%d,\"single_screen\":%s,\"hud_size\":%d,\"layered_gear\":%s,\"jukebox\":%s,\"cheats\":%s,"
+                  "\"layered_by_rank\":%s,\"rare_exchange\":%s,\"jukebox_xx\":%s,\"skip_intro\":%s,\"quality_of_life\":%s}",
+                  kFormat, json_bool(o.single_screen), o.hud_size, json_bool(o.layered_gear), json_bool(o.jukebox),
+                  json_bool(o.cheats), json_bool(o.layered_by_rank), json_bool(o.rare_exchange), json_bool(o.jukebox_xx),
+                  json_bool(o.skip_intro), json_bool(o.quality_of_life));
     return text;
 }
 
@@ -128,6 +170,11 @@ inline Options parse(const std::string& json) {
     flag("layered_gear", o.layered_gear);
     flag("jukebox", o.jukebox);
     flag("cheats", o.cheats);
+    flag("layered_by_rank", o.layered_by_rank);
+    flag("rare_exchange", o.rare_exchange);
+    flag("jukebox_xx", o.jukebox_xx);
+    flag("skip_intro", o.skip_intro);
+    flag("quality_of_life", o.quality_of_life);
     const std::string hud = value_of(json, "hud_size");
     if (!hud.empty()) {
         char* end = nullptr;
@@ -158,6 +205,12 @@ inline Options read(const std::string& path) {
 inline std::string installed_variant_now() {
     std::string text;
     return read_text(installed_path(), &text) ? installed_variant(text) : std::string();
+}
+
+// Whether the set installed now was made with MH XX (false without installed.json)
+inline bool installed_xx_now() {
+    std::string text;
+    return read_text(installed_path(), &text) && installed_xx(text);
 }
 
 // Written whole or not at all: a temporary file, fsync, rename over the old one

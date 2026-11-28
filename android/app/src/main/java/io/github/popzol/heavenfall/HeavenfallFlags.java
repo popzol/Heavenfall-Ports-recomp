@@ -6,18 +6,22 @@ import java.io.RandomAccessFile;
 
 /**
  * The two small files the game reads at its start, in its extra data ({@code .../extdata/00000000/<00001263 or
- * 00001261>/user/}), from the options: {@code hfcheat} (Cheats allowed) and {@code hfoption} (the bits of what is turned
- * off: bit 0 Layered Gear, bit 1 Jukebox). 16 bytes each: a magic, then three little-endian words (version 1, the
- * value, 0). A file is written only when the folder {@code user/} is there (the game has made its extra data; before
- * that the game finds nothing and everything it asks for is off), in place or made, never deleted: a missing, short or
- * foreign file means Cheats off and nothing turned off.
+ * 00001261>/user/}), from the options: {@code hfcheat} (Cheats allowed) and {@code hfoption} (the options turned off
+ * and those turned on, each from its default). 16 bytes each: a magic, then three little-endian words: {@code hfcheat}
+ * version 1, allowed, 0; {@code hfoption} version 1, the off bits, the on bits (Heavenfall's docs/install/android_app.md,
+ * "Heavenfall's options at run time"). A file is written only when the folder {@code user/} is there (the game has made
+ * its extra data; before that the game finds nothing and everything it asks for is off), in place or made, never
+ * deleted: a missing, short or foreign file means Cheats off and every other option at its default.
  */
 public final class HeavenfallFlags {
     public static final String CHEAT_FILE = "hfcheat";
     public static final String OPTION_FILE = "hfoption";
     public static final int SIZE = 16;
-    /** The off bits of {@code hfoption}. */
-    public static final int OFF_LAYERED_GEAR = 1, OFF_JUKEBOX = 2;
+    /** The off bits of {@code hfoption} (its third word): options that start on (Heavenfall's core/save/files.py). */
+    public static final int OFF_LAYERED_GEAR = 0x01, OFF_JUKEBOX = 0x02, OFF_BY_RANK = 0x04, OFF_EXCHANGE = 0x08,
+            OFF_XX_SONGS = 0x10, OFF_QUALITY_OF_LIFE = 0x20;
+    /** The on bits of {@code hfoption} (its last word): options that start off. */
+    public static final int ON_SKIP_INTRO = 0x01;
     /** The game's extra data folders: the American game's and the European game's. */
     public static final String[] EXTDATA_IDS = {"00001263", "00001261"};
 
@@ -26,19 +30,32 @@ public final class HeavenfallFlags {
 
     /** {@code hfcheat}: "HFCH", 1, allowed (1 or 0), 0. */
     public static byte[] cheatBytes(boolean allowed) {
-        return bytes("HFCH", allowed ? 1 : 0);
+        return bytes("HFCH", allowed ? 1 : 0, 0);
     }
 
-    /** {@code hfoption}: "HFOP", 1, the bits turned off, 0. */
-    public static byte[] optionBytes(boolean layeredGear, boolean jukebox) {
-        return bytes("HFOP", (layeredGear ? 0 : OFF_LAYERED_GEAR) | (jukebox ? 0 : OFF_JUKEBOX));
+    /** The off bits of {@code o}: each switch that starts on and is off. */
+    public static int offBits(HeavenfallOptions o) {
+        return (o.layeredGear ? 0 : OFF_LAYERED_GEAR) | (o.jukebox ? 0 : OFF_JUKEBOX) | (o.layeredByRank ? 0 : OFF_BY_RANK)
+                | (o.rareExchange ? 0 : OFF_EXCHANGE) | (o.jukeboxXx ? 0 : OFF_XX_SONGS)
+                | (o.qualityOfLife ? 0 : OFF_QUALITY_OF_LIFE);
     }
 
-    private static byte[] bytes(String magic, int word) {
+    /** The on bits of {@code o}: each switch that starts off and is on. */
+    public static int onBits(HeavenfallOptions o) {
+        return o.skipIntro ? ON_SKIP_INTRO : 0;
+    }
+
+    /** {@code hfoption}: "HFOP", 1, the off bits, the on bits. */
+    public static byte[] optionBytes(HeavenfallOptions options) {
+        return bytes("HFOP", offBits(options), onBits(options));
+    }
+
+    private static byte[] bytes(String magic, int word, int last) {
         byte[] out = new byte[SIZE];
         for (int i = 0; i < 4; i++) out[i] = (byte) magic.charAt(i);
-        out[4] = 1;            // the version, a little-endian word
-        out[8] = (byte) word;  // the value
+        out[4] = 1;              // the version, a little-endian word
+        out[8] = (byte) word;    // the value (the low byte of its word: the game reads no more)
+        out[12] = (byte) last;   // the last word (hfcheat's is 0)
         return out;
     }
 
@@ -53,7 +70,7 @@ public final class HeavenfallFlags {
             File user = new File(new File(extdataRoot, id), "user");
             if (!user.isDirectory()) continue;
             boolean cheat = put(new File(user, CHEAT_FILE), cheatBytes(options.cheats));
-            boolean option = put(new File(user, OPTION_FILE), optionBytes(options.layeredGear, options.jukebox));
+            boolean option = put(new File(user, OPTION_FILE), optionBytes(options));
             if (cheat && option) written++;
         }
         return written;

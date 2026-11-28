@@ -1079,10 +1079,8 @@ void set_network(const Draft& d) {
 }
 
 bool dirty() { return !(s.draft == s.saved); }
-// heavenfall (A16): Layered Gear, the Jukebox and Cheats are read by the game when it starts
-bool hf_run_time_differs(const hfopt::Options& a, const hfopt::Options& b) {
-    return a.layered_gear != b.layered_gear || a.jukebox != b.jukebox || a.cheats != b.cheats;
-}
+// heavenfall (A16): the options the game reads when it starts (heavenfall_options.h)
+bool hf_run_time_differs(const hfopt::Options& a, const hfopt::Options& b) { return hfopt::run_time_differs(a, b); }
 // What needs the game to start again: the widescreen, the 3D resolution, the GPU driver, the mods
 bool cold_differs(const Draft& a, const Draft& b) {
     return a.widescreen != b.widescreen || a.scale != b.scale || a.driver != b.driver || a.mods != b.mods ||
@@ -4288,6 +4286,29 @@ void hf_grey(Row& r) {  // (as yield_mark's: a row that has no effect now)
     r.toggle = -1, r.number = false, r.menu = false, r.arrow = false;
     r.adjust = nullptr, r.activate = nullptr, r.slide = nullptr;
 }
+// (R4) Whether the set installed was made with MH XX (installed.json's "xx"), read at most every 2 s as the variant
+bool hf_installed_xx() {
+    static bool xx;
+    static Uint64 read_at;
+    const Uint64 now = SDL_GetTicks();
+    if (!read_at || now - read_at > 2000) xx = hfopt::installed_xx_now(), read_at = now;
+    return xx;
+}
+// (R4) A switch the game reads at its start; greyed, with what turns it off, while it waits on another (hfopt::Needs)
+void hf_switch(std::vector<Row>& r, const char* id, const char* title, bool* value, hfopt::Needs needs, const char* help) {
+    add_bool(r, id, title, value);
+    r.back().help = std::string(help) + " " + say("Applies when the game starts again.", "Se aplica cuando el juego vuelve a iniciarse.");
+    if (needs == hfopt::Needs::nothing) return;
+    hf_grey(r.back());
+    switch (needs) {
+        case hfopt::Needs::layered_gear: r.back().value = say("Off with Layered Gear", "Apagado con el Equipo superpuesto"); break;
+        case hfopt::Needs::quality_of_life:
+            r.back().value = say("Off with Other and quality of life", "Apagado con Otros y calidad de vida");
+            break;
+        case hfopt::Needs::jukebox: r.back().value = say("Off with the Jukebox", "Apagado con la Caja de música"); break;
+        default: r.back().value = say("Needs MH XX added to Heavenfall", "Necesita MH XX añadido a Heavenfall"); break;
+    }
+}
 void heavenfall_rows(std::vector<Row>& r) {
     hfopt::Options& o = s.draft.hf;
     add_bool(r, "hf.single", "Single Screen Mode", &o.single_screen);
@@ -4322,17 +4343,48 @@ void heavenfall_rows(std::vector<Row>& r) {
     r.back().help = say("The Smithy's Layered Gear line: looks bought with materials and money, worn without changing what you wear.",
                         "La línea de Equipo superpuesto de la herrería: aspectos comprados con materiales y dinero, que se llevan "
                         "sin cambiar lo que llevas puesto.");
-    add_bool(r, "hf.jukebox", "Jukebox", &o.jukebox);
-    r.back().help = say("The Housekeeper's Jukebox: pick one song of the game's music to play.",
-                        "La Caja de música del Ayudante: elige una canción de la música del juego.");
+    hf_switch(r, "hf.by_rank", say("Unlock by rank", "Desbloquear por rango"), &o.layered_by_rank, hfopt::layered_by_rank_needs(o),
+              say("Low rank looks and the Wyporium's new trades are there from the start; high rank ones come after the Hall's "
+                  "3-star urgent quest (or the Caravan's 7-star one); G rank ones after the urgent quest that opens Dundorma. Off: "
+                  "every look and trade is there from the start.",
+                  "Los aspectos de rango bajo y los trueques nuevos del Wyporio están desde el principio; los de rango alto, tras la "
+                  "misión urgente de 3 estrellas del Gremio (o la de 7 estrellas de la Caravana); los de rango G, tras la urgente "
+                  "que abre Dundorma. Apagado: todos los aspectos y trueques están desde el principio."));
+    hf_switch(r, "hf.exchange", say("Rare Materials Exchange", "Canjear raros"), &o.rare_exchange, hfopt::rare_exchange_needs(o),
+              say("The Wyporium's Rare Materials Exchange line: hand over items the monsters drop to get a monster's rare material, "
+                  "for Layered Gear.",
+                  "La línea «Canjear raros» del Wyporio: entrega objetos que sueltan los monstruos para conseguir el material raro de "
+                  "un monstruo, para el Equipo superpuesto."));
+    hf_switch(r, "hf.qol", say("Other and quality of life", "Otros y calidad de vida"), &o.quality_of_life, hfopt::Needs::nothing,
+              say("Holding A, fast text, the camera's options, the item boxes, damage numbers and the other options of Mod Settings "
+                  "(START menu) that the mod adds, with the Radial Menu, the Jukebox and skipping the prologue. Off: the game stays "
+                  "as the original in all of them and Mod Settings does not show their options.",
+                  "Mantener A, el texto rápido, las opciones de la cámara, las cajas de objetos, los números de daño y las demás "
+                  "opciones que el mod añade a Ajustes del mod (menú START), con el Menú radial, la Caja de música y saltar el "
+                  "prólogo. Apagado: el juego queda como el original en todo esto y Ajustes del mod no muestra sus opciones."));
+    hf_switch(r, "hf.jukebox", tr("Jukebox"), &o.jukebox, hfopt::jukebox_needs(o),
+              say("The Housekeeper's Jukebox: pick one song of the game's music to play.",
+                  "La Caja de música del Ayudante: elige una canción de la música del juego."));
+    hf_switch(r, "hf.jukebox_xx", say("MH XX's songs", "Canciones de MH XX"), &o.jukebox_xx,
+              hfopt::jukebox_xx_needs(o, hf_installed_xx()),
+              say("With MH XX added to Heavenfall, the Jukebox also has its monster, area, town and hall themes, in categories of "
+                  "their own.",
+                  "Con MH XX añadido a Heavenfall, la Caja de música también tiene sus temas de monstruos, zonas, pueblos y salas, "
+                  "en categorías propias."));
+    hf_switch(r, "hf.skip_intro", say("Skip the prologue", "Saltar el prólogo"), &o.skip_intro, hfopt::skip_intro_needs(o),
+              say("A new character starts on arriving in Val Habar, without the prologue on the sand ship. It gets what the prologue "
+                  "gave (1500z and the starting armor, worn). Characters made before do not change.",
+                  "Un personaje nuevo empieza al llegar a Val Habar, sin el prólogo en el barco de arena. Recibe lo que daba el "
+                  "prólogo (1500z y la armadura inicial puesta). Los personajes creados antes no cambian."));
     add_bool(r, "hf.cheats", "Cheats", &o.cheats);
     r.back().help = say("The game gets a Cheats group in Mod Settings (START menu, third page). Never play with others, locally or "
                         "online, without telling them you use cheats.",
                         "El juego tendrá un grupo de trucos en Ajustes del mod (menú START, tercera página). Nunca juegues con "
                         "otros, en local u online, sin decirles que usas trucos.");
     note(r, "hf.cheats.warn", r.back().help);
-    note(r, "hf.later", say("Layered Gear, the Jukebox and Cheats apply when the game starts again.",
-                            "El Equipo superpuesto, la Caja de música y los trucos se aplican cuando el juego vuelve a iniciarse."));
+    note(r, "hf.later", say("Everything on this page but Single Screen Mode and the HUD size applies when the game starts again.",
+                            "Todo lo de esta página salvo el Modo pantalla única y el tamaño del HUD se aplica cuando el juego "
+                            "vuelve a iniciarse."));
     if (hf_run_time_differs(s.draft.hf, s.boot.hf)) {  // (a running game: restarting it applies them; Home's Options has no game)
         action(r, "hf.restart", tr("Restart the game"), []() { push(View::Restart, "dialog.cancel"); });
         r.back().help = say("Closes the game and opens it again, which applies them. Save your hunt in the game first.",

@@ -33,12 +33,63 @@ static std::string slurp(const std::string& path) {
 }
 
 int main() {
-    // the defaults are the asked ones: Single Screen on, HUD 100, Layered Gear on, Jukebox on, Cheats off
+    // the defaults are the asked ones: Single Screen on, HUD 100, Layered Gear on, Jukebox on, Cheats off; the installer's
+    // switches as Heavenfall Beta's installer has them: by rank, the Exchange, MH XX's songs and the quality-of-life
+    // options on, the prologue's skip off
     {
         Options d;
         CHECK(d.single_screen && d.hud_size == 100 && d.layered_gear && d.jukebox && !d.cheats);
+        CHECK(d.layered_by_rank && d.rare_exchange && d.jukebox_xx && !d.skip_intro && d.quality_of_life);
         CHECK(hfopt::variant(d).empty());
     }
+
+    // every switch but Single Screen applies when the game starts again (the page offers the restart for it); the HUD size
+    // and Single Screen need another version of the mod instead
+    {
+        bool Options::*switches[] = {&Options::layered_gear, &Options::jukebox, &Options::cheats, &Options::layered_by_rank,
+                                     &Options::rare_exchange, &Options::jukebox_xx, &Options::skip_intro,
+                                     &Options::quality_of_life};
+        for (bool Options::*field : switches) {
+            Options changed;
+            changed.*field = !(changed.*field);
+            CHECK(hfopt::run_time_differs(Options(), changed));
+            CHECK(changed != Options());
+            CHECK(hfopt::variant(changed).empty());  // (no variant: the same mod)
+        }
+        CHECK(!hfopt::run_time_differs(Options(), make(false, 70)));
+        CHECK(!hfopt::run_time_differs(Options(), Options()));
+    }
+
+    // what greys a switch: the game turns the Exchange and by rank off with Layered Gear, the Jukebox and the prologue's
+    // skip with the quality-of-life options, MH XX's songs with the Jukebox, with those options, or in a set without MH XX
+    {
+        using hfopt::Needs;
+        Options o;
+        CHECK(hfopt::layered_by_rank_needs(o) == Needs::nothing && hfopt::rare_exchange_needs(o) == Needs::nothing);
+        CHECK(hfopt::jukebox_needs(o) == Needs::nothing && hfopt::skip_intro_needs(o) == Needs::nothing);
+        CHECK(hfopt::jukebox_xx_needs(o, true) == Needs::nothing);
+        CHECK(hfopt::jukebox_xx_needs(o, false) == Needs::xx_set);
+        o.layered_gear = false;
+        CHECK(hfopt::layered_by_rank_needs(o) == Needs::layered_gear && hfopt::rare_exchange_needs(o) == Needs::layered_gear);
+        CHECK(hfopt::jukebox_needs(o) == Needs::nothing);  // (Layered Gear holds no other switch)
+        o = Options();
+        o.jukebox = false;
+        CHECK(hfopt::jukebox_xx_needs(o, true) == Needs::jukebox);
+        CHECK(hfopt::skip_intro_needs(o) == Needs::nothing);
+        o.quality_of_life = false;
+        CHECK(hfopt::jukebox_needs(o) == Needs::quality_of_life && hfopt::skip_intro_needs(o) == Needs::quality_of_life);
+        CHECK(hfopt::jukebox_xx_needs(o, true) == Needs::quality_of_life);
+        CHECK(hfopt::layered_by_rank_needs(o) == Needs::nothing && hfopt::rare_exchange_needs(o) == Needs::nothing);
+    }
+
+    // installed.json says whether its set was made with MH XX; no record, a cut one or another value is none
+    CHECK(hfopt::installed_xx("{\"edition\":\"beta\",\"xx\":true,\"variant\":\"HUD80\"}"));
+    CHECK(hfopt::installed_xx("{\"xx\" : true}"));
+    CHECK(!hfopt::installed_xx("{\"xx\":false}"));
+    CHECK(!hfopt::installed_xx("{\"edition\":\"beta\"}"));
+    CHECK(!hfopt::installed_xx(""));
+    CHECK(!hfopt::installed_xx("{\"xx\":"));
+    CHECK(!hfopt::installed_xx("{\"xx\":tr"));
 
     // the variant the options need: H4's names; no HUD size without Single Screen; the run-time options choose none
     CHECK(hfopt::variant(make(true, 100)) == "");
@@ -78,11 +129,17 @@ int main() {
     CHECK(!hfopt::menus_on_top(false, false, "TwoScreens"));        // a leftover record with no code mod on
 
     // the file's text: what the Java side reads (HeavenfallOptionsTest reads the same string)
-    CHECK(hfopt::to_json(Options()) == "{\"format\":1,\"single_screen\":true,\"hud_size\":100,\"layered_gear\":true,\"jukebox\":true,\"cheats\":false}");
+    CHECK(hfopt::to_json(Options()) == "{\"format\":1,\"single_screen\":true,\"hud_size\":100,\"layered_gear\":true,\"jukebox\":true,\"cheats\":false,"
+                                       "\"layered_by_rank\":true,\"rare_exchange\":true,\"jukebox_xx\":true,\"skip_intro\":false,\"quality_of_life\":true}");
     {
-        const Options o = make(false, 70, false, true, true);
+        Options o = make(false, 70, false, true, true);
+        o.layered_by_rank = false, o.rare_exchange = true, o.jukebox_xx = false, o.skip_intro = true, o.quality_of_life = false;
         CHECK(hfopt::parse(hfopt::to_json(o)) == o);
-        CHECK(hfopt::to_json(o) == "{\"format\":1,\"single_screen\":false,\"hud_size\":70,\"layered_gear\":false,\"jukebox\":true,\"cheats\":true}");
+        CHECK(hfopt::to_json(o) == "{\"format\":1,\"single_screen\":false,\"hud_size\":70,\"layered_gear\":false,\"jukebox\":true,\"cheats\":true,"
+                                   "\"layered_by_rank\":false,\"rare_exchange\":true,\"jukebox_xx\":false,\"skip_intro\":true,\"quality_of_life\":false}");
+        // a file the earlier app wrote (without the installer's switches) keeps them at their defaults
+        CHECK(hfopt::parse("{\"format\":1,\"single_screen\":false,\"hud_size\":70,\"layered_gear\":false,\"jukebox\":true,\"cheats\":true}") ==
+              make(false, 70, false, true, true));
     }
     // a text that is none, cut, foreign or has wrong values reads as the defaults key by key
     CHECK(hfopt::parse("") == Options());
@@ -93,6 +150,12 @@ int main() {
     CHECK(hfopt::parse("{\"hud_size\":80,\"cheats\":true}") == make(true, 80, true, true, true));
     CHECK(hfopt::parse("{ \"single_screen\" : false , \"jukebox\" : false }") == make(false, 100, true, false));
     CHECK(hfopt::parse("{\"jukebox\":\"yes\"}") == Options());
+    CHECK(hfopt::parse("{\"skip_intro\":1,\"quality_of_life\":\"false\"}") == Options());
+    {
+        Options o;
+        o.skip_intro = true, o.rare_exchange = false;
+        CHECK(hfopt::parse("{\"skip_intro\": true, \"rare_exchange\" : false}") == o);
+    }
 
     // the file: written whole (no temporary file left), replaced, and read back
     {
