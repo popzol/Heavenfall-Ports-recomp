@@ -133,6 +133,41 @@ void test_the_left_parts_follow_the_mods_hud_size() {
            "layout draws; the game's own size is not for at least one (the bars reached 80 pixels too far)", shrunk && stale);
 }
 
+// B202: the picture the game draws is 536 pixels wide on a 2400 x 1080 phone (wide_render) and the HUD's 400 pixels sit in
+// its middle; hud_edges moves the item bar to the picture's right edge. The mod's face keeps to the item bar (its anchor
+// is the bottom right, core/interface/hud/code_patch.py FACE_ANCHOR), so it takes the same move.
+constexpr float WIDE_ROWS = 536.0f, NARROW_ROWS = 400.0f;
+
+float gap_to_item_bar(float f, float rows) {
+    const Box face = Port::HudFace::FaceBox(Port::HudFace::GroupX(f), Port::HudFace::GroupY(f), f);
+    const Box bar = Port::HudFace::ScaledToward(STATIC_ITEM_BAR, 400, 240, f);
+    const float face_move = Port::HudFace::EdgeMove(Port::HudFace::FaceSide(f), rows);
+    const float bar_move = Port::HudFace::EdgeMove(1, rows);  // (HUD_SIDE of the item bar)
+    return (bar.x0 + bar_move) - (face.x1 + face_move);
+}
+
+void test_the_face_keeps_to_the_item_bar_on_a_wide_picture() {
+    bool ok = true;
+    for (const FaceCase& c : FACES) {
+        ok = ok && near(gap_to_item_bar(c.f, WIDE_ROWS), gap_to_item_bar(c.f, NARROW_ROWS), 0.01f) &&
+             gap_to_item_bar(c.f, WIDE_ROWS) < 40.0f;
+    }
+    report("face: on a 536-pixel picture with the HUD at the edges the face stays beside the item bar, as on the console's "
+           "400 (it stayed 68 pixels in, 300 on a 2400-pixel phone, far left of the bar)", ok);
+}
+
+void test_the_old_single_screen_target_stays_in_the_middle() {
+    // (no group of the mod's face seen: the target part is the old mod's at the top right, which hud_edges never moved: at
+    // the picture's right edge it would be under the touch controls' right thumb)
+    report("target part: with no mod face seen the part stays in the HUD's 400 pixels", Port::HudFace::FaceSide(0.0f) == 0);
+}
+
+void test_no_edge_move_without_a_wide_picture() {
+    report("face: no wide picture, no move",
+           Port::HudFace::EdgeMove(1, 0.0f) == 0.0f && Port::HudFace::EdgeMove(1, NARROW_ROWS) == 0.0f &&
+               near(Port::HudFace::EdgeMove(1, WIDE_ROWS), 68.0f, 0.001f) && Port::HudFace::EdgeMove(-1, WIDE_ROWS) == -68.0f);
+}
+
 }  // namespace
 
 int main() {
@@ -143,5 +178,8 @@ int main() {
     test_the_face_is_left_of_the_item_bar();
     test_the_item_bar_follows_the_mods_hud_size();
     test_the_left_parts_follow_the_mods_hud_size();
+    test_the_face_keeps_to_the_item_bar_on_a_wide_picture();
+    test_the_old_single_screen_target_stays_in_the_middle();
+    test_no_edge_move_without_a_wide_picture();
     return failed;
 }
