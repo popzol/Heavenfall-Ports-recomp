@@ -1155,6 +1155,14 @@ constexpr int HUD_CLOCK = 0, HUD_BARS = 1, HUD_SHARPNESS = 2, HUD_PARTY = 3, HUD
 // -1 the left side, 1 the right (hud_edges), 0 where the game puts it in its 400 pixels: the map and the target camera,
 // as before they were parts (at the right edge they would be under the touch controls' right thumb)
 constexpr int HUD_SIDE[HUD_PART_COUNT] = {-1, -1, -1, -1, 0, 0, 1};
+// The HUD size of the mod that draws the target camera's face (NoteTargetFace tells it from where the face is drawn), 0 until
+// a face has been drawn: Heavenfall's face keeps to the item bar (its anchor is the bottom right), so it takes the item bar's
+// side; the old single-screen mod's, at the top right, stays where the game puts it (B201)
+float mod_hud_size = 0.0f;
+/// The side of a wider picture the part keeps to (HUD_SIDE, but the mod's face goes with the item bar).
+int HudSide(int part) {
+    return part == HUD_TARGET ? HudFace::FaceSide(mod_hud_size) : HUD_SIDE[part];
+}
 struct HudObject {
     u32 hash;
     int part;
@@ -1448,8 +1456,7 @@ void LayoutObjectConstants(RCtx* ctx, RFunc original) {
         // face where it wants (hud_face.h), not where the static box was measured
         NoteTargetFace(object_index, ReadF32(ctx, constants), ReadF32(ctx, constants + 4));
     }
-    const float dx = HUD_SIDE[part] * (rows != 0 ? (static_cast<float>(rows) - TOP_ROWS) / 2.0f : 0.0f) +
-                     options.hud_dx[part];
+    const float dx = HudFace::EdgeMove(HudSide(part), static_cast<float>(rows)) + options.hud_dx[part];
     const float dy = options.hud_dy[part];
     if (dx != 0 || dy != 0) {
         WriteF32(ctx, constants, ReadF32(ctx, constants) - dx);
@@ -2420,7 +2427,6 @@ void NoteHudObject(int object) {
 // the HUD size the mod has, told by that place (hud_face.h; 0 not known yet, then the boxes are the game's own).
 float hud_object_box[HUD_OBJECT_COUNT][4] = {};
 bool hud_object_box_set[HUD_OBJECT_COUNT] = {};
-float mod_hud_size = 0.0f;
 
 void NoteTargetFace(int object, float x, float y) {
     const float f = HudFace::ModScale(x, y);
@@ -3282,8 +3288,7 @@ void UpdateGameState(RCtx* ctx) {
         // (the hooks' own move of it: the boxes were measured where the game draws the parts, its own translation
         // included, as the area map's, which the game places with one: -272, -16 on the expedition)
         const u32 rows = EdgeRows();
-        const float tx = -(HUD_SIDE[k] * (rows != 0 ? (static_cast<float>(rows) - TOP_ROWS) / 2.0f : 0.0f) +
-                           options.hud_dx[k]);
+        const float tx = -(HudFace::EdgeMove(HudSide(k), static_cast<float>(rows)) + options.hud_dx[k]);
         const float ty = -options.hud_dy[k];
         const float dx = (width - TOP_ROWS) / 2.0f - tx, dy = -ty;
         // (1.0.2) at its size, toward its anchor (which moves with it); hidden, not shown (no item bar to tap, no
