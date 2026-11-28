@@ -149,6 +149,16 @@ def test_the_stderr_and_the_stage_are_in_the_report():
     assert "nothing" in "\n".join(phone_build.stop_report("compile", "boom", "", failures))
 
 
+def test_a_command_with_its_own_stderr_is_not_followed_by_nothing_on_stderr():
+    """B168 on the test phone (2026-11-28): the link's own stderr tail ("LLVM ERROR: ...") was followed by "nothing
+    was written to the build's stderr", which read as a contradiction."""
+    failures = phone_build.Failures()
+    failures.add(["zig", "-shared"], -6, "LLVM ERROR: SmallVector unable to grow\n")
+    text = "\n".join(phone_build.stop_report("compile", "LLVM ERROR: SmallVector unable to grow", "", failures))
+    assert "LLVM ERROR" in text and "(signal 6)" in text
+    assert "nothing was written" not in text
+
+
 def test_the_watch_puts_subprocess_run_back(fake_cc):
     real = subprocess.run
     failures = phone_build.Failures()

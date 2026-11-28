@@ -340,8 +340,10 @@ def stop_report(stage: str, message: str, tail: str, failures: Failures) -> list
         lines.append(f"  a command that ended badly: {words} -> {exit_words(rc)}"
                      + (f"; its stderr ended: {err[-300:]}" if err else "; nothing on its stderr"))
     tail = tail.strip()
-    lines.append(f"  the build's stderr ended: {tail[-1500:]}" if tail
-                 else "  nothing was written to the build's stderr")
+    if tail:
+        lines.append(f"  the build's stderr ended: {tail[-1500:]}")
+    elif not any(err.strip() for _, _, err in failures.items):
+        lines.append("  nothing was written to the build's stderr")
     return lines
 
 

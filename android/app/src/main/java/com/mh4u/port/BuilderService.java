@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import io.github.popzol.heavenfall.Headroom;
 import io.github.popzol.heavenfall.HeatRule;
 import io.github.popzol.heavenfall.app.Config;
 
@@ -520,13 +521,21 @@ public class BuilderService extends Service {
      * temperature, level and charging. Written at the start of every build and at each of its stages (builder_log.txt):
      * the rule's own lines come only when its state changes, so a phone that stayed cool had none (1.0.1, ph-4u).
      */
+    /** The thermal headroom (Android 11 and later; NaN where the phone doesn't say), read at most once a second (B186). */
+    private final Headroom headroomReader = new Headroom(() -> {
+        if (Build.VERSION.SDK_INT < 30) return Float.NaN;
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        try {
+            return pm == null ? Float.NaN : pm.getThermalHeadroom(0);
+        } catch (RuntimeException e) {
+            return Float.NaN;
+        }
+    });
+
     String heatReading() {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         int status = Build.VERSION.SDK_INT >= 29 && pm != null ? pm.getCurrentThermalStatus() : -1;
-        float headroom = Float.NaN;
-        if (Build.VERSION.SDK_INT >= 30 && pm != null) {
-            try { headroom = pm.getThermalHeadroom(0); } catch (RuntimeException ignored) { }
-        }
+        float headroom = headroomReader.get(SystemClock.elapsedRealtime());
         Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         int level = battery == null ? -1 : battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100
                 / Math.max(1, battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
@@ -587,10 +596,7 @@ public class BuilderService extends Service {
                     say(log, "heat at the stage " + saidStage + ": " + heatReading());
                 }
                 int status = Build.VERSION.SDK_INT >= 29 ? pm.getCurrentThermalStatus() : 0;
-                float headroom = Float.NaN;
-                if (Build.VERSION.SDK_INT >= 30) {
-                    try { headroom = pm.getThermalHeadroom(0); } catch (RuntimeException ignored) { }
-                }
+                float headroom = headroomReader.get(SystemClock.elapsedRealtime());
                 Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
                 int level = battery == null ? 100 : battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 100) * 100
                         / Math.max(1, battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
