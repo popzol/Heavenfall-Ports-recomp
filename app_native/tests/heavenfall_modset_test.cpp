@@ -1,0 +1,198 @@
+// Host tests of heavenfall_modset.h (the settings panel's Mods & Cheats > Heavenfall > Mod Settings: the rows file, the
+// zone's values, the requests and their files): plain C++17, no framework. Build and run: app_native/tests/run_tests.sh
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <string>
+
+#include "../heavenfall_modset.h"
+
+static int failures = 0;
+#define CHECK(cond)                                                                    \
+    do {                                                                               \
+        if (!(cond)) {                                                                 \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                \
+            ++failures;                                                                \
+        }                                                                              \
+    } while (0)
+
+// A rows file as Heavenfall's app_rows.py writes it: a group with an option of 3 values (option 4, the low half of byte
+// 12), a Cheats row (option 51, the high half of byte 35) and the wheel with its on / off field (byte 7, codes 2 and 1)
+static std::string rows_text(const std::string& mailbox_version = "1", const std::string& extra_row = "") {
+    return std::string("{\"format\": \"heavenfall.mod_settings_rows\", \"version\": 1, \"signature\": 3735928559,"
+                       " \"title\": {\"en\": \"Mod Settings\", \"es\": \"Ajustes del mod\"},"
+                       " \"help\": {\"en\": \"h\", \"es\": \"h\"}, \"shown_from\": {\"en\": \"f\", \"es\": \"f\"},"
+                       " \"shown_none\": {\"en\": \"n\", \"es\": \"n\"},"
+                       " \"zone\": {\"size\": 48, \"magic\": \"RADL\", \"version\": 3, \"mark\": 36},"
+                       " \"mailbox\": {\"address\": 18554636, \"size\": 176, \"magic\": 1112360520, \"version\": ") +
+           mailbox_version +
+           ", \"zone_at\": 8, \"asked_at\": 56, \"options\": 52, \"wheel\": 6}, \"rows\": [\n"
+           "  {\"kind\": \"list\", \"name\": {\"en\": \"Camera\", \"es\": \"C\\u00e1mara\"}, \"help\": {\"en\": \"x\", \"es\": \"y\"},"
+           " \"rows\": [{\"kind\": \"option\", \"id\": \"camera_speed\", \"option\": 4, \"name\": {\"en\": \"Speed\", \"es\": \"Velocidad\"},"
+           " \"help\": {\"en\": \"a\", \"es\": \"b\"}, \"values\": [{\"en\": \"1x\", \"es\": \"1x\"}, {\"en\": \"2x\", \"es\": \"2x\"},"
+           " {\"en\": \"3x\", \"es\": \"3x\"}], \"default\": 1, \"zone\": {\"byte\": 12, \"shift\": 0, \"mask\": 15, \"codes\": [1, 2, 3]},"
+           " \"needs\": []}" + extra_row + "]},\n"
+           "  {\"kind\": \"list\", \"name\": {\"en\": \"Cheats\", \"es\": \"Trucos\"}, \"help\": {\"en\": \"c\", \"es\": \"c\"}, \"rows\": ["
+           "{\"kind\": \"option\", \"id\": \"cheat_autotracker\", \"option\": 51, \"name\": {\"en\": \"Autotracker\", \"es\": \"Rastreo\"},"
+           " \"help\": {\"en\": \"a\", \"es\": \"b\"}, \"values\": [{\"en\": \"No\", \"es\": \"No\"}, {\"en\": \"Yes\", \"es\": \"S\\u00ed\"}],"
+           " \"default\": 0, \"zone\": {\"byte\": 35, \"shift\": 4, \"mask\": 15, \"codes\": [1, 2]}, \"needs\": [\"cheats\"]}]},\n"
+           "  {\"kind\": \"wheel\", \"id\": \"radial_menu\", \"name\": {\"en\": \"Radial Menu\", \"es\": \"Men\\u00fa radial\"},"
+           " \"help\": {\"en\": \"w\", \"es\": \"w\"}, \"note\": {\"en\": \"Edit Slots\", \"es\": \"Editar\"}, \"needs\": [\"quality_of_life\"],"
+           " \"fields\": [{\"field\": 1, \"id\": \"enabled\", \"name\": {\"en\": \"Item wheel\", \"es\": \"Rueda\"},"
+           " \"values\": [{\"en\": \"Disabled\", \"es\": \"Desactivado\"}, {\"en\": \"Enabled\", \"es\": \"Activado\"}], \"default\": 0,"
+           " \"zone\": {\"byte\": 7, \"shift\": 0, \"mask\": 3, \"codes\": [2, 1]}}]}\n"
+           "]}\n";
+}
+
+static void zone_of(uint8_t* zone, int option4_code, int mark) {
+    std::memset(zone, 0, hfms::kZone);
+    std::memcpy(zone, "RADL", 4);
+    zone[4] = 3;
+    zone[12] = static_cast<uint8_t>(0xF0 | option4_code);
+    zone[36] = static_cast<uint8_t>(mark);
+}
+
+int main() {
+    using namespace hfms;
+    // the file as app_rows.py writes it reads whole: texts (with \u escapes as UTF-8), slots, defaults, the mailbox
+    const Rows r = parse_rows(rows_text());
+    CHECK(r.ok);
+    CHECK(r.signature == 3735928559u && r.mailbox == 18554636u && r.zone_magic == "RADL" && r.zone_version == 3 && r.mark == 36);
+    CHECK(r.rows.size() == 3 && r.rows[0].name.es == "C\xC3\xA1mara" && r.rows[2].kind == Node::Wheel);
+    CHECK(r.by_slot[4] && r.by_slot[4]->def == 1 && r.by_slot[4]->values.size() == 3);
+    CHECK(r.by_slot[51] && r.by_slot[51]->needs.size() == 1 && r.by_slot[51]->needs[0] == "cheats");
+    CHECK(r.by_slot[kOptions + 1] && r.by_slot[kOptions + 1]->needs[0] == "quality_of_life");
+    CHECK(!r.by_slot[0] && !r.by_slot[kOptions]);
+    CHECK(r.title.in(true) == "Ajustes del mod" && r.title.in(false) == "Mod Settings");
+
+    // a damaged or foreign file is no rows file: no section, never a wrong value
+    CHECK(!parse_rows(rows_text("2")).ok);                                   // another mailbox version
+    CHECK(!parse_rows(rows_text().substr(0, 200)).ok);                       // cut short
+    CHECK(!parse_rows("").ok && !parse_rows("[]").ok);
+    {
+        std::string past = rows_text();  // a code past its mask: a value the zone cannot hold
+        past.replace(past.find("\"codes\": [1, 2, 3]"), 18, "\"codes\": [1, 2, 99]");
+        CHECK(!parse_rows(past).ok);
+        std::string twice = rows_text(",\n{\"kind\": \"option\", \"id\": \"x\", \"option\": 4, \"name\": {\"en\": \"X\", \"es\": \"X\"},"
+                                      " \"values\": [{\"en\": \"a\", \"es\": \"a\"}], \"default\": 0,"
+                                      " \"zone\": {\"byte\": 12, \"shift\": 0, \"mask\": 15, \"codes\": [1]}}");
+        CHECK(!parse_rows(twice).ok);                                        // the same option twice
+        std::string byte = rows_text();
+        byte.replace(byte.find("\"byte\": 12"), 10, "\"byte\": 48");
+        CHECK(!parse_rows(byte).ok);                                         // past the zone
+        std::string def = rows_text();
+        def.replace(def.find("\"default\": 1"), 12, "\"default\": 3");
+        CHECK(!parse_rows(def).ok);                                          // a default the row has not
+    }
+
+    // the zone's values: the choice kept, else the default; a zone that is not the mod's holds none
+    uint8_t zone[kZone];
+    zone_of(zone, 3, 0);
+    Requests none;
+    Values v = shown(r, zone, none);
+    CHECK(v[4] == 2 && v[51] == 0 && v[kOptions + 1] == 0 && v[0] == -1);
+    zone[7] = 1;  // the wheel on (code 1: place 1)
+    CHECK(shown(r, zone, none)[kOptions + 1] == 1);
+    zone[0] = 'X';
+    CHECK(shown(r, zone, none)[4] == 1);
+    CHECK(shown(r, nullptr, none)[4] == 1);
+
+    // a request the zone has not seen shows over it; one it has (its mark) does not
+    Requests q;
+    q.serial = 5, q.code[4] = 1, q.at[4] = 5, q.signature = r.signature;
+    zone_of(zone, 3, 4);
+    CHECK(shown(r, zone, q)[4] == 0);
+    zone_of(zone, 3, 5);
+    CHECK(shown(r, zone, q)[4] == 2);
+    zone_of(zone, 3, 0);
+    zone[0] = 0;  // never chose anything: every request is its
+    CHECK(shown(r, zone, q)[4] == 0);
+
+    // the game's serials: on past 255; a zone marked 250 sees 251..3, not 250 or 4
+    CHECK(asked_since(251, 250, 3) && asked_since(255, 250, 3) && asked_since(1, 250, 3) && asked_since(3, 250, 3));
+    CHECK(!asked_since(250, 250, 3) && !asked_since(200, 250, 3) && !asked_since(4, 250, 3) && !asked_since(0, 0, 3));
+    CHECK(asked_since(7, 0, 9) && next_serial(255) == 1 && next_serial(0) == 1 && next_serial(4) == 5);
+
+    // a save asks only the rows changed, all at the next serial
+    {
+        Requests s;
+        s.serial = 255;
+        Values before = defaults(r), after = before;
+        CHECK(!ask(r, s, before, after) && s.serial == 255);
+        after[4] = 2, after[kOptions + 1] = 1;
+        CHECK(ask(r, s, before, after));
+        CHECK(s.serial == 1 && s.code[4] == 3 && s.at[4] == 1 && s.code[kOptions + 1] == 2 && s.at[kOptions + 1] == 1);
+        CHECK(s.code[51] == 0 && s.at[51] == 0 && s.signature == r.signature);
+        Values later = after;
+        later[51] = 1;
+        CHECK(ask(r, s, after, later) && s.serial == 2 && s.at[4] == 1 && s.at[51] == 2);
+        Values bad = later;
+        bad[4] = 7;  // a place the row has not: never asked
+        Requests t = s;
+        CHECK(!ask(r, t, later, bad) && t == s);
+    }
+
+    // hfmodreq: written and read back; a damaged one, one of another size or made for other rows is none
+    {
+        Requests s;
+        s.serial = 9, s.signature = r.signature, s.code[4] = 2, s.at[4] = 9, s.code[kOptions + 1] = 1, s.at[kOptions + 1] = 8;
+        std::vector<uint8_t> b = request_bytes(s);
+        CHECK(b.size() == static_cast<size_t>(kRequestSize) && std::memcmp(b.data(), "HFMR", 4) == 0 && b[4] == 1 && b[5] == 9);
+        CHECK(b[12 + 4] == 2 && b[64 + 4] == 9 && b[116 + 1] == 1 && b[122 + 1] == 8);
+        Requests back;
+        CHECK(parse_requests(b.data(), b.size(), r.signature, &back) && back == s);
+        CHECK(!parse_requests(b.data(), b.size(), r.signature + 1, &back) && back.serial == 0);
+        std::vector<uint8_t> flipped = b;
+        flipped[20] ^= 1;
+        CHECK(!parse_requests(flipped.data(), flipped.size(), r.signature, &back));
+        CHECK(!parse_requests(b.data(), b.size() - 1, r.signature, &back));
+        std::vector<uint8_t> unasked = b;  // a place without its serial
+        unasked[64 + 4] = 0;
+        put32(&unasked[128], crc32(unasked.data(), 128));
+        CHECK(!parse_requests(unasked.data(), unasked.size(), r.signature, &back));
+        // the mailbox's table: the app's mark, the serial, the version, then the codes and serials where the game reads them
+        const auto t = mailbox_table(s);
+        CHECK(t.size() == 120u && t[0] == 1 && t[1] == 9 && t[2] == 1 && t[3] == 0);
+        CHECK(t[4 + 4] == 2 && t[4 + 52 + 4] == 9 && t[4 + 104 + 1] == 1 && t[4 + 110 + 1] == 8);
+        CHECK(mailbox_table(Requests())[0] == 0);
+    }
+
+    // hfmodset: written and read back; a damaged one is none
+    {
+        zone_of(zone, 2, 7);
+        std::vector<uint8_t> b = snapshot_bytes(zone);
+        uint8_t back[kZone];
+        CHECK(b.size() == static_cast<size_t>(kSnapshotSize) && parse_snapshot(b.data(), b.size(), back) && std::memcmp(back, zone, kZone) == 0);
+        b[30] ^= 4;
+        CHECK(!parse_snapshot(b.data(), b.size(), back));
+    }
+
+    // CRC-32 as zlib's
+    CHECK(crc32(reinterpret_cast<const uint8_t*>("123456789"), 9) == 0xCBF43926u);
+
+    // a row shows only with every switch it needs on
+    auto cheats_off = [](const std::string& key) { return key != "cheats"; };
+    CHECK(!shows(r.by_slot[51]->needs, cheats_off) && shows(r.by_slot[4]->needs, cheats_off));
+
+    // the files in the save folder: written in each extdata user/ folder the game made there, read back; none without one
+    {
+        namespace fs = std::filesystem;
+        const fs::path root = fs::temp_directory_path() / "hfms_test";
+        fs::remove_all(root);
+        paths().save_root = root.generic_string();
+        Requests s;
+        s.serial = 3, s.signature = r.signature, s.code[4] = 1, s.at[4] = 3;
+        CHECK(user_dirs(paths().save_root).empty() && write_requests(s) == 0 && read_requests(r.signature).serial == 0);
+        const std::string zeros = "00000000000000000000000000000000";
+        fs::create_directories(root / "sdmc" / "Nintendo 3DS" / zeros / zeros / "extdata" / "00000000" / "00001261" / "user");
+        CHECK(user_dirs(paths().save_root).size() == 1u && write_requests(s) == 1 && read_requests(r.signature) == s);
+        CHECK(read_requests(r.signature + 1).serial == 0);  // made for other rows: none
+        zone_of(zone, 1, 3);
+        uint8_t back[kZone];
+        CHECK(!read_snapshot(back) && write_snapshot(zone) == 1 && read_snapshot(back) && std::memcmp(back, zone, kZone) == 0);
+        fs::remove_all(root);
+    }
+
+    std::printf("%s: %d failed\n", __FILE__, failures);
+    return failures;
+}

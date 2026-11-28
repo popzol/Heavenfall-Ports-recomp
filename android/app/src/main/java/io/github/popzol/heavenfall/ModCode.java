@@ -15,7 +15,10 @@ import java.util.Locale;
  * The digest of what in the launcher's mod becomes code: every file of the mod's folder outside {@code romfs/}
  * ({@code exefs/code.bin}, {@code exheader.bin}, {@code recomp.json}, {@code mod.json}, anything else put there) and
  * the packs ({@code romfs/packs/}), which the code library's build compiles too. The game's other files in
- * {@code romfs/} are data and are left out (they are big, and no build reads them).
+ * {@code romfs/} are data and are left out (they are big, and no build reads them), and so is the mod's
+ * {@code mod_settings_rows.json} beside {@code mod.json}: the game's Mod Settings rows the app's options page shows
+ * (app_native/heavenfall_modset.h), texts and places that no build reads, so a set that changes only them needs no
+ * new library.
  *
  * <p>The job records it when the mod is applied ({@code installed.json}'s {@code mod_code_sha256}) and the library's
  * build records the one it was built from; before a build and before the game starts the folder's digest is taken
@@ -23,6 +26,9 @@ import java.util.Locale;
  * symbolic link counts by its target and is never followed.
  */
 public final class ModCode {
+    /** The Mod Settings rows the settings panel reads (not code: app_native/heavenfall_modset.h kRowsFile). */
+    static final String ROWS_FILE = "mod_settings_rows.json";
+
     private ModCode() {
     }
 
@@ -52,6 +58,7 @@ public final class ModCode {
         for (File kid : kids) {
             String rel = prefix + kid.getName();
             String low = rel.toLowerCase(Locale.ROOT);
+            if (low.equals(ROWS_FILE)) continue;  // (the folder's own only: one further in is a file like any other)
             boolean code = !(low.equals("romfs") || low.startsWith("romfs/"))
                     || low.equals("romfs/packs") || low.startsWith("romfs/packs/");
             if (Files.isSymbolicLink(kid.toPath())) {

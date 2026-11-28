@@ -75,6 +75,7 @@
 #include "verify_files.h"
 #include "yield_table.h"  // heavenfall: the app's settings that yield to Heavenfall's code mod
 #include "heavenfall_options.h"  // heavenfall (A16): Heavenfall's options file and the installed variant
+#include "heavenfall_modset.h"  // heavenfall: Mod Settings in the app (the rows file, the files beside the save)
 #include "ui.h"
 #include "gpu/queue/queue_gpu.h"
 #include "input_live/live_input.h"
@@ -753,6 +754,16 @@ int main(int argc, char* argv[]) {
             if (heavenfall_mod) Logf("Heavenfall's variant: \"%s\", menus on the top screen: %d", hfopt::installed_variant_now().c_str(), menus_on_top);
         }
         Port::Yield::SetOn(heavenfall_mod);                   // heavenfall: before the options are read (Hooks Install)
+        // BEGIN heavenfall: Mod Settings in the app (heavenfall_modset.h): the launcher's mod folder holds the rows file,
+        // the save's folder (the one with sdmc/: the chosen save folder, else the user folder) the app's two files
+        for (const mh4n::mods::Mod& m : mods) {
+            if (!heavenfall_mod || !m.on || !m.code || !content_mod_is_launcher(m.name)) continue;
+            std::string dir = m.path;
+            while (!dir.empty() && (dir.back() == '/' || dir.back() == '\\')) dir.pop_back();
+            hfms::paths().mod_dir = dir;
+        }
+        hfms::paths().save_root = save_folder.empty() ? user : save_folder;
+        // END heavenfall
         // (MH4U_TOUCH_START=hidden|shown in launch.txt's env=: a test run's start, whatever the library)
         const char* start = std::getenv("MH4U_TOUCH_START");
         if (start != nullptr && (std::strcmp(start, "hidden") == 0 || std::strcmp(start, "shown") == 0)) {

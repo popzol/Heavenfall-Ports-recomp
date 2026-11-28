@@ -29,6 +29,9 @@ set(MH4U_SHARED_SRC controls.cpp padmap.cpp ui.cpp touch.cpp town.cpp third_part
     quick_items.cpp)
 # (1.0.2: the Upscale filter's FSR 1, the Smithy's weapon tree, a control profile's .zip written for Export)
 list(APPEND MH4U_SHARED_SRC fsr1.cpp weapon_tree_ui.cpp weapon_tree_panel.cpp zipw.c)
+# BEGIN heavenfall: Mod Settings in the app (the settings panel uses it; it does nothing without Heavenfall's mod)
+list(APPEND MH4U_SHARED_SRC heavenfall_modset_live.cpp)
+# END heavenfall
 set(MH4U_PC_SRC pc/pc_main.cpp pc/pc_launcher.cpp pc/pc_screens.cpp pc/pc_platform.cpp pc/pc_gl.cpp pc/pc_display.cpp
     pc/pc_hdr.cpp pc/pc_stats.c pc/pc_perf.cpp pc/pc_vsync.cpp pc/pc_input.cpp pc/MH4U.rc frame_gen.cpp)
 # (multiplayer on the PC: rooms on this network with Windows' sockets, Discord Rich Presence)
