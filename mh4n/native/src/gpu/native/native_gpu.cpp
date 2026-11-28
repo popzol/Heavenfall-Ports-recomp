@@ -316,8 +316,8 @@ void JoinRows(std::vector<std::pair<u32, u32>>& rows, u32 first, u32 last) {
 // once trusted), is taken at the hand-over, while the image is still the renderer's: the same blit, earlier, into an
 // image the snapshot then adopts (PretakeSnapshot). Owed pixels taken back while the app still holds the picture (rare:
 // the game sampling its last picture before the expected clear, a fade) are taken from the published image itself, at
-// full scale, and only on GPUs where that was seen to work (Mali and Adreno with their own drivers, Vulkan 1.2 or newer:
-// OwingAllowed); elsewhere nothing is owed: the box is copied at the hand-over. Once no picture of the image is left,
+// full scale, and only on GPUs where that was seen to work or tried (Mali with its own drivers at Vulkan 1.2 or newer,
+// Adreno with its own: OwingAllowed); elsewhere nothing is owed: the box is copied at the hand-over. Once no picture of the image is left,
 // the owed pixels are taken from the image itself, acquired back and kept.
 // A hand-over that copies more than a quarter of the picture three times in a row (the touch screen shown: its draws come
 // into the target right after the transfer and keep little of it) sends the target back to the upright copy for a
@@ -1562,6 +1562,7 @@ public:
         add("ring_waits", rhi::Tally().ring_waits.load() - tally_ring_waits_);
         add("ring_wait_us", rhi::Tally().ring_wait_us.load() - tally_ring_wait_us_);
         add("submits", frame_.submits);
+        add("vertex_kb", frame_.vertex_bytes / 1024);
         add("writebacks", frame_.writebacks);
         add("writeback_kb", frame_.writeback_kb);
         add("writeback_us", frame_.writeback_us);
@@ -1730,6 +1731,7 @@ private:
         u64 cpu_gs = 0, cpu_immediate = 0, cpu_refused = 0, cpu_untranslated = 0, cpu_vertices = 0, cpu_us = 0;
         u64 pass_begins = 0, pace_us = 0;
         u64 submits = 0, writebacks = 0, writeback_kb = 0, writeback_us = 0, loads = 0, load_kb = 0;
+        u64 vertex_bytes = 0;  // vertex data the recordings put in the vertex ring (the ring's room: EnsureRoom)
         u64 decode_us = 0, upload_us = 0;  // textures: their decode (and hash) by the cache, their uploads
         u64 texture_deferred = 0;          // new textures handed to AsyncDecoder (past the texture budget)
         u64 load_us = 0;                   // render targets' rows loaded from guest memory (decoded and uploaded)
@@ -2040,6 +2042,7 @@ private:
         }
         TrimTextures();
         draws_in_recording_ = 0;
+        frame_.vertex_bytes += vertex_bytes_in_recording_;  // (the last recording's)
         vertex_bytes_in_recording_ = 0;
         dynamic_applied_ = false;
         pull_jobs_.clear();
@@ -3541,18 +3544,20 @@ private:
     // Owing (a hand-over that leaves the box the next frame's first clear writes to that clear) needs the owed pixels
     // taken back from the published image when something else reaches the box first, even while the app's side holds
     // and draws the picture (the game sampling its last picture: a fade). That was seen to work on Mali and Adreno with
-    // their own drivers (Vulkan 1.3: Mali r40 and r49, Adreno 830), the only GPUs that owe; the others copy the box at
-    // the hand-over, as the rules for memory another API uses allow. So do drivers below Vulkan 1.2 and drivers that
-    // don't say which they are (no driver properties): older ones, where it was never seen. MH4N_OWING=0: never owe,
-    // =1: owe on any GPU (measurement aids).
+    // their own drivers (Vulkan 1.3: Mali r40 and r49, Adreno 830), the GPUs that owe, with Adreno's own drivers below
+    // Vulkan 1.2 (below); the others copy the box at the hand-over, as the rules for memory another API uses allow. So do
+    // Mali drivers below Vulkan 1.2 and drivers that don't say which they are (no driver properties): older ones, where
+    // it was never seen. An Adreno 642L on its Vulkan 1.1.128 driver (a Galaxy A52s at 5x) copied the 1200x2680 box every
+    // frame: owing it, 33.9 -> 35.9 FPS in the village and 40.4 -> 44.7 in a hunt, with nothing wrong seen and no owed
+    // pixel taken back in either. MH4N_OWING=0: never owe, =1: owe on any GPU (measurement aids).
     bool OwingAllowed() const { return owing_allowed_; }
     static bool OwingFor(const rhi::Capabilities& caps) {
         const char* v = std::getenv("MH4N_OWING");
         if (v != nullptr && (*v == '0' || *v == '1')) return *v == '1';
-        constexpr u32 kVulkan12 = (1u << 22) | (2u << 12);
-        if (caps.api_version < kVulkan12 || caps.driver_id == 0) return false;
         constexpr u32 kDriverQualcomm = 8, kDriverArm = 9;  // (VkDriverId)
-        return caps.driver_id == kDriverQualcomm || caps.driver_id == kDriverArm;
+        if (caps.driver_id == kDriverQualcomm) return true;
+        constexpr u32 kVulkan12 = (1u << 22) | (2u << 12);
+        return caps.api_version >= kVulkan12 && caps.driver_id == kDriverArm;
     }
 
     // The pixels the image owes (the expected clear did not come first), taken back from the image that has them. Once
@@ -7405,6 +7410,10 @@ private:
         // MH4N_PASS_TRACE=f<frame>,N: from the first transfer once the game's frame counter (pacing::g_game_frame) has
         // reached <frame>
         u32 from_frame = 0;
+        // MH4N_PASS_TRACE=go:<file>,N: from the first transfer after <file> appears (looked for every 32 transfers),
+        // which the trace then removes; again each time the file appears after a window has closed
+        std::string go_file;
+        u64 go_count = 0;
         bool active = false;
         VkQueryPool pool = VK_NULL_HANDLE;
         std::vector<std::string> events;  // event i begins at timestamp i
@@ -7419,7 +7428,13 @@ private:
             trace_.configured = true;
             if (const char* v = std::getenv("MH4N_PASS_TRACE")) {
                 unsigned long long from = 0, count = 0;
-                if (*v == 'f' && std::sscanf(v + 1, "%llu,%llu", &from, &count) == 2 && count > 0) {
+                const std::string_view s(v);
+                const size_t comma = s.rfind(',');
+                if (s.substr(0, 3) == "go:" && comma != std::string_view::npos && comma > 3 &&
+                    std::sscanf(v + comma + 1, "%llu", &count) == 1 && count > 0) {
+                    trace_.go_file.assign(s.substr(3, comma - 3));
+                    trace_.go_count = count;
+                } else if (*v == 'f' && std::sscanf(v + 1, "%llu,%llu", &from, &count) == 2 && count > 0) {
                     trace_.from_frame = static_cast<u32>(std::max<unsigned long long>(from, 1));
                     trace_.to = count;  // (a count until the frame is reached)
                 } else if (std::sscanf(v, "%llu,%llu", &from, &count) == 2 && count > 0) {
@@ -7429,6 +7444,16 @@ private:
             }
         }
         ++trace_.transfers;
+        if (!trace_.go_file.empty() && !trace_.active && trace_.transfers % 32 == 0) {
+            if (std::FILE* go = std::fopen(trace_.go_file.c_str(), "rb")) {
+                std::fclose(go);
+                std::remove(trace_.go_file.c_str());
+                MH4N_LOG(Info, kLog, "MH4N_PASS_TRACE: {} seen at game frame {}, transfer {}", trace_.go_file,
+                         pacing::g_game_frame.load(), trace_.transfers);
+                trace_.from = trace_.transfers;
+                trace_.to = trace_.from + trace_.go_count;
+            }
+        }
         // (with MH4N_AB, in a phase with everything on)
         if (trace_.from_frame != 0 && pacing::g_game_frame.load(std::memory_order_relaxed) >= trace_.from_frame &&
             AbPhase() == 0) {

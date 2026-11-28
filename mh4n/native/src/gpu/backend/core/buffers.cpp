@@ -234,8 +234,12 @@ struct RingState {
     // a timeline semaphore's value or the pending fences' status) only when the ring has no room with it. An older
     // value retires fewer spans, never too many.
     TimelineValue completed_seen = 0;
-    RingState(std::shared_ptr<Backend::Impl> b, std::shared_ptr<Buffer> buf, u64 size)
-        : backend(std::move(b)), buffer(std::move(buf)), allocator(size) {}
+    // (MH4N_RING_WAIT_LOG=1, a measurement aid: this ring's waits for the GPU, logged at the 1st, 2nd, 4th ... and
+    // every 512th)
+    std::string name;
+    u64 waits = 0, wait_us = 0;
+    RingState(std::shared_ptr<Backend::Impl> b, std::shared_ptr<Buffer> buf, u64 size, std::string n)
+        : backend(std::move(b)), buffer(std::move(buf)), allocator(size), name(std::move(n)) {}
 };
 
 } // namespace
@@ -282,11 +286,23 @@ Result<RingAllocation> Ring::Map(u64 size, u64 alignment) {
         lock.unlock();
         const auto wait_start = std::chrono::steady_clock::now();
         state.backend->WaitFor(r.wait_for);
+        const u64 waited_us = static_cast<u64>(
+            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - wait_start).count());
         Tally().ring_waits.fetch_add(1, std::memory_order_relaxed);
-        Tally().ring_wait_us.fetch_add(static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
-                                           std::chrono::steady_clock::now() - wait_start).count()),
-                                       std::memory_order_relaxed);
+        Tally().ring_wait_us.fetch_add(waited_us, std::memory_order_relaxed);
         lock.lock();
+        static const bool wait_log = [] {
+            const char* v = std::getenv("MH4N_RING_WAIT_LOG");
+            return v != nullptr && *v == '1';
+        }();
+        if (wait_log) {
+            ++state.waits;
+            state.wait_us += waited_us;
+            if ((state.waits & (state.waits - 1)) == 0 || state.waits % 512 == 0) {
+                MH4N_LOG(Info, "RHI", "ring \"{}\" ({} MB): {} waits for the GPU, {} ms in all (this one {} bytes)", state.name,
+                         state.allocator.capacity() >> 20, state.waits, state.wait_us / 1000, size);
+            }
+        }
         state.completed_seen = std::max(state.completed_seen, state.backend->Completed());
     }
 }
@@ -362,6 +378,15 @@ static bool RingInHostMemory(BufferUsage usage) {
 }
 
 Result<std::unique_ptr<Ring>> Backend::CreateRing(u64 size, BufferUsage usage, std::string name) {
+    // (MH4N_RING_SCALE=<n>, a measurement aid: every ring n times its size, 1 to 8)
+    static const u64 scale = [] {
+        const char* v = std::getenv("MH4N_RING_SCALE");
+        return v != nullptr ? static_cast<u64>(std::clamp(std::atoi(v), 1, 8)) : u64{1};
+    }();
+    size *= scale;
+    if (scale != 1) {
+        MH4N_LOG(Info, "RHI", "MH4N_RING_SCALE={}: ring \"{}\" {} MB", scale, name, size >> 20);
+    }
     BufferDesc desc;
     desc.size = size;
     desc.heap = Heap::Upload;
@@ -374,7 +399,7 @@ Result<std::unique_ptr<Ring>> Backend::CreateRing(u64 size, BufferUsage usage, s
         return Error{buffer.error()};
     }
     auto impl = std::make_unique<Ring::Impl>();
-    impl->state = std::make_shared<RingState>(impl_, *buffer, size);
+    impl->state = std::make_shared<RingState>(impl_, *buffer, size, desc.name);
     return std::make_unique<Ring>(std::move(impl));
 }
 
