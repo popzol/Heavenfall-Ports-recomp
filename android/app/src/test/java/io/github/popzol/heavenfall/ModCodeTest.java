@@ -60,6 +60,22 @@ public class ModCodeTest {
         assertNotEquals("a renamed file is a change", last, ModCode.digest(mod));
     }
 
+    /**
+     * Catches the Mod Settings rows beside mod.json counted as code (a set whose only change is their texts would build
+     * a new library), and a file of that name further in left out (it would be code nobody recorded).
+     */
+    @Test
+    public void theModSettingsRowsAreNotCode() throws IOException {
+        File mod = mod();
+        String before = ModCode.digest(mod);
+        put(mod, "mod_settings_rows.json", "{\"rows\": []}");
+        assertEquals("the rows added", before, ModCode.digest(mod));
+        put(mod, "mod_settings_rows.json", "{\"rows\": [1]}");
+        assertEquals("the rows changed", before, ModCode.digest(mod));
+        put(mod, "exefs/mod_settings_rows.json", "{}");
+        assertNotEquals("one in another folder is a file like any other", before, ModCode.digest(mod));
+    }
+
     /** Catches a folder with no executable (or none at all) taken as a good mod. */
     @Test
     public void noExecutableIsNoDigest() throws IOException {
