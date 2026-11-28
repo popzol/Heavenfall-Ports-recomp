@@ -23,6 +23,9 @@ add_library(main SHARED android_main.cpp controls.cpp padmap.cpp ui.cpp touch.cp
             app_live.cpp crash_screen.cpp first_run.cpp shared_screens.cpp display_vsync.cpp present_pacing.cpp chat_app.cpp
             cache_clear.cpp verify_files.cpp diag.cpp frame_gen.cpp fsr1.cpp hunt_numbers.cpp hunt_bars.cpp quick_items.cpp unzip.c zipw.c
             weapon_tree_ui.cpp weapon_tree_panel.cpp second_screen.cpp)
+# BEGIN heavenfall: Mod Settings in the app (heavenfall_modset.h: the game's mailbox, the files beside the save)
+target_sources(main PRIVATE heavenfall_modset_live.cpp)
+# END heavenfall
 # The port's chat (chat/, the same files as MHGU's runtime/chat; chat_app.cpp is this app's side of it): its keys and
 # signatures with libsecp256k1 (third_party/secp256k1, MIT), its relays through the system's TLS (the app's ChatSocket)
 set(CHAT_SRC chat/chat.cpp chat/chat_crypto.cpp chat/chat_json.cpp chat/chat_text.cpp chat/chat_overlay.cpp
