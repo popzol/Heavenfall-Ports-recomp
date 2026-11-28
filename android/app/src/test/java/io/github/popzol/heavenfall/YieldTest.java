@@ -210,6 +210,27 @@ public class YieldTest {
     }
 
     @Test
+    public void theGamesCirclePadProOptionIsForcedOnByTheHookWithHeavenfall() throws Exception {
+        // Catches B187's second half: the C-stick reaches the game only through its extra pad, which it starts only with its
+        // Circle Pad Pro option on (off by default), so a player with it off lost the camera, the drag and the gyro once they
+        // all became the C-stick. The hook on the button-layout read (0x2B0174) must be in all three tables the library is built
+        // from, be a function start of the function table, answer through the table's functions, and ZL and ZR stay the app's.
+        String hookPoints = read("mh4n/config/hooks.txt"), addresses = read("mh4n/config/port_addresses.txt");
+        String hooks = read("mh4n/port/src/hooks.cpp"), functions = read("mh4n/config/functions.tsv");
+        assertTrue(Pattern.compile("(?m)^0x002b0174 sGameControl::extraPadLayout\s").matcher(hookPoints).find());
+        assertTrue(Pattern.compile("(?m)^0x002b0174 hook:sGameControl::extraPadLayout\s").matcher(addresses).find());
+        assertTrue(hooks.contains("{0x002b0174, \"sGameControl::extraPadLayout\", ExtraPadLayout}"));
+        assertTrue("0x002b0174 must start a function", Pattern.compile("(?m)^0x002b0174\t").matcher(functions).find());
+        assertTrue(hooks.contains("Port::Yield::ExtraPadConfig(answer, yield)"));
+        assertTrue(hooks.contains("Port::Yield::ExtraPadForced(answer, yield)"));
+        String main = read("app_native/android_main.cpp");
+        int host = main.indexOf("Port::Hooks::SetHostTriggers(in.zl, in.zr);");
+        int mask = main.indexOf("in.zl = Port::Yield::TriggerToGame(in.zl, Port::Hooks::ExtraPadForced());");
+        assertTrue("the port's own buttons see ZL and ZR before they are kept from the game", host > 0 && mask > host);
+        assertTrue(main.contains("in.zr = Port::Yield::TriggerToGame(in.zr, Port::Hooks::ExtraPadForced());"));
+    }
+
+    @Test
     public void thePanelGreysTheRowsAndHidesTheCheatsPage() throws Exception {
         // Catches rows that stay live under Heavenfall (the menu's entries not going through yield_mark, the weapon tree's
         // Buttons list not), the Cheats page still shown, or the greyed row's text lost.

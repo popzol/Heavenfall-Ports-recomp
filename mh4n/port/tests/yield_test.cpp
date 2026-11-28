@@ -107,6 +107,24 @@ void followers_follow_a_listed_leader() {
                Y::FindRow("fps") == nullptr && Y::FindRow("LockOn") == nullptr);
 }
 
+// B187, the game's own Circle Pad Pro option (settings + 0x7D; off by default): the game starts its extra pad, the only way
+// the C-stick reaches it, only when its answer to "which button layout" (0x2B0174) is not 0xFF. With Heavenfall on the answer
+// 0xFF becomes layout 0 (ZL and ZR as L and R) so the C-stick always arrives; any other answer is the player's own
+void extra_pad_is_always_on_with_heavenfall() {
+    report("the game's option off (0xFF) with Heavenfall: the default layout, so the game starts its extra pad",
+           Y::ExtraPadConfig(0xFF, true) == 0 && Y::ExtraPadForced(0xFF, true));
+    report("the game's option on keeps the player's layout, whatever Heavenfall says",
+           Y::ExtraPadConfig(0, true) == 0 && Y::ExtraPadConfig(1, true) == 1 && Y::ExtraPadConfig(2, true) == 2 &&
+               Y::ExtraPadConfig(3, true) == 3 && !Y::ExtraPadForced(2, true));
+    report("without Heavenfall the answer is the game's, the option off included (the break: a player without the mod "
+           "would get an extra pad)",
+           Y::ExtraPadConfig(0xFF, false) == 0xFF && Y::ExtraPadConfig(1, false) == 1 && !Y::ExtraPadForced(0xFF, false));
+    // ZL and ZR: with the extra pad forced they stay the app's own (the kick, target and skip buttons); the game would take
+    // them as L and R, which nobody asked for with its option off
+    report("a forced extra pad keeps ZL and ZR out of the game, a real one passes them",
+           !Y::TriggerToGame(true, true) && Y::TriggerToGame(true, false) && !Y::TriggerToGame(false, false));
+}
+
 }  // namespace
 
 int main() {
@@ -115,6 +133,7 @@ int main() {
     table_is_well_formed();
     right_stick_row_yields_with_its_followers();
     routing_of_the_camera_turn();
+    extra_pad_is_always_on_with_heavenfall();
     followers_follow_a_listed_leader();
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed;

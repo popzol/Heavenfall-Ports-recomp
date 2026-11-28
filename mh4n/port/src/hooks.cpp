@@ -3898,6 +3898,20 @@ void CameraTurnByInput(RCtx* ctx, RFunc original) {
     ctx->r[0] = r0;
 }
 
+// BEGIN heavenfall (B187): sGameControl's button-layout read (0x2B0174: `settings + 0x7D ? settings + 0x7E : 0xFF`). The game
+// starts its extra pad, the only way it gets the C-stick, while this is not 0xFF, i.e. while its Circle Pad Pro option (off by
+// default) is on. With Heavenfall on the answer 0xFF is the default layout, so the Radial Menu, Better Camera and Camera Speed
+// get the C-stick whatever the option says; nothing is written to the game's settings or save (yield_table.h).
+std::atomic<bool> extra_pad_forced{false};
+void ExtraPadLayout(RCtx* ctx, RFunc original) {
+    original(ctx);
+    const unsigned answer = ctx->r[0] & 0xff;
+    const bool yield = Port::Yield::On();
+    extra_pad_forced.store(Port::Yield::ExtraPadForced(answer, yield), std::memory_order_relaxed);
+    ctx->r[0] = Port::Yield::ExtraPadConfig(answer, yield);
+}
+// END heavenfall
+
 struct Hook {
     u32 addr;          // USA v1.3.0's (config/hooks.txt)
     const char* name;  // as in config/hooks.txt
@@ -3917,6 +3931,7 @@ constexpr Hook HOOKS[] = {
     {0x00288f4c, "PanelManager::isTapped", PanelIsTapped},
     {0x00694c98, "sMhPad::update", MhPadUpdate},
     {0x00bfcfd8, "sMhCamera::turnByInput", CameraTurnByInput},
+    {0x002b0174, "sGameControl::extraPadLayout", ExtraPadLayout},  // heavenfall (B187)
     {0x00b7c010, "QuestFlow::startQuest", StartQuest},
     {0x0065c18c, "aQuest::playing", QuestPlaying},
     {0x00ae65a4, "nLayout::objectConstants", LayoutObjectConstants},
@@ -4194,6 +4209,10 @@ void AddCameraTurn(float yaw_degrees, float pitch_degrees) {
     add(camera_turn_yaw, yaw_degrees);
     add(camera_turn_pitch, pitch_degrees);
 }
+
+// BEGIN heavenfall (B187)
+bool ExtraPadForced() { return extra_pad_forced.load(std::memory_order_relaxed); }
+// END heavenfall
 
 bool CameraTurnActive() {
     const s64 at = camera_hook_ran_at.load(std::memory_order_relaxed);

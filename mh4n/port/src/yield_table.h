@@ -113,5 +113,19 @@ inline bool TurnsPortCamera(Source source, bool hook_active, bool setting_cstick
     return source == Source::Drag || !setting_cstick;
 }
 
+// B187: the game reads the C-stick only through its extra pad (the Circle Pad Pro, which a New 3DS's C-stick also uses), which
+// it starts only while its Circle Pad Pro option (off by default) is on: the answer of sGameControl's button-layout read
+// (0x2B0174: the option's layout 0..3, or 0xFF with the option off) is 0xFF with it off. With Heavenfall on, 0xFF becomes the
+// default layout (ZL and ZR as L and R) so the C-stick arrives whatever the option says; a layout the player chose stays.
+inline constexpr unsigned kExtraPadOff = 0xFF;
+inline constexpr unsigned kExtraPadDefaultLayout = 0;
+inline bool ExtraPadForced(unsigned answer, bool yield_on) { return yield_on && answer == kExtraPadOff; }
+inline unsigned ExtraPadConfig(unsigned answer, bool yield_on) {
+    return ExtraPadForced(answer, yield_on) ? kExtraPadDefaultLayout : answer;
+}
+// With the extra pad forced ZL and ZR stay the app's own (its kick, target and skip buttons): the game would take them as L and
+// R, which a player with the option off never had. A real extra pad (the option on) passes them.
+inline bool TriggerToGame(bool pressed, bool extra_pad_forced) { return pressed && !extra_pad_forced; }
+
 }  // namespace Port::Yield
 // END heavenfall
