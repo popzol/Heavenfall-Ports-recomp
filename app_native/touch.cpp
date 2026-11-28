@@ -3330,7 +3330,9 @@ void frame_input(State &s, bool controller, UiInput &out) {
         }
     }
     if (s.h > 0 && !s.edit) {
-        if (Port::Hooks::CameraTurnActive()) {
+        // BEGIN heavenfall (B187): with Heavenfall's code mod on the drag and the gyro are the game's C-stick, in quests too
+        if (Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, Port::Hooks::CameraTurnActive(), false, Port::Yield::On())) {
+        // END heavenfall
             float k = CAMERA_DEGREES * g_set.camera / s.h;
             out.cam_yaw += s.cam_dx * k, out.cam_pitch -= s.cam_dy * k;
             s.cs_x = s.cs_y = 0, s.cs_until = 0;
