@@ -845,6 +845,7 @@ static inline const char* settings_text(int language, const char* english) {
         {"Single Screen Mode", "Modo pantalla única"},
         {"Layered Gear", "Equipo superpuesto"},
         {"Jukebox", "Caja de música"},
+        {"Mod Settings", "Ajustes del mod"},  // heavenfall: mods/heavenfall/settings, the game's Mod Settings
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

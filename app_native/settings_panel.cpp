@@ -81,6 +81,7 @@
 #endif
 #include "settings_locale.h"
 #include "heavenfall_options.h"  // heavenfall (A16): the Heavenfall page's options file
+#include "heavenfall_modset.h"  // heavenfall: Mod Settings in the app (the game's rows, the requests)
 #include "options_logic.h"  // (the search and Changed by you matching, and what Home's Options leaves out; host-tested)
 #include "shared_screens.h"
 #include "touch.h"
@@ -286,6 +287,7 @@ struct Draft {
     std::vector<ModRow> mods;
     std::vector<char> cheats;
     hfopt::Options hf;  // heavenfall (A16): the Heavenfall page's (heavenfall_options.json, not an ini)
+    hfms::Values modset;  // heavenfall: Mods & Cheats > Heavenfall > Mod Settings, each row's value by slot (empty: no page)
 #ifndef __ANDROID__
     PcDraft pc;  // (MH4U for PC's own: pc/settings_pc.h)
 #endif
@@ -296,6 +298,40 @@ struct Draft {
 std::vector<mh4n::mods::Mod> g_mod_info;
 std::vector<std::string> g_mods_found_off;  // (content_mods_found_off: added off from the game folder, a note says so)
 std::vector<std::string> g_cheat_names;
+// BEGIN heavenfall: Mod Settings in the app (heavenfall_modset.h): the rows file of the launcher's mod and the requests
+// saved, as load() last read them, and where the values shown came from
+struct HfModset {
+    hfms::Rows rows;
+    hfms::Requests asked;
+    bool from_character = false;  // a character's zone (the one in play, else the last one played: hfmodset)
+};
+HfModset g_hfms;
+// The rows and the values the page shows: the character in play's (the game's mailbox), else the last one played's
+// (hfmodset), else the mod's own; over them the requests the character has not had yet
+void hf_modset_load(hfms::Values& values) {
+    g_hfms = HfModset();
+    values.clear();
+    const std::string path = hfms::rows_path();
+    if (path.empty()) return;
+    g_hfms.rows = hfms::read_rows(path);
+    if (!g_hfms.rows.ok) return;
+    g_hfms.asked = hfms::read_requests(g_hfms.rows.signature);
+    const hfms::Live live = hfms::live_snapshot();
+    std::array<uint8_t, hfms::kZone> zone = live.zone;
+    g_hfms.from_character = (live.running && live.character) || hfms::read_snapshot(zone.data());
+    values = hfms::shown(g_hfms.rows, g_hfms.from_character ? zone.data() : nullptr, g_hfms.asked);
+}
+// A save: the rows changed asked of every character, in hfmodreq and in the game's mailbox (the game applies them)
+void hf_modset_save(const hfms::Values& before, const hfms::Values& after) {
+    hfms::Requests q = g_hfms.asked;
+    if (!hfms::ask(g_hfms.rows, q, before, after)) return;
+    const int files = hfms::write_requests(q);
+    g_hfms.asked = q;
+    hfms::live_set(q);
+    std::fprintf(stderr, "[Info] App: Heavenfall's Mod Settings: the rows changed asked at %d (%d save folder%s)\n", q.serial,
+                 files, files == 1 ? "" : "s");
+}
+// END heavenfall
 
 // The options as the app comes (first_run.cpp writes the same into a new mh4u.ini, and android_main.cpp adds a key the
 // app's own mh4u.ini lacks): what Reset puts back, and what a key the files lack reads as (load)
@@ -1031,6 +1067,7 @@ Draft load() {
     g_mods_found_off = content_mods_found_off();
     for (const auto& m : g_mod_info) d.mods.push_back({m.name, m.on});
     if (!hfopt::files_dir().empty()) d.hf = hfopt::read(hfopt::options_path());  // heavenfall (A16)
+    hf_modset_load(d.modset);  // heavenfall: Mod Settings in the app
     g_cheat_names.clear();
     for (const ContentCheat& c : content_cheats()) {
         d.cheats.push_back(c.on);
@@ -1160,6 +1197,7 @@ bool save() {
         if (hfopt::write(hfopt::options_path(), d.hf)) app_call_activity("writeHeavenfallFlags");
         else std::fprintf(stderr, "[Info] App: Heavenfall's options: %s could not be written\n", hfopt::options_path().c_str());
     }
+    if (d.modset != o.modset) hf_modset_save(o.modset, d.modset);  // (Mod Settings in the app: only the rows changed)
     // END heavenfall
     // (S45) the touch screen's corner follows single-screen mode turned on or off: hidden with the menus on the top
     // screen, shown again without them (as at the start, android_main.cpp)
@@ -4393,6 +4431,64 @@ void heavenfall_rows(std::vector<Row>& r) {
 }
 void reset_heavenfall() { s.draft.hf = defaults().hf; }
 MENU_ENTRY("mods/heavenfall", 10, heavenfall_rows, reset_heavenfall);
+// END heavenfall
+
+// BEGIN heavenfall: Mods & Cheats > Heavenfall > Mod Settings, the game's Mod Settings (START menu, third page) from the
+// rows file the mod carries (heavenfall_modset.h): a change saved is asked of every character, the one in play at once
+// and the others when they load; the game's code applies it, the app never writes the save. A row the app's switches
+// turn off in the game (Cheats, Other and quality of life, Layered Gear) is not here while it is off
+bool hf_modset_on(const std::string& key) {
+    const hfopt::Options& o = s.draft.hf;
+    if (key == "cheats") return o.cheats;
+    if (key == "quality_of_life") return o.quality_of_life;
+    if (key == "layered_gear") return o.layered_gear;
+    return false;  // (a switch this app has not: the row stays out)
+}
+bool hf_modset_shows(const hfms::Node& n) {
+    if (!hfms::shows(n.needs, hf_modset_on)) return false;
+    if (n.kind != hfms::Node::List) return true;
+    for (const hfms::Node& inner : n.rows)
+        if (hf_modset_shows(inner)) return true;
+    return false;
+}
+void hf_modset_item(std::vector<Row>& r, const hfms::Item& it, const hfms::Text& help) {
+    const bool sp = spanish();
+    std::vector<std::string> names;
+    for (const hfms::Text& t : it.values) names.push_back(t.in(sp));
+    const int slot = it.slot, count = static_cast<int>(names.size());
+    add_choice(r, ("hfms." + it.id).c_str(), it.name.in(sp).c_str(), s.draft.modset[slot], names, [slot, count](int v) {
+        if (s.draft.modset.size() == static_cast<size_t>(hfms::kSlots)) s.draft.modset[slot] = std::clamp(v, 0, count - 1);
+    });
+    r.back().help = (it.help.en.empty() ? help : it.help).in(sp);
+}
+void hf_modset_node(std::vector<Row>& r, const hfms::Node& n, const std::string& id) {
+    if (!hf_modset_shows(n)) return;
+    const bool sp = spanish();
+    if (n.kind == hfms::Node::Option) {
+        hf_modset_item(r, n.item, n.help);
+    } else if (n.kind == hfms::Node::Wheel) {
+        header(r, "hfms." + n.id, n.name.in(sp));
+        for (const hfms::Item& f : n.fields) hf_modset_item(r, f, n.help);
+        if (!n.note.en.empty()) note(r, "hfms." + n.id + ".note", n.note.in(sp));  // (Edit Slots: the game's, it needs the box)
+    } else {
+        header(r, id, n.name.in(sp));
+        for (size_t i = 0; i < n.rows.size(); i++) hf_modset_node(r, n.rows[i], id + "." + std::to_string(i));
+    }
+}
+void hf_modset_rows(std::vector<Row>& r) {
+    const hfms::Rows& rows = g_hfms.rows;
+    if (!rows.ok || s.draft.modset.size() != static_cast<size_t>(hfms::kSlots)) return;
+    const bool sp = spanish();
+    note(r, "hfms.help", rows.help.in(sp));
+    note(r, "hfms.from", (g_hfms.from_character ? rows.shown_from : rows.shown_none).in(sp));
+    for (size_t i = 0; i < rows.rows.size(); i++) hf_modset_node(r, rows.rows[i], "hfms.list." + std::to_string(i));
+}
+void reset_hf_modset() {
+    if (g_hfms.rows.ok) s.draft.modset = hfms::defaults(g_hfms.rows);
+}
+MENU_PAGE("mods/heavenfall/settings", "Mod Settings", "mods/heavenfall", 60,
+          []() { return g_hfms.rows.ok && s.draft.modset.size() == static_cast<size_t>(hfms::kSlots); });
+MENU_ENTRY("mods/heavenfall/settings", 10, hf_modset_rows, reset_hf_modset);
 // END heavenfall
 
 // ---- System
