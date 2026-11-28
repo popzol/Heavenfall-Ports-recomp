@@ -48,7 +48,8 @@
 // write-back, and only when that source changed since it last did (Target::copied); a target sampled by a draw into it
 // gets its copy (Target::twin) brought up to date in the rows changed since (twin_rows), not copied whole. A pass on a
 // target renders, loads and stores only the box its draws have covered (Target::area, plume patch 15).
-// MH4N_PASS_TRACE=F,N logs N display transfers' worth of the GPU's passes, copies and loads, with GPU timestamps.
+// MH4N_PASS_TRACE=F,N logs N display transfers' worth of the GPU's passes, copies and loads, with GPU timestamps
+// (f<frame>,N: from a game frame; go:<file>,N: each time <file> appears).
 //
 // TEXTURES (N2-23): a draw binds the textures its TEV stages and lighting read (BindTextures: N2-14's cache and decoder, one image per
 // texture or cube, level 0 only, uploaded flipped as sampling.h says; a unit that is off, has address 0 or cannot be decoded gets a

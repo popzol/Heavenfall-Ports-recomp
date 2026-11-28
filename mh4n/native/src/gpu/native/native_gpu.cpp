@@ -1562,6 +1562,7 @@ public:
         add("ring_waits", rhi::Tally().ring_waits.load() - tally_ring_waits_);
         add("ring_wait_us", rhi::Tally().ring_wait_us.load() - tally_ring_wait_us_);
         add("submits", frame_.submits);
+        add("vertex_kb", frame_.vertex_bytes / 1024);
         add("writebacks", frame_.writebacks);
         add("writeback_kb", frame_.writeback_kb);
         add("writeback_us", frame_.writeback_us);
@@ -1730,6 +1731,7 @@ private:
         u64 cpu_gs = 0, cpu_immediate = 0, cpu_refused = 0, cpu_untranslated = 0, cpu_vertices = 0, cpu_us = 0;
         u64 pass_begins = 0, pace_us = 0;
         u64 submits = 0, writebacks = 0, writeback_kb = 0, writeback_us = 0, loads = 0, load_kb = 0;
+        u64 vertex_bytes = 0;  // vertex data the recordings put in the vertex ring (the ring's room: EnsureRoom)
         u64 decode_us = 0, upload_us = 0;  // textures: their decode (and hash) by the cache, their uploads
         u64 texture_deferred = 0;          // new textures handed to AsyncDecoder (past the texture budget)
         u64 load_us = 0;                   // render targets' rows loaded from guest memory (decoded and uploaded)
@@ -2040,6 +2042,7 @@ private:
         }
         TrimTextures();
         draws_in_recording_ = 0;
+        frame_.vertex_bytes += vertex_bytes_in_recording_;  // (the last recording's)
         vertex_bytes_in_recording_ = 0;
         dynamic_applied_ = false;
         pull_jobs_.clear();
@@ -7405,6 +7408,10 @@ private:
         // MH4N_PASS_TRACE=f<frame>,N: from the first transfer once the game's frame counter (pacing::g_game_frame) has
         // reached <frame>
         u32 from_frame = 0;
+        // MH4N_PASS_TRACE=go:<file>,N: from the first transfer after <file> appears (looked for every 32 transfers),
+        // which the trace then removes; again each time the file appears after a window has closed
+        std::string go_file;
+        u64 go_count = 0;
         bool active = false;
         VkQueryPool pool = VK_NULL_HANDLE;
         std::vector<std::string> events;  // event i begins at timestamp i
@@ -7419,7 +7426,13 @@ private:
             trace_.configured = true;
             if (const char* v = std::getenv("MH4N_PASS_TRACE")) {
                 unsigned long long from = 0, count = 0;
-                if (*v == 'f' && std::sscanf(v + 1, "%llu,%llu", &from, &count) == 2 && count > 0) {
+                const std::string_view s(v);
+                const size_t comma = s.rfind(',');
+                if (s.substr(0, 3) == "go:" && comma != std::string_view::npos && comma > 3 &&
+                    std::sscanf(v + comma + 1, "%llu", &count) == 1 && count > 0) {
+                    trace_.go_file.assign(s.substr(3, comma - 3));
+                    trace_.go_count = count;
+                } else if (*v == 'f' && std::sscanf(v + 1, "%llu,%llu", &from, &count) == 2 && count > 0) {
                     trace_.from_frame = static_cast<u32>(std::max<unsigned long long>(from, 1));
                     trace_.to = count;  // (a count until the frame is reached)
                 } else if (std::sscanf(v, "%llu,%llu", &from, &count) == 2 && count > 0) {
@@ -7429,6 +7442,16 @@ private:
             }
         }
         ++trace_.transfers;
+        if (!trace_.go_file.empty() && !trace_.active && trace_.transfers % 32 == 0) {
+            if (std::FILE* go = std::fopen(trace_.go_file.c_str(), "rb")) {
+                std::fclose(go);
+                std::remove(trace_.go_file.c_str());
+                MH4N_LOG(Info, kLog, "MH4N_PASS_TRACE: {} seen at game frame {}, transfer {}", trace_.go_file,
+                         pacing::g_game_frame.load(), trace_.transfers);
+                trace_.from = trace_.transfers;
+                trace_.to = trace_.from + trace_.go_count;
+            }
+        }
         // (with MH4N_AB, in a phase with everything on)
         if (trace_.from_frame != 0 && pacing::g_game_frame.load(std::memory_order_relaxed) >= trace_.from_frame &&
             AbPhase() == 0) {
