@@ -18,6 +18,8 @@
 - Single Screen Mode and HUD size use another version of the mod, set up by "Apply your Heavenfall options".
 - The app's settings that Heavenfall also has are greyed and say where Heavenfall sets them.
 - With Heavenfall, the right stick is the game's C-stick, so the Radial Menu and Better Camera work.
+- On wide phone screens, the locked-on monster's icon stays beside the item bar.
+- On Adreno phones with older GPU drivers, the game runs faster (6 to 10 % on a Galaxy A52s).
 - The app's cheat codes page is hidden while Heavenfall is installed.
 - The Lock-on ring has a switch of its own (Controls).
 - "Skip this update" keeps what you have; the first screen says first what an update costs.
@@ -802,6 +804,8 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - El Modo de pantalla única y el tamaño del HUD usan otra versión del mod, que prepara "Aplicar tus opciones de Heavenfall".
 - Los ajustes de la app que Heavenfall también tiene salen en gris y dicen dónde los pone Heavenfall.
 - Con Heavenfall, la palanca derecha es la palanca C del juego: funcionan la rueda de objetos y Better Camera.
+- En pantallas de móvil anchas, el icono del monstruo fijado queda junto a la barra de objetos.
+- En móviles Adreno con drivers de GPU antiguos, el juego va más rápido (de un 6 a un 10 % en un Galaxy A52s).
 - La página de códigos de trucos de la app se oculta mientras Heavenfall está instalado.
 - El anillo de fijar objetivo tiene su propio interruptor (Controles).
 - "Saltar esta actualización" deja lo que tienes; la primera pantalla dice antes lo que cuesta una actualización.
