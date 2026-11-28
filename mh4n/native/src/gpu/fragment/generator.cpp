@@ -27,7 +27,6 @@
 #include "gpu/fragment/generator.h"
 
 #include <array>
-#include <cstdlib>
 #include <cstring>
 #include <utility>
 
@@ -37,17 +36,6 @@ namespace mh4n::gpu::fragment {
 namespace {
 
 namespace kw = keyword;
-
-// MH4N_FS_MEDIUMP=1 (a measurement aid): the fragment stage's own values at medium precision (half floats on most phones'
-// GPUs); the inputs, the uniforms and the depth stay at full precision. Off: the text is as before (the SPIR-V and the
-// driver's caches keep their entries).
-bool FsMediump() {
-    static const bool on = [] {
-        const char* v = std::getenv("MH4N_FS_MEDIUMP");
-        return v != nullptr && *v == '1';
-    }();
-    return on;
-}
 
 // ---- the tables (Azahar's switch statements, one entry per enumerator) ----------------------------------------------
 
@@ -311,9 +299,6 @@ public:
         DefineExtensions();
         DefineInterface();
         DefineBindings();
-        if (FsMediump() && e_.pass() != ShaderPass::ShadowWrite) {
-            e_.Raw("precision mediump float;\n");  // (after the inputs and the uniforms: they keep full precision)
-        }
         e_.Raw(kHelpers);
         e_.Raw(kPrototypes);
         e_.Raw(kGlobals);
@@ -463,12 +448,11 @@ private:
     void WriteDepth() {
         if (DepthIdentity()) {
             // -(-z) * -1 + 0 is z exactly: the rasterizer's own depth, which the output leaves as it is
-            e_.Raw(FsMediump() ? "highp float depth = gl_FragCoord.z;\n" : "float depth = gl_FragCoord.z;\n");
+            e_.Raw("float depth = gl_FragCoord.z;\n");
             return;
         }
-        e_.Raw(FsMediump() ? "highp float z_over_w = -gl_FragCoord.z;\n" : "float z_over_w = -gl_FragCoord.z;\n");
-        e_.Raw(FsMediump() ? "highp float depth = z_over_w * depth_scale + depth_offset;\n"
-                           : "float depth = z_over_w * depth_scale + depth_offset;\n");
+        e_.Raw("float z_over_w = -gl_FragCoord.z;\n");
+        e_.Raw("float depth = z_over_w * depth_scale + depth_offset;\n");
         e_.If(e_.Eq(e_.Field(kw::kFbRaw, 5, 1), kDepthWBuffering), [&] { e_.Raw("depth /= gl_FragCoord.w;\n"); });
     }
 
