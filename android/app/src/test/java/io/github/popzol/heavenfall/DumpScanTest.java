@@ -29,6 +29,10 @@ public class DumpScanTest {
         return new Identity(Identity.Kind.UPDATE, region, encrypted, version);
     }
 
+    private static Identity update(Identity.Region region, boolean encrypted, int version, String exefsSha256) {
+        return new Identity(Identity.Kind.UPDATE, region, encrypted, version, exefsSha256);
+    }
+
     private File folderWith(String... names) throws IOException {
         File dir = tmp.newFolder();
         for (String n : names) new File(dir, n).createNewFile();
@@ -100,6 +104,24 @@ public class DumpScanTest {
         assertEquals(Source.WRONG_VERSION, scan("u.cia").update);
         known.put("u.cia", update(Identity.Region.USA, false, -1));
         assertEquals(Source.GOOD, scan("u.cia").update);
+    }
+
+    /**
+     * B191: a decrypted 1.3.0 update whose CIA was rebuilt by its decryptor says another title version in its TMD (often
+     * 0, "v0.0.0", or 1.0.0) while its code is 1.3.0's. Catches the TMD's number refusing the right update ("This is
+     * not the 1.3.0 update") although its ExeFS is 1.3.0's; another ExeFS still goes by the TMD's number.
+     */
+    @Test
+    public void theUpdatesCodeDecidesOverItsTmdVersion() throws IOException {
+        assertEquals("12441523058b231b6dcd7d79945966f8f11df068319bf8b836ce31163d32cb06", DumpScan.UPDATE_EXEFS_SHA256);
+        for (int tmd : new int[] {0, 1 << 10, (1 << 10) | (1 << 4)}) {
+            known.put("u.cia", update(Identity.Region.USA, false, tmd, DumpScan.UPDATE_EXEFS_SHA256.toUpperCase()));
+            assertEquals("TMD version " + tmd, Source.GOOD, scan("u.cia").update);
+        }
+        known.put("u.cia", update(Identity.Region.USA, false, 0, "00" + DumpScan.UPDATE_EXEFS_SHA256.substring(2)));
+        assertEquals(Source.WRONG_VERSION, scan("u.cia").update);
+        known.put("u.cia", update(Identity.Region.EUR, false, 0, DumpScan.UPDATE_EXEFS_SHA256));
+        assertEquals(Source.WRONG_REGION, scan("u.cia").update);
     }
 
     /** A usable copy beats an encrypted one beside it, and the encrypted one beats a wrong region, whatever the names. */

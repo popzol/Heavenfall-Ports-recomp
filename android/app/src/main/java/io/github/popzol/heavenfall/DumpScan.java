@@ -13,6 +13,11 @@ import java.util.Locale;
 public final class DumpScan {
     /** The title version of MH4U's 1.3.0 update (major 1, minor 3, micro 0 as the 3DS packs it: 1 &lt;&lt; 10 | 3 &lt;&lt; 4). */
     public static final int UPDATE_TITLE_VERSION = (1 << 10) | (3 << 4);
+    /**
+     * The ExeFS superblock hash in the NCCH header of MH4U's USA 1.3.0 update (the same in a CIA, a CCI or a bare
+     * NCCH, encrypted or not: the hash is of the plain ExeFS; app_native/verify_files.cpp's KNOWN has it too).
+     */
+    public static final String UPDATE_EXEFS_SHA256 = "12441523058b231b6dcd7d79945966f8f11df068319bf8b836ce31163d32cb06";
 
     private static final String[] EXTENSIONS = {".3ds", ".cci", ".cxi", ".cia"};
 
@@ -53,6 +58,9 @@ public final class DumpScan {
             case UPDATE:
                 if (id.region != DumpIdentifier.Identity.Region.USA) return HomeModel.Source.WRONG_REGION;
                 if (id.encrypted) return HomeModel.Source.ENCRYPTED;
+                // the code decides over the TMD's number: a decryptor that rebuilds the CIA often writes 0 or 1.0.0
+                // there (B191)
+                if (UPDATE_EXEFS_SHA256.equalsIgnoreCase(id.exefsSha256)) return HomeModel.Source.GOOD;
                 if (id.titleVersion >= 0 && id.titleVersion != UPDATE_TITLE_VERSION) return HomeModel.Source.WRONG_VERSION;
                 return HomeModel.Source.GOOD;
             case XX:

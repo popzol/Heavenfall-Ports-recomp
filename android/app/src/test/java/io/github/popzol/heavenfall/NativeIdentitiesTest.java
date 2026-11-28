@@ -35,6 +35,14 @@ public class NativeIdentitiesTest {
     }
 
     @Test
+    public void anUpdateKeepsItsExefsHash() {
+        // B191: catches the update's ExeFS hash (the native revision) lost on the way, which left the scan to the TMD's
+        // title version alone; a game's revision is its RomFS's and is not passed as an ExeFS hash.
+        assertEquals(REV, of(Identity.Kind.UPDATE, "usa", false, 0).exefsSha256);
+        assertEquals("", of(Identity.Kind.GAME, "usa", false, 0).exefsSha256);
+    }
+
+    @Test
     public void whatIsNotOneOfTheThreeIsNotADump() {
         // Catches another game's container, a file that could not be read, or a missing answer taken as a dump.
         assertEquals(DumpIdentifier.Identity.Kind.NOT_A_DUMP, of(Identity.Kind.OTHER, "usa", false, 0).kind);

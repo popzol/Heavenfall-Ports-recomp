@@ -26,7 +26,9 @@ public final class NativeIdentities {
         }
         DumpIdentifier.Identity.Region region = "usa".equals(id.region) ? DumpIdentifier.Identity.Region.USA
                 : "eur".equals(id.region) ? DumpIdentifier.Identity.Region.EUR : DumpIdentifier.Identity.Region.OTHER;
-        int version = kind == DumpIdentifier.Identity.Kind.UPDATE ? updateTitleVersion.getAsInt() : -1;
-        return new DumpIdentifier.Identity(kind, region, id.encrypted, version);
+        boolean update = kind == DumpIdentifier.Identity.Kind.UPDATE;
+        int version = update ? updateTitleVersion.getAsInt() : -1;
+        // (an update's native revision is its NCCH header's ExeFS hash: the code it holds, B191)
+        return new DumpIdentifier.Identity(kind, region, id.encrypted, version, update ? id.revision : "");
     }
 }

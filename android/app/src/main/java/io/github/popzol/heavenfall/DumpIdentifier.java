@@ -23,14 +23,27 @@ public interface DumpIdentifier {
         public final Region region;
         /** The file is not a decrypted copy. */
         public final boolean encrypted;
-        /** The update's title version from its TMD (1.3.0 is {@link DumpScan#UPDATE_TITLE_VERSION}); -1 when not known. */
+        /**
+         * The update's title version from its TMD (1.3.0 is {@link DumpScan#UPDATE_TITLE_VERSION}); -1 when not known.
+         * Only a hint: a decryptor that rebuilds the CIA often writes another number (B191).
+         */
         public final int titleVersion;
+        /**
+         * A decrypted update's ExeFS superblock hash (its NCCH header's, hex): which code it holds, whatever its TMD
+         * says (1.3.0's is {@link DumpScan#UPDATE_EXEFS_SHA256}); empty when not known (an encrypted copy, a game).
+         */
+        public final String exefsSha256;
 
         public Identity(Kind kind, Region region, boolean encrypted, int titleVersion) {
+            this(kind, region, encrypted, titleVersion, "");
+        }
+
+        public Identity(Kind kind, Region region, boolean encrypted, int titleVersion, String exefsSha256) {
             this.kind = kind;
             this.region = region;
             this.encrypted = encrypted;
             this.titleVersion = titleVersion;
+            this.exefsSha256 = exefsSha256 == null ? "" : exefsSha256;
         }
     }
 }
