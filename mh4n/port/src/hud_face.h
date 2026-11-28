@@ -68,7 +68,7 @@ inline float EdgeMove(int side, float rows) {
 
 /// The side of the picture the target part keeps to: with the mod's face drawn (`mod_size` its HUD size, ModScale; 0 none
 /// seen), the right one, the item bar's, since the mod's anchor for the face is the bottom right and a face left in the
-/// HUD's 400 pixels sits as far from the bar as the picture is wider (B201); the old single-screen mod's, at the top right,
+/// HUD's 400 pixels sits as far from the bar as the picture is wider (B202); the old single-screen mod's, at the top right,
 /// stays where the game puts it (0).
 inline int FaceSide(float mod_size) {
     return mod_size != 0.0f ? 1 : 0;

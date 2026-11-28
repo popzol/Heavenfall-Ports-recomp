@@ -1157,7 +1157,7 @@ constexpr int HUD_CLOCK = 0, HUD_BARS = 1, HUD_SHARPNESS = 2, HUD_PARTY = 3, HUD
 constexpr int HUD_SIDE[HUD_PART_COUNT] = {-1, -1, -1, -1, 0, 0, 1};
 // The HUD size of the mod that draws the target camera's face (NoteTargetFace tells it from where the face is drawn), 0 until
 // a face has been drawn: Heavenfall's face keeps to the item bar (its anchor is the bottom right), so it takes the item bar's
-// side; the old single-screen mod's, at the top right, stays where the game puts it (B201)
+// side; the old single-screen mod's, at the top right, stays where the game puts it (B202)
 float mod_hud_size = 0.0f;
 /// The side of a wider picture the part keeps to (HUD_SIDE, but the mod's face goes with the item bar).
 int HudSide(int part) {

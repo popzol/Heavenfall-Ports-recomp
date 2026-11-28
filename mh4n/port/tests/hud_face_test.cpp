@@ -133,7 +133,7 @@ void test_the_left_parts_follow_the_mods_hud_size() {
            "layout draws; the game's own size is not for at least one (the bars reached 80 pixels too far)", shrunk && stale);
 }
 
-// B201: the picture the game draws is 536 pixels wide on a 2400 x 1080 phone (wide_render) and the HUD's 400 pixels sit in
+// B202: the picture the game draws is 536 pixels wide on a 2400 x 1080 phone (wide_render) and the HUD's 400 pixels sit in
 // its middle; hud_edges moves the item bar to the picture's right edge. The mod's face keeps to the item bar (its anchor
 // is the bottom right, core/interface/hud/code_patch.py FACE_ANCHOR), so it takes the same move.
 constexpr float WIDE_ROWS = 536.0f, NARROW_ROWS = 400.0f;
