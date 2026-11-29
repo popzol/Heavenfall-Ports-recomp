@@ -509,6 +509,9 @@ bool hideable(int i) {
            (emu_ctl(i) || i == C_STICK || i == C_LOCKON || i == C_SCREEN || i == C_TOWN || i == C_MAPTOG || i == C_TREE ||
             is_combo(i));
 }
+// heavenfall: Heavenfall's Hide Item Bar (L) on for the character in play: the bar is for a controller (L shows it), so
+// the touch controls have no item bar (no zone, no arrows, no steps), shown or not
+bool item_bar_touch_off() { return hfms::live_acting_place("item_bar_hide") == 1; }
 // The emulator-style layout: its own buttons, the stick, the settings, touch screen, town and Lock-on buttons, the item
 // bar's arrows and the combined buttons, each but the settings button unless its editor hid it (the editor shows those
 // too, faded, for its Show); in a menu of the game's nothing changes (its d-pad is always there: no menu pad)
@@ -1302,9 +1305,6 @@ Rect zone_round(float x0, float y0, float x1, float y1, float k) {
     float cx = (x0 + x1) * .5f, cy = (y0 + y1) * .5f;
     return {cx - hw, cy - hh, cx + hw, cy + hh, true};
 }
-// heavenfall: Heavenfall's Hide Item Bar (L) on for the character in play: the bar is for a controller (L shows it), so
-// the touch controls have no item bar (no zone, no arrows, no steps), shown or not
-bool item_bar_touch_off() { return hfms::live_acting_place("item_bar_hide") == 1; }
 // The item bar: where android_main.cpp says it is, or (not known) its usual place, the top screen's bottom-right
 // corner (MH4U's HUD, with the port's hud_edges at the picture's edge); a little larger than its art, for a thumb, and
 // as large as the player made it (item_zone). core: no larger than up to 1.0 (where it takes a finger before Guard or
