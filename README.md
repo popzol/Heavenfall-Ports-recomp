@@ -59,19 +59,24 @@ no. If the phone stops the build, it goes on by itself the next time you open th
 from where it stopped. Uninstalling to try again throws away what was built: use More, Build again, instead. A later build for a new mod version reuses the parts that did not change, so it takes minutes. Building needs
 free space and memory: the app says so before it starts if the phone has too little.
 
-**Options.** Options, on the first screen and in More (or the gear in the game), opens the settings without starting
-the game; Search options finds a setting by its name, and Changed by you lists what you changed, each with a way back.
-The **Heavenfall** page (Mods & Cheats) has Single Screen Mode, the HUD size (100 to 60 %), Layered Gear, the Jukebox
-and the Cheats: the last three change at the game's next start. The app's own settings that Heavenfall also has are
+**Options.** Options, on the first screen (or the gear in the game), opens the settings without starting the game, on
+the section you left them on; Search options finds a setting by its name, and Changed by you lists what you changed,
+each with a way back. The **Heavenfall** section, the first one, has Single Screen Mode, the HUD size (100 to 60 %),
+Layered Gear, the Jukebox and the Cheats (the last three change at the game's next start), and a page for each group
+of the game's Mod Settings. Back to the game, Restart, Back to Home and Exit game are at the foot of every page. The app's own settings that Heavenfall also has are
 greyed and say where Heavenfall sets them; the app's cheat codes page is hidden while Heavenfall is installed. In the
 game, System, Back to Home closes the game and opens the first screen.
+
+**Your save.** More, Your save, has Import save: it finds your save from Azahar, Citra, a Checkpoint or JKSM backup
+or a folder (the European game's too), and keeps the save you had first; Undo the import brings that one back. Export
+save, Save folder (one a sync app shares) and DLC and event quests are there too.
 
 **Controllers.** Any controller Android sees works, Bluetooth too: Options, Controls, Controller, has Connect a
 controller (Android's Bluetooth page) and lists the ones connected; Map a controller sets its buttons. While one is
 connected, the touch controls hide (the gear stays). The first screen, More and the guide work with it too.
 
 **Android 9 and 10.** On these versions the app keeps everything of its own, your save included, where no other app can
-read it. To copy your save out or back, use Settings, System, Your game: Export save or Save folder.
+read it. To copy your save out or back, use More, Your save: Export save or Save folder.
 
 The game's code stays on your phone: never share it.
 

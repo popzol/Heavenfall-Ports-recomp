@@ -24,7 +24,6 @@
     <string name="hf_btn_play">Jugar</string>
 
     <!-- Inicio: Más -->
-    <string name="hf_more_options">Opciones</string>
     <string name="hf_more_game_folder">Carpeta del juego</string>
     <string name="hf_more_mh_xx">MH XX</string>
     <string name="hf_more_reinstall">Reinstalar el mod</string>
@@ -33,6 +32,24 @@
     <string name="hf_more_controllers">Mandos</string>
     <string name="hf_more_credits">Créditos y licencias</string>
     <string name="hf_more_share_log">Compartir el registro</string>
+    <string name="hf_more_group_save">Tu partida</string>
+    <string name="hf_more_group_game">Juego y mod</string>
+    <string name="hf_more_group_app">App</string>
+    <string name="hf_more_import_save">Importar partida</string>
+    <string name="hf_more_export_save">Exportar partida</string>
+    <string name="hf_more_undo_import">Deshacer la importación</string>
+    <string name="hf_more_save_folder">Carpeta de la partida</string>
+    <string name="hf_more_event_quests">DLC y misiones de evento</string>
+    <string name="hf_more_why_job">No mientras se prepara el juego</string>
+    <string name="hf_more_why_game_open">Cierra antes el juego: esto lo reinicia</string>
+    <string name="hf_more_why_storage">Antes la app necesita permiso para leer tus archivos</string>
+    <string name="hf_more_why_folder">Elige antes la carpeta del juego</string>
+    <string name="hf_more_why_dumps">Falta el juego o su actualización, o no es la correcta</string>
+    <string name="hf_more_why_not_installed">Instala antes Heavenfall</string>
+    <string name="hf_more_why_home">El botón grande del inicio arregla antes el mod</string>
+    <string name="hf_more_why_offline">Sin conexión: no se sabe cuál es la última versión</string>
+    <string name="hf_confirm_undo_import_title">¿Deshacer la importación?</string>
+    <string name="hf_confirm_undo_import_text">Vuelve la partida que tenías antes de la última importación y el juego se reinicia. La partida que tienes ahora también se guarda.</string>
 
     <!-- La lista de preparación -->
     <string name="hf_check_permission">Acceso a tus archivos</string>
@@ -257,7 +274,6 @@
 
     <!-- Las pantallas: Más -->
     <string name="hf_more_title">Más</string>
-    <string name="hf_more_unavailable">No disponible ahora</string>
     <string name="hf_btn_back">Atrás</string>
     <!-- Mandos (Más): cómo conectar uno -->
     <string name="hf_pad_title">Mandos</string>

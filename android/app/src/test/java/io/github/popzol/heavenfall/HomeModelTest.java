@@ -79,7 +79,7 @@ public class HomeModelTest {
         assertFalse(out.enabled);
         assertFalse(out.canPlay);
         assertState("hf_state_working", out);
-        assertEquals(java.util.EnumSet.of(More.LANGUAGE, More.CONTROLLERS, More.CREDITS, More.SHARE_LOG), out.more);
+        assertEquals(java.util.EnumSet.of(More.LANGUAGE, More.CONTROLLERS, More.CREDITS, More.SHARE_LOG, More.EXPORT_SAVE), out.more);
     }
 
     /** No permission: the one thing to fix is the permission, not the dumps behind it. */
@@ -655,7 +655,10 @@ public class HomeModelTest {
     @Test
     public void moreEntries() {
         HomeModel.Input in = good();
+        assertEquals(java.util.EnumSet.complementOf(java.util.EnumSet.of(More.UNDO_IMPORT)), run(in).more);
+        in.undoImport = true;   // (Undo the import: only with the save the last import replaced kept)
         assertEquals(java.util.EnumSet.allOf(More.class), run(in).more);
+        in = good();
         in.latestMod = null;
         assertFalse("reinstall downloads", run(in).more.contains(More.REINSTALL));
         in = good();

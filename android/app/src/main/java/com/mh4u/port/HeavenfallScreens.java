@@ -290,6 +290,62 @@ public final class HeavenfallScreens {
         return new Intent(c, LicensesActivity.class);
     }
 
+    // ---- the save, from More (the pages the options' System › Your game opens over the game)
+
+    /** Import save: the search of the storage and the folder browser; the current save is kept before it is replaced. */
+    public static Intent saveImportIntent(Context c) {
+        return new Intent(c, SaveActivity.class);
+    }
+
+    public static Intent saveExportIntent(Context c) {
+        return new Intent(c, SaveActivity.class).putExtra(SaveActivity.EXTRA_EXPORT, true);
+    }
+
+    /** Where the save is kept (a folder a sync app shares). */
+    public static Intent saveFolderIntent(Context c) {
+        return new Intent(c, SaveFolderActivity.class);
+    }
+
+    /** DLC and event quests brought in. */
+    public static Intent eventQuestsIntent(Context c) {
+        return new Intent(c, ExtraImportActivity.class);
+    }
+
+    /** The save the last import replaced is kept and was not given back yet (More's Undo the import). */
+    public static boolean undoImportAvailable(Context c) {
+        return io.github.popzol.heavenfall.SaveTransfer.undoCopy(SaveFolder.backups(c)) != null;
+    }
+
+    /**
+     * Undo the import: the copy is staged as an import of its own and the app starts again, which applies it (the save
+     * it replaces kept first). Null when it was staged (the app restarts), else what went wrong, for the player.
+     */
+    public static String undoImport(Activity a) {
+        return SaveActivity.stageUndo(a);
+    }
+
+    // ---- the app's settings file and what the options leave for Home
+
+    /** mh4u-app.ini: the options' settings, the language among them. */
+    public static File appSettingsFile(Context c) {
+        return new File(AppHome.home(c), io.github.popzol.heavenfall.IniText.FILE);
+    }
+
+    /** What the options left for Home ({@link io.github.popzol.heavenfall.HomeRequest}). */
+    public static File homeRequestFile(Context c) {
+        return new File(AppHome.home(c), io.github.popzol.heavenfall.HomeRequest.FILE);
+    }
+
+    /** A small text file of the app's, written whole (false when it cannot be). */
+    public static boolean writeText(File f, String text) {
+        return AppHome.writeText(f, text);
+    }
+
+    /** A small text file, trimmed: "" when it cannot be read. */
+    public static String readText(File f) {
+        return AppHome.read(f);
+    }
+
     public static Intent logShareIntent(Context c) {
         return new Intent(c, LogShareActivity.class);
     }

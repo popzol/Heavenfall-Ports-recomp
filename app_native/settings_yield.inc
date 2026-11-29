@@ -14,7 +14,10 @@ void yield_mark(std::vector<Row>& rows, size_t from) {
         if (r.header || r.note || r.key.empty()) continue;
         const Port::Yield::Entry* e = Port::Yield::FindRow(r.key.c_str());
         if (!e) continue;
-        const std::string place = say(e->place_en, e->place_es);
+        std::string place = say(e->place_en, e->place_es);
+        // (Heavenfall's page is a section of its own now, no longer under Mods & Cheats: the table's place without it)
+        for (const char* old : {"Mods & Cheats, ", "Mods y trucos, "})
+            if (place.compare(0, strlen(old), old) == 0) place.erase(0, strlen(old));
         const std::string sentence = std::string(say("Heavenfall sets this: ", "Esto lo ajusta Heavenfall: ")) + place;
         r.enabled = false, r.cold = false;
         r.toggle = -1, r.number = false, r.menu = false, r.arrow = false;

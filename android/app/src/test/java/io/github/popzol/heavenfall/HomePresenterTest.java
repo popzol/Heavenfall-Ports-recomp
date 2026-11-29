@@ -259,6 +259,26 @@ public class HomePresenterTest {
         HomeModel.Input in = good();
         in.job = Job.HALF_DONE;
         assertNull(screen(in, JobProgress.IDLE, true, false).failure);
+        assertNull("no failure: no Share the log beside it", screen(in, JobProgress.IDLE, true, false).shareLog);
+    }
+
+    /** Catches a failed install or build without Share the log beside its reason (the log was only in More). */
+    @Test
+    public void aFailureOffersTheLog() {
+        JobProgress failed = JobProgress.failed(new UpdateException(UpdateFailure.NETWORK, "x"), 300);
+        HomeModel.Input in = good();
+        in.installed = null;
+        HomePresenter.Screen s = screen(in, failed, true, false);
+        assertNotNull(s.failure);
+        assertNotNull(s.shareLog);
+        assertEquals("hf_more_share_log", s.shareLog.label.key);
+        assertEquals(Command.SHARE_LOG, s.shareLog.press());
+        // a build the phone cut, known only by the builder's own record after the app started again
+        HomeModel.Input cut = good();
+        cut.library = HomeModel.Library.NONE;
+        cut.lastBuildFailure = "compile 8";
+        HomePresenter.Screen again = screen(cut, JobProgress.IDLE, true, false);
+        if (again.failure != null) assertNotNull(again.shareLog);
     }
 
     /** The app's own update needs Android's permission to install: asked first, with the button's tap, only when it is due. */

@@ -37,6 +37,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <deque>
 #include <map>
 #include <cmath>
 #include <cstdarg>
@@ -83,6 +84,7 @@
 #include "heavenfall_options.h"  // heavenfall (A16): the Heavenfall page's options file
 #include "heavenfall_modset.h"  // heavenfall: Mod Settings in the app (the game's rows, the requests)
 #include "options_logic.h"  // (the search and Changed by you matching, and what Home's Options leaves out; host-tested)
+#include "panel_sections.h"  // heavenfall: the column's sections, the ids that moved (host-tested)
 #include "shared_screens.h"
 #include "touch.h"
 #include "yield_table.h"  // heavenfall: the app's settings that yield to Heavenfall's code mod
@@ -92,13 +94,19 @@
 namespace {
 
 // ---------------------------------------------------------------- what the menu edits
-// Six sections in the column at the left, and Credits & Licenses as a smaller plate under them (MENU.md; the MHGU
+// The sections in the column at the left, and Credits & Licenses as a smaller plate under them (MENU.md; the MHGU
 // port's the same): each a page of its own with its basic rows, and pages one level down for the rest (the registry
 // of pages and entries, after Row)
-constexpr int PAGES = 7, PAGE_ABOUT = 6;
-const char* const page_names[PAGES] = {"Controls", "Graphics & Audio", "Gameplay", "Multiplayer", "Mods & Cheats", "System",
-                                       "Credits & Licenses"};
-const char* const page_ids[PAGES] = {"controls", "graphics", "gameplay", "multiplayer", "mods", "system", "about"};
+// BEGIN heavenfall: the sections are panel_sections.h's, Heavenfall's own first while Heavenfall is installed
+// (sections_refresh); State::page is a place in g_sections
+std::vector<sections::Section> g_sections = sections::shown(false);
+int section_count() { return (int)g_sections.size(); }
+const sections::Section& section(int i) { return g_sections[std::clamp(i, 0, section_count() - 1)]; }
+const char* section_id(int i) { return section(i).id; }
+int section_at(const std::string& id) { return sections::index_of(g_sections, id); }
+bool heavenfall_yields();  // (settings_yield.inc)
+const char* section_name(int i) { return sections::name(section(i), heavenfall_yields()); }
+// END heavenfall
 namespace rooms = mh4n::rooms;
 namespace hubs = mh4n::hubs;
 std::atomic<bool> g_chat_asked{false};  // (the chat button: the menu opens on the chat's page)
@@ -306,9 +314,11 @@ struct HfModset {
     bool from_character = false;  // a character's zone (the one in play, else the last one played: hfmodset)
 };
 HfModset g_hfms;
+void hf_modset_pages();  // (the groups' pages, made again with the rows: further down)
+void changed_forget();   // (Changed by you's list made again: settings_find.inc)
 // The rows and the values the page shows: the character in play's (the game's mailbox), else the last one played's
 // (hfmodset), else the mod's own; over them the requests the character has not had yet
-void hf_modset_load(hfms::Values& values) {
+void hf_modset_read(hfms::Values& values) {
     g_hfms = HfModset();
     values.clear();
     const std::string path = hfms::rows_path();
@@ -320,6 +330,11 @@ void hf_modset_load(hfms::Values& values) {
     std::array<uint8_t, hfms::kZone> zone = live.zone;
     g_hfms.from_character = (live.running && live.character) || hfms::read_snapshot(zone.data());
     values = hfms::shown(g_hfms.rows, g_hfms.from_character ? zone.data() : nullptr, g_hfms.asked);
+}
+// (heavenfall) read, and the groups' pages made again for what was read (none without rows)
+void hf_modset_load(hfms::Values& values) {
+    hf_modset_read(values);
+    hf_modset_pages();
 }
 // A save: the rows changed asked of every character, in hfmodreq and in the game's mailbox (the game applies them)
 void hf_modset_save(const hfms::Values& before, const hfms::Values& after) {
@@ -488,7 +503,7 @@ struct Drag {
 struct State {
     Draft draft, saved, boot;
     bool editing = false, boot_set = false, focus_request = true, saved_notice = false, save_request = false;
-    int page = 0;              // the section (page_ids)
+    int page = 0;              // the section (its place in g_sections)
     View view = View::Main;
     std::string at;            // View::Page: the page one level down shown ("graphics/screen")
     std::string help_open;     // the row whose help is open under it (its "?")
@@ -533,6 +548,28 @@ struct State {
     std::string reopen;
     int reopen_at = 0;
 } s;
+// BEGIN heavenfall: the sections the column shows, Heavenfall's own while it is installed (the one picked kept by its id),
+// and the section the panel opens on the first time in a process: the one it was left on ([Interface] LastSection)
+void sections_refresh() {
+    const std::string at = section_id(s.page);
+    g_sections = sections::shown(!hfopt::files_dir().empty());
+    static bool first = true;
+    if (first) {
+        first = false;
+        s.page = sections::start(g_sections, app_setting("Interface", "LastSection", ""));
+        return;
+    }
+    const int i = section_at(at);
+    s.page = i >= 0 ? i : 0;
+}
+// The section left on, for the next process (the game's or Home's Options): written as the panel closes
+void sections_remember() {
+    const std::string id = section_id(s.page);
+    if (app_setting("Interface", "LastSection", "") == id) return;
+    app_setting_set("Interface", "LastSection", id);
+    app_settings_save();
+}
+// END heavenfall
 std::atomic<bool> request_back{false}, request_close{false}, closed_now{false}, is_dirty{false};
 // (1.0.2, after tabarong's floating chat) the chat window afloat as the frame ended (chat_floating, settings_panel.h), and
 // typed in; what was asked of it (SETTINGS_CHAT_*); its controls' places this frame and the last (fractions of the
@@ -823,11 +860,27 @@ void switch_mark(ImDrawList* dl, const ImRect& r, bool on) {
     diamond(dl, knob.GetCenter(), side * .2f, on ? IM_COL32(28, 20, 15, 255) : IM_COL32(60, 48, 40, 255));
 }
 // The sections' marks in the column at the left (the MHGU port's the same), drawn as lines in col at c, about size
-// across: a controller, an eye, two crossed swords, two hunters, the smithy's hammer, a cog and a scroll
-void section_icon(ImDrawList* dl, int section, ImVec2 c, float size, ImU32 col) {
+// across: a controller, an eye, two crossed swords, two hunters, the smithy's hammer, a cog and a scroll (heavenfall:
+// by the section's id, and Heavenfall's a falling star)
+void section_icon(ImDrawList* dl, const std::string& id, ImVec2 c, float size, ImU32 col) {
     const float w = std::max(1.5f, size * .085f), h = size * .5f;
     auto at = [&](float x, float y) { return ImVec2(c.x + x * h, c.y + y * h); };
+    static const char* const kIds[] = {"controls", "graphics", "gameplay", "multiplayer", "mods", "system", "heavenfall"};
+    const int section = index_of(kIds, id);
     switch (section) {
+    case 6: {  // (BEGIN heavenfall: Heavenfall: a five-pointed star at the upper right, its trail falling to the lower left)
+        ImVec2 star[10];
+        const ImVec2 sc = at(.3f, -.3f);
+        for (int i = 0; i < 10; i++) {
+            const float a = -IM_PI * .5f + i * IM_PI / 5, r = (i % 2 ? .24f : .6f) * h;
+            star[i] = ImVec2(sc.x + std::cos(a) * r, sc.y + std::sin(a) * r);
+        }
+        dl->AddPolyline(star, 10, col, w, ImDrawFlags_Closed);
+        dl->AddLine(at(-.12f, .12f), at(-.86f, .86f), col, w);
+        dl->AddLine(at(.06f, .34f), at(-.42f, .82f), col, std::max(1.f, w * .7f));
+        dl->AddLine(at(-.34f, -.06f), at(-.82f, .42f), col, std::max(1.f, w * .7f));
+        break;
+    }  // END heavenfall
     case 0:  // (Controls: a controller, its d-pad and two buttons)
         dl->AddRect(at(-1, -.56f), at(1, .6f), col, h * .42f, w);
         dl->AddLine(at(-.66f, 0), at(-.26f, 0), col, w);
@@ -1401,10 +1454,12 @@ void pop() {
     s.error.clear();
     ImGui::ClearActiveID();
 }
+void sections_remember();  // heavenfall
 void first_page(int page) {
     s.dropdown.open = false;
     s.drag = {};
-    s.page = page;
+    s.page = std::clamp(page, 0, section_count() - 1);
+    sections_remember();  // heavenfall: the next process opens here
     s.view = View::Main;
     s.at.clear();
     s.help_open.clear();
@@ -1779,7 +1834,12 @@ void restart_app() {
 }
 
 // (heavenfall) the same relaunch without the one-time start: Home opens and waits (GameActivity.backToHome)
+// (what Home opens by itself once it is back: "rebuild" More's Build again, "folder" the game folder's chooser; set by
+// the row that asked for Home, see home_for)
+std::string g_home_after;
 void go_home() {
+    if (g_home_after == "rebuild") app_call_activity("homeAfterRebuild");
+    else if (g_home_after == "folder") app_call_activity("homeAfterFolder");
     app_call_activity("backToHome");
     quit_app();
 }
@@ -3402,8 +3462,7 @@ MENU_PAGE("mods/cheats", "Cheats", "mods", 20, []() { return !heavenfall_yields(
 });
 // END heavenfall
 MENU_PAGE("mods/dlc", "DLC and event quests", "mods", 30);  // (1.0: the qol group's, S37)
-// (heavenfall, A16: the page of Heavenfall's own options, where the app keeps its files: heavenfall_rows below)
-MENU_PAGE("mods/heavenfall", "Heavenfall", "mods", 40, []() { return !hfopt::files_dir().empty(); });
+// (heavenfall: Heavenfall's own options are a section of their own, "heavenfall": heavenfall_rows below)
 MENU_PAGE("mods/textures", "Texture packs", "mods", 50);    // (1.0: S26)
 MENU_PAGE("system/menu", "This menu", "system", 20);
 MENU_PAGE("system/game", "Your game", "system", 30);
@@ -3804,11 +3863,12 @@ MENU_ENTRY("graphics", 40, rows_graphics_40, reset_graphics_40);
 void rows_graphics_60(std::vector<Row>& r) { add_number(r, "volume", "Volume", &s.draft.volume, 0, 100, 1, "%d%%", "Volume"); }
 void reset_graphics_60() { s.draft.volume = defaults().volume; }
 MENU_ENTRY("graphics", 60, rows_graphics_60, reset_graphics_60);
-void rows_graphics_screen_85(std::vector<Row>& r) { add_bool(r, "stats", "FPS counter", &s.draft.stats, "FpsCounter"); }
-void reset_graphics_screen_85() { s.draft.stats = defaults().stats; }
+void rows_graphics_fps(std::vector<Row>& r) { add_bool(r, "stats", "FPS counter", &s.draft.stats, "FpsCounter"); }
+void reset_graphics_fps() { s.draft.stats = defaults().stats; }
 #ifdef __ANDROID__  // (the PC's: Show FPS and PC stats, pc/settings_pc.inc)
-MENU_ENTRY("graphics/screen", 85, rows_graphics_screen_85, reset_graphics_screen_85);
-#endif  // (the FPS counter: with the HUD, where the editor moves it)
+// (heavenfall: on the section's own page, after the frame rate limit: the FPS counter is what players look for there)
+MENU_ENTRY("graphics", 25, rows_graphics_fps, reset_graphics_fps);
+#endif
 // Graphics & Audio > Picture and sound
 void rows_graphics_picture_10(std::vector<Row>& r) {
     add_switch(r, "aa", "Anti-aliasing", &s.draft.antialiasing, "antialiasing");
@@ -4282,10 +4342,18 @@ MENU_ENTRY("graphics/screen", 5, [](std::vector<Row>& r) { onescreen_rows(r, s.d
 #endif
 // S46 (group build): the game's code library made on the phone (android/.../BuilderActivity.java). Its row (help "build"
 // in HELP below, its words in settings_locale.h): MENU.md puts it in System, Game code (system/code, 10).
+void home_for(const char* after);  // heavenfall: Home's own entry for it (further down)
 void game_code_rows(std::vector<Row>& r) {
     action(r, "game.build", tr("Build the game code"), []() { app_call_activity("showBuilder"); }, true, "build");
 #ifndef __ANDROID__
     r.back().help = pc_build_help();
+#else
+    if (!hfopt::files_dir().empty()) {  // (BEGIN heavenfall: Home's Build again, which builds it from the mod; END heavenfall)
+        r.back().activate = []() { home_for("rebuild"); };
+        r.back().key.clear();
+        r.back().help = en_es("Heavenfall builds the game code itself: this goes back to Home and opens More's Build again, which asks first.",
+                              "Heavenfall crea el código del juego por su cuenta: esto vuelve al inicio y abre Construir de nuevo de Más, que pregunta antes.");
+    }
 #endif
 }
 MENU_ENTRY("system/code", 10, game_code_rows);
@@ -4307,7 +4375,7 @@ void reset_mods_cheats_10() {
 }
 MENU_ENTRY("mods/cheats", 10, cheat_rows, reset_mods_cheats_10);
 
-// BEGIN heavenfall (A16): Mods & Cheats > Heavenfall, the mod's own options (heavenfall_options.h; the Java side reads the
+// BEGIN heavenfall (A16): the Heavenfall section, the mod's own options (heavenfall_options.h; the Java side reads the
 // same file). Single Screen Mode and the HUD size are in the mod's files: another version of it (a variant of the set), which
 // Home downloads and applies. Layered Gear, the Jukebox and Cheats are read by the game when it starts, from two small
 // files the Java side writes (GameActivity.writeHeavenfallFlags) every time they are saved and before every start.
@@ -4348,7 +4416,20 @@ void hf_switch(std::vector<Row>& r, const char* id, const char* title, bool* val
     }
 }
 void heavenfall_rows(std::vector<Row>& r) {
+    // (the page in groups: the screen's, which need another version of the mod, then what the game reads when it starts)
     hfopt::Options& o = s.draft.hf;
+    header(r, "hf.head.screen", say("Screen", "Pantalla"));
+    if (hfopt::needs_other_version(o, hf_installed_variant())) {
+        note(r, "hf.other", say("Needs another version of the mod: Heavenfall's home downloads it and prepares the game again (a few minutes).",
+                                "Necesita otra versión del mod: el inicio de Heavenfall la descarga y prepara el juego de nuevo "
+                                "(unos minutos)."));
+        action(r, "hf.home", say("Back to Home", "Volver al inicio"), []() {
+            g_home_after.clear();
+            g_options_only ? ask_close(g_open) : push(View::Home, "dialog.cancel");
+        });
+        r.back().help = say("Closes these options and goes back to Heavenfall's home, which offers to apply them.",
+                            "Cierra estas opciones y vuelve al inicio de Heavenfall, que ofrece aplicarlas.");
+    }
     add_bool(r, "hf.single", "Single Screen Mode", &o.single_screen);
     r.back().help = say("The game's touch-screen menus are drawn on the top screen, so a phone needs no second screen. Off: the game "
                         "keeps its two screens and the touch screen is shown. It needs another version of the mod.",
@@ -4369,14 +4450,7 @@ void heavenfall_rows(std::vector<Row>& r) {
         hf_grey(r.back());
         r.back().value = say("The game's own size", "El tamaño del propio juego");
     }
-    if (hfopt::needs_other_version(o, hf_installed_variant())) {
-        note(r, "hf.other", say("Needs another version of the mod: Heavenfall's home downloads it and prepares the game again (a few minutes).",
-                                "Necesita otra versión del mod: el inicio de Heavenfall la descarga y prepara el juego de nuevo "
-                                "(unos minutos)."));
-        action(r, "hf.home", say("Back to Home", "Volver al inicio"), []() { g_options_only ? ask_close(g_open) : push(View::Home, "dialog.cancel"); });
-        r.back().help = say("Closes these options and goes back to Heavenfall's home, which offers to apply them.",
-                            "Cierra estas opciones y vuelve al inicio de Heavenfall, que ofrece aplicarlas.");
-    }
+    header(r, "hf.head.content", say("Content", "Contenido"));
     add_bool(r, "hf.layered", "Layered Gear", &o.layered_gear);
     r.back().help = say("The Smithy's Layered Gear line: looks bought with materials and money, worn without changing what you wear.",
                         "La línea de Equipo superpuesto de la herrería: aspectos comprados con materiales y dinero, que se llevan "
@@ -4393,13 +4467,6 @@ void heavenfall_rows(std::vector<Row>& r) {
                   "for Layered Gear.",
                   "La línea «Canjear raros» del Wyporio: entrega objetos que sueltan los monstruos para conseguir el material raro de "
                   "un monstruo, para el Equipo superpuesto."));
-    hf_switch(r, "hf.qol", say("Other and quality of life", "Otros y calidad de vida"), &o.quality_of_life, hfopt::Needs::nothing,
-              say("Holding A, fast text, the camera's options, the item boxes, damage numbers and the other options of Mod Settings "
-                  "(START menu) that the mod adds, with the Radial Menu, the Jukebox and skipping the prologue. Off: the game stays "
-                  "as the original in all of them and Mod Settings does not show their options.",
-                  "Mantener A, el texto rápido, las opciones de la cámara, las cajas de objetos, los números de daño y las demás "
-                  "opciones que el mod añade a Ajustes del mod (menú START), con el Menú radial, la Caja de música y saltar el "
-                  "prólogo. Apagado: el juego queda como el original en todo esto y Ajustes del mod no muestra sus opciones."));
     hf_switch(r, "hf.jukebox", tr("Jukebox"), &o.jukebox, hfopt::jukebox_needs(o),
               say("The Housekeeper's Jukebox: pick one song of the game's music to play.",
                   "La Caja de música del Ayudante: elige una canción de la música del juego."));
@@ -4409,11 +4476,20 @@ void heavenfall_rows(std::vector<Row>& r) {
                   "their own.",
                   "Con MH XX añadido a Heavenfall, la Caja de música también tiene sus temas de monstruos, zonas, pueblos y salas, "
                   "en categorías propias."));
+    header(r, "hf.head.game", say("Game", "Partida"));
     hf_switch(r, "hf.skip_intro", say("Skip the prologue", "Saltar el prólogo"), &o.skip_intro, hfopt::skip_intro_needs(o),
               say("A new character starts on arriving in Val Habar, without the prologue on the sand ship. It gets what the prologue "
                   "gave (1500z and the starting armor, worn). Characters made before do not change.",
                   "Un personaje nuevo empieza al llegar a Val Habar, sin el prólogo en el barco de arena. Recibe lo que daba el "
                   "prólogo (1500z y la armadura inicial puesta). Los personajes creados antes no cambian."));
+    hf_switch(r, "hf.qol", say("Other and quality of life", "Otros y calidad de vida"), &o.quality_of_life, hfopt::Needs::nothing,
+              say("Holding A, fast text, the camera's options, the item boxes, damage numbers and the other options of Mod Settings "
+                  "(START menu) that the mod adds, with the Radial Menu, the Jukebox and skipping the prologue. Off: the game stays "
+                  "as the original in all of them and Mod Settings does not show their options.",
+                  "Mantener A, el texto rápido, las opciones de la cámara, las cajas de objetos, los números de daño y las demás "
+                  "opciones que el mod añade a Ajustes del mod (menú START), con el Menú radial, la Caja de música y saltar el "
+                  "prólogo. Apagado: el juego queda como el original en todo esto y Ajustes del mod no muestra sus opciones."));
+    header(r, "hf.head.cheats", tr("Cheats"));
     add_bool(r, "hf.cheats", "Cheats", &o.cheats);
     r.back().help = say("The game gets a Cheats group in Mod Settings (START menu, third page). Never play with others, locally or "
                         "online, without telling them you use cheats.",
@@ -4430,13 +4506,15 @@ void heavenfall_rows(std::vector<Row>& r) {
     }
 }
 void reset_heavenfall() { s.draft.hf = defaults().hf; }
-MENU_ENTRY("mods/heavenfall", 10, heavenfall_rows, reset_heavenfall);
+MENU_ENTRY("heavenfall", 10, heavenfall_rows, reset_heavenfall);
 // END heavenfall
 
-// BEGIN heavenfall: Mods & Cheats > Heavenfall > Mod Settings, the game's Mod Settings (START menu, third page) from the
-// rows file the mod carries (heavenfall_modset.h): a change saved is asked of every character, the one in play at once
-// and the others when they load; the game's code applies it, the app never writes the save. A row the app's switches
-// turn off in the game (Cheats, Other and quality of life, Layered Gear) is not here while it is off
+// BEGIN heavenfall: the Heavenfall section's Mod Settings, the game's Mod Settings (START menu, third page) from the rows
+// file the mod carries (heavenfall_modset.h): each group at the top of the file a page of its own under the section
+// (sections::modset_page, made when the rows are read: hf_modset_pages), the rows at the top that are no group on the
+// section's page. A change saved is asked of every character, the one in play at once and the others when they load; the
+// game's code applies it, the app never writes the save. A row the app's switches turn off in the game (Cheats, Other and
+// quality of life, Layered Gear) is not here while it is off
 bool hf_modset_on(const std::string& key) {
     const hfopt::Options& o = s.draft.hf;
     if (key == "cheats") return o.cheats;
@@ -4475,20 +4553,85 @@ void hf_modset_node(std::vector<Row>& r, const hfms::Node& n, const std::string&
         for (size_t i = 0; i < n.rows.size(); i++) hf_modset_node(r, n.rows[i], id + "." + std::to_string(i));
     }
 }
+bool hf_modset_ready() { return g_hfms.rows.ok && s.draft.modset.size() == static_cast<size_t>(hfms::kSlots); }
+// The section's part, before the groups' pages: a title, what the rows are and where their values come from, and the rows
+// at the top of the file that are no group
 void hf_modset_rows(std::vector<Row>& r) {
+    if (!hf_modset_ready()) return;
     const hfms::Rows& rows = g_hfms.rows;
-    if (!rows.ok || s.draft.modset.size() != static_cast<size_t>(hfms::kSlots)) return;
     const bool sp = spanish();
+    header(r, "hfms.head", tr("Mod Settings"));
     note(r, "hfms.help", rows.help.in(sp));
     note(r, "hfms.from", (g_hfms.from_character ? rows.shown_from : rows.shown_none).in(sp));
-    for (size_t i = 0; i < rows.rows.size(); i++) hf_modset_node(r, rows.rows[i], "hfms.list." + std::to_string(i));
+    for (size_t i = 0; i < rows.rows.size(); i++)
+        if (rows.rows[i].kind != hfms::Node::List) hf_modset_node(r, rows.rows[i], "hfms.list." + std::to_string(i));
 }
-void reset_hf_modset() {
-    if (g_hfms.rows.ok) s.draft.modset = hfms::defaults(g_hfms.rows);
+// A group's page: its rows (a list in it under its own title)
+void hf_modset_group_rows(std::vector<Row>& r, size_t n) {
+    if (!hf_modset_ready() || n >= g_hfms.rows.rows.size()) return;
+    const hfms::Node& g = g_hfms.rows.rows[n];
+    for (size_t i = 0; i < g.rows.size(); i++) hf_modset_node(r, g.rows[i], "hfms.list." + std::to_string(n) + "." + std::to_string(i));
 }
-MENU_PAGE("mods/heavenfall/settings", "Mod Settings", "mods/heavenfall", 60,
-          []() { return g_hfms.rows.ok && s.draft.modset.size() == static_cast<size_t>(hfms::kSlots); });
-MENU_ENTRY("mods/heavenfall/settings", 10, hf_modset_rows, reset_hf_modset);
+// The rows under these nodes back as the mod has them
+void hf_modset_reset_nodes(const std::vector<const hfms::Node*>& from) {
+    if (!hf_modset_ready()) return;
+    const hfms::Values def = hfms::defaults(g_hfms.rows);
+    std::vector<const hfms::Node*> todo = from;
+    while (!todo.empty()) {
+        const hfms::Node* n = todo.back();
+        todo.pop_back();
+        if (n->kind == hfms::Node::List)
+            for (const hfms::Node& inner : n->rows) todo.push_back(&inner);
+        else if (n->kind == hfms::Node::Option)
+            s.draft.modset[n->item.slot] = def[n->item.slot];
+        else
+            for (const hfms::Item& f : n->fields) s.draft.modset[f.slot] = def[f.slot];
+    }
+}
+void reset_hf_modset() {  // (the section's own: the rows at the top that are no group)
+    if (!hf_modset_ready()) return;
+    std::vector<const hfms::Node*> top;
+    for (const hfms::Node& n : g_hfms.rows.rows)
+        if (n.kind != hfms::Node::List) top.push_back(&n);
+    hf_modset_reset_nodes(top);
+}
+MENU_ENTRY("heavenfall", 59, hf_modset_rows, reset_hf_modset);
+// The groups' pages and their entries, at the registry's end (its own pages stay where they are), made again each time
+// the rows are read (hf_modset_load); their ids and titles kept here
+std::deque<std::string> g_hfms_names;
+size_t g_hfms_pages = 0, g_hfms_entries = 0;
+void hf_modset_pages() {
+    std::vector<MenuPage>& pages = menu_pages();
+    std::vector<MenuEntry>& entries = menu_entries();
+    pages.resize(pages.size() - g_hfms_pages);
+    entries.resize(entries.size() - g_hfms_entries);
+    g_hfms_pages = g_hfms_entries = 0;
+    g_hfms_names.clear();
+    changed_forget();  // (Changed by you keeps entries by their place)
+    if (!g_hfms.rows.ok) return;
+    for (size_t n = 0; n < g_hfms.rows.rows.size(); n++) {
+        const hfms::Node& g = g_hfms.rows.rows[n];
+        if (g.kind != hfms::Node::List) continue;
+        g_hfms_names.push_back(sections::modset_page(n));
+        const char* id = g_hfms_names.back().c_str();
+        g_hfms_names.push_back(g.name.en);
+        menu_page(id, g_hfms_names.back().c_str(), "heavenfall", 60 + static_cast<int>(n),
+                  [n]() { return hf_modset_ready() && n < g_hfms.rows.rows.size() && hf_modset_shows(g_hfms.rows.rows[n]); },
+                  [n](Row& row) {
+                      if (n < g_hfms.rows.rows.size()) row.help = g_hfms.rows.rows[n].help.in(spanish());
+                  });
+        menu_entry(id, 10, [n](std::vector<Row>& r) { hf_modset_group_rows(r, n); }, [n]() {
+            if (n < g_hfms.rows.rows.size()) hf_modset_reset_nodes({&g_hfms.rows.rows[n]});
+        });
+        g_hfms_pages++, g_hfms_entries++;
+    }
+}
+// A page's name (English: tr): Mod Settings' groups their own, in the menu's language
+const char* menu_page_name(const MenuPage& p) {
+    const int n = sections::modset_index(p.id);
+    if (n >= 0 && static_cast<size_t>(n) < g_hfms.rows.rows.size()) return g_hfms.rows.rows[n].name.in(spanish()).c_str();
+    return p.title;
+}
 // END heavenfall
 
 // ---- System
@@ -4516,20 +4659,40 @@ MENU_ENTRY("system", 50, rows_system_50, reset_system_50);
 void rows_system_70(std::vector<Row>& r) { add_bool(r, "updates", "Check for updates", &s.draft.updates, "Updates"); }
 void reset_system_70() { s.draft.updates = defaults().updates; }
 MENU_ENTRY("system", 70, rows_system_70, reset_system_70);
-void rows_system_90(std::vector<Row>& r) {
-    header(r, "app.head", tr("The app"));
+// BEGIN heavenfall: Home, then one of its own entries (g_home_after): with the game open, after the same question as Back
+// to Home; Home's Options has no game, so the request is left for Home at once and this screen closes
+void home_for(const char* after) {
+    g_home_after = after;
+    if (!g_options_only) {
+        push(View::Home, "dialog.cancel");
+        return;
+    }
+    app_call_activity(std::string(after) == "rebuild" ? "homeAfterRebuild" : "homeAfterFolder");
+    ask_close(g_open);
+}
+// END heavenfall
+// BEGIN heavenfall: the app's buttons (they were System's last rows), in a bar at the panel's foot on every section's page and
+// the pages under them: Back to the game, Restart, Back to Home, Exit game; Home's Options only Back to Home (optlogic
+// hidden_row leaves the others out). A controller reaches them after the page's last row (main_bar_rows)
+void app_bar_rows(std::vector<Row>& r) {
+    action(r, "back.game", tr("Back to the game"), []() { ask_close(g_open); }, true, "back");
     action(r, "restart", tr("Restart"), []() { push(View::Restart, "dialog.cancel"); }, true, "restart");
-#ifdef __ANDROID__  // (BEGIN heavenfall: the app's Home: GameActivity.backToHome; a PC has none)
+#ifdef __ANDROID__  // (the app's Home: GameActivity.backToHome; a PC has none)
     // (Home's Options: no game to close, only this screen: it closes as Close does, asking first what to do with the unsaved)
-    action(r, "home", tr("Back to Home"), []() { g_options_only ? ask_close(g_open) : push(View::Home, "dialog.cancel"); }, true, "home");
+    action(r, "home", tr("Back to Home"), []() {
+        g_home_after.clear();
+        g_options_only ? ask_close(g_open) : push(View::Home, "dialog.cancel");
+    }, true, "home");
     if (g_options_only)
         r.back().key.clear(), r.back().help = en_es("Closes these options and goes back to the app's home screen.",
                                                     "Cierra estas opciones y vuelve a la pantalla de inicio de la app.");
-#endif  // END heavenfall
+#endif
     action(r, "exit", tr("Exit game"), []() { push(View::Exit, "dialog.cancel"); }, true, "exit");
-    action(r, "back.game", tr("Back to the game"), []() { ask_close(g_open); }, true, "back");
+    for (Row& row : r) row.arrow = false;
+    if (g_options_only)
+        r.erase(std::remove_if(r.begin(), r.end(), [](const Row& row) { return optlogic::hidden_row(row.id); }), r.end());
 }
-MENU_ENTRY("system", 90, rows_system_90);
+// END heavenfall
 // System > This menu
 void rows_system_menu_10(std::vector<Row>& r) {
     add_choice(r, "theme", "Menu colours", s.draft.theme, {tr("Hunter"), tr("Gold"), tr("Blue")}, [](int v) { s.draft.theme = v; },
@@ -4629,6 +4792,14 @@ void verify_rows(std::vector<Row>& r) {
 // System > Your game (the MHGU port's same rows)
 void rows_system_game_10(std::vector<Row>& r) {
     action(r, "game.folder", tr("Game folder"), []() { app_call_activity("showGameFolder"); }, true, "folder");
+#ifdef __ANDROID__
+    if (!hfopt::files_dir().empty()) {  // (BEGIN heavenfall: the game folder Home's More chooses, the one the mod is made from)
+        r.back().activate = []() { home_for("folder"); };
+        r.back().key.clear();
+        r.back().help = en_es("Goes back to Home and opens the choice of the folder with your game and its update, as More's Game folder.",
+                              "Vuelve al inicio y abre la elección de la carpeta con tu juego y su actualización, como Carpeta del juego de Más.");
+    }  // END heavenfall
+#endif
     action(r, "game.verify", tr("Verify game files"), []() { verify_open(); }, true, "verify");
     r.back().value = verify_value(verify_files_state());
     action(r, "save.folder", tr("Save folder"), []() { app_call_activity("showSaveFolder"); }, true, "savefolder");
@@ -4713,19 +4884,19 @@ bool page_live(const std::string& id) {
     return false;
 }
 // The page shown now: a section's own, or the one one level down
-std::string current_page() { return s.view == View::Page ? s.at : std::string(page_ids[s.page]); }
+std::string current_page() { return s.view == View::Page ? s.at : std::string(section_id(s.page)); }
 // A page's title: a section's name, else its own (English: tr)
 const char* page_title(const std::string& id) {
-    for (int i = 0; i < PAGES; i++)
-        if (id == page_ids[i]) return page_names[i];
+    for (const sections::Section& sec : sections::all())  // (heavenfall: every section's, shown or not)
+        if (id == sec.id) return sections::name(sec, heavenfall_yields());
     const MenuPage* p = find_page(id);
-    return p ? p->title : "";
+    return p ? menu_page_name(*p) : "";
 }
 // "Section › Page" (one level down), or the section's name
 std::string page_path(const std::string& id) {
     const MenuPage* p = find_page(id);
     if (!p) return tr(page_title(id));
-    return std::string(tr(page_title(p->parent))) + "  \xE2\x80\xBA  " + tr(p->title);
+    return std::string(tr(page_title(p->parent))) + "  \xE2\x80\xBA  " + tr(menu_page_name(*p));
 }
 void open_page(const std::string& id) {
     push(View::Page, "");
@@ -4751,7 +4922,7 @@ std::vector<Row> page_rows(const std::string& id) {
             continue;
         }
         const std::string to = it.page->id;
-        action(r, "page." + to, tr(it.page->title), [to]() { open_page(to); });
+        action(r, "page." + to, tr(menu_page_name(*it.page)), [to]() { open_page(to); });
         if (it.page->link) it.page->link(r.back());
     }
     if (g_options_only)  // (Home's Options: the rows that need the game or restart the app)
@@ -4762,9 +4933,10 @@ std::vector<Row> page_rows(const std::string& id) {
 std::vector<Row> main_rows() {
     const std::string id = current_page();
     std::vector<Row> r;
-    if (s.view == View::Main && s.page != PAGE_ABOUT) find_entry_rows(r);  // (a section's first rows: Search, Changed by you)
+    const bool about = sections::is_about(section(s.page));
+    if (s.view == View::Main && !about) find_entry_rows(r);  // (a section's first rows: Search, Changed by you)
     for (Row& row : page_rows(id)) r.push_back(std::move(row));
-    if (s.page != PAGE_ABOUT) {  // (Credits & Licenses: nothing to reset)
+    if (!about) {  // (Credits & Licenses: nothing to reset)
         const bool page = s.view == View::Page;
         action(r, "reset", tr(page ? "Reset this page" : "Reset this section"), [id]() {
             s.reset_at = id;
@@ -5909,13 +6081,13 @@ void page_keys() {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.KeyCtrl && pressed(ImGuiKey_S) && dirty() && !s.dropdown.open) s.save_request = true;
     if (!s.dropdown.open && (s.view == View::Main || s.view == View::Page)) {
-        if (pressed(ImGuiKey_PageDown) || (pressed(ImGuiKey_Tab) && !io.KeyShift)) first_page((s.page + 1) % PAGES);
-        if (pressed(ImGuiKey_PageUp) || (pressed(ImGuiKey_Tab) && io.KeyShift)) first_page((s.page + PAGES - 1) % PAGES);
+        if (pressed(ImGuiKey_PageDown) || (pressed(ImGuiKey_Tab) && !io.KeyShift)) first_page((s.page + 1) % section_count());
+        if (pressed(ImGuiKey_PageUp) || (pressed(ImGuiKey_Tab) && io.KeyShift)) first_page((s.page + section_count() - 1) % section_count());
     }
 #endif
     if (s.dropdown.open || (s.view != View::Main && s.view != View::Page)) return;
-    if (pressed(ImGuiKey_GamepadR1)) first_page((s.page + 1) % PAGES);
-    if (pressed(ImGuiKey_GamepadL1)) first_page((s.page + PAGES - 1) % PAGES);
+    if (pressed(ImGuiKey_GamepadR1)) first_page((s.page + 1) % section_count());
+    if (pressed(ImGuiKey_GamepadL1)) first_page((s.page + section_count() - 1) % section_count());
 }
 
 // ---------------------------------------------------------------- drawing
@@ -6745,11 +6917,25 @@ void touch_panel(bool* open) {
     s.typed_enter = false;
     if (s.view == View::Keyboard && !s.dropdown.open) keyboard_keys();
     auto rows = rows_for_view(open);
+    // BEGIN heavenfall: the app's buttons at the foot of a section's pages (app_bar_rows): a controller reaches them after
+    // the last row, and left / right go from one to the next
+    std::vector<Row> bar;
+    if ((s.view == View::Main || s.view == View::Page) && !chat_win) app_bar_rows(bar);
+    for (size_t i = 0; i < bar.size(); i++) {
+        const std::string before = i ? bar[i - 1].id : std::string(), after = i + 1 < bar.size() ? bar[i + 1].id : std::string();
+        bar[i].adjust = [before, after](int d) {
+            if (d < 0 && !before.empty()) focus(before);
+            if (d > 0 && !after.empty()) focus(after);
+        };
+    }
+    std::vector<Row> moves = rows;
+    moves.insert(moves.end(), bar.begin(), bar.end());
+    // END heavenfall
     reopen_picker(rows);
     picker_help(rows);
     std::vector<Row> options;  // (the picker open: its choices, the controller moves in them)
     if (s.dropdown.open) options = dropdown_rows();
-    navigate(s.dropdown.open ? options : rows, s.dropdown.open);
+    navigate(s.dropdown.open ? options : moves, s.dropdown.open);
     picker_keys(options);
     help_keys(rows);
     bool dialog = confirmation();
@@ -6904,7 +7090,7 @@ void touch_panel(bool* open) {
            // words left out if need be: never a word cut in two. The same in the MHGU port)
             const char* title = tr("SETTINGS");
             float size = std::floor(f * 1.2f), cy = by + side * .5f, room = right - title_x;
-            std::string sub = s.view == View::Main       ? tr(page_names[s.page])
+            std::string sub = s.view == View::Main       ? tr(section_name(s.page))
                               : s.view == View::Page     ? page_path(s.at)
                               : s.view == View::Buttons  ? tr(s_combos_alone ? "Combined buttons" : "Buttons on the screen")
                               : s.view == View::Conflicts ? tr("Mod conflicts")
@@ -7027,13 +7213,14 @@ void touch_panel(bool* open) {
         // its right pointing at the rows), and Credits & Licenses under them, smaller, past a gold diamond between
         // two rules. A section's name too long for the column: smaller, on one line
         float tw = 0;
-        for (int i = 0; i < PAGES - 1; i++) tw = std::max(tw, ImGui::CalcTextSize(tr(page_names[i])).x);
+        const int count = section_count();  // (heavenfall: the sections shown, Credits & Licenses the last)
+        for (int i = 0; i < count - 1; i++) tw = std::max(tw, ImGui::CalcTextSize(tr(section_name(i))).x);
         tw = std::clamp(tw + f * 3.f, (end - left) * .16f, (end - left) * .3f);  // (a 4:3 screen: up to .3, the names at their size)
         float gap = pad * .5f, credits = std::max(f * 2.f, s.m.row * .62f), ornament = pad * 1.6f;
-        float th = std::min((bottom - top - credits - ornament - gap * (PAGES - 2)) / (PAGES - 1), s.m.row * 1.1f);
+        float th = std::min((bottom - top - credits - ornament - gap * (count - 2)) / (count - 1), s.m.row * 1.1f);
         ImU32 bright = IM_COL32(255, 248, 232, 255);
-        for (int i = 0; i < PAGES; i++) {
-            bool small = i == PAGE_ABOUT;
+        for (int i = 0; i < count; i++) {
+            bool small = sections::is_about(section(i));
             ImRect r = small ? ImRect(left + tw * .05f, bottom - credits, left + tw * .95f, bottom)
                              : ImRect(left, top + i * (th + gap), left + tw, top + i * (th + gap) + th);
             ImGui::PushID(i);
@@ -7049,8 +7236,8 @@ void touch_panel(bool* open) {
             } else
                 plate(dl, r, line * .8f, held, true);
             float mark = small ? f * .95f : f * 1.25f, mx = r.Min.x + mark * .5f + f * .45f;
-            section_icon(dl, i, ImVec2(mx, cy), mark, active ? bright : fade(k.rule, .95f));
-            const char* name = tr(page_names[i]);
+            section_icon(dl, section_id(i), ImVec2(mx, cy), mark, active ? bright : fade(k.rule, .95f));
+            const char* name = tr(section_name(i));
             float tx = mx + mark * .5f + f * .5f, room = r.Max.x - tx - f * .35f, size = small ? std::floor(f * .8f) : f;
             float wide = font->CalcTextSizeA(size, FLT_MAX, 0, name).x;
             // (a long name: smaller, on one line; never below 1, whatever room a window that small leaves)
@@ -7067,7 +7254,40 @@ void touch_panel(bool* open) {
         }
         float lx = left + tw + pad * 1.4f;
         float y = top + error_text(top, lx, end - lx);
-        list_rect = ImRect(lx, y, end, bottom);
+        // BEGIN heavenfall: the app's buttons (app_bar_rows) in a bar under the rows, each as wide as the others, lit as a
+        // row is when the controller is on it; a name too long for its plate smaller, on one line
+        float list_bottom = bottom;
+        if (!bar.empty()) {
+            const float bh = std::max(f * 2.2f, s.m.row * .85f), gap2 = pad * .6f, n = (float)bar.size();
+            const float bw = (end - lx - gap2 * (n - 1)) / n, by0 = bottom - bh;
+            list_bottom = by0 - pad * .6f;
+            dl->AddLine(ImVec2(lx, list_bottom + pad * .3f), ImVec2(end, list_bottom + pad * .3f), fade(k.rule, .35f), std::max(1.f, line * .4f));
+            for (size_t i = 0; i < bar.size(); i++) {
+                const Row& b = bar[i];
+                const ImRect br(lx + i * (bw + gap2), by0, lx + i * (bw + gap2) + bw, bottom);
+                bool bheld = false;
+                ImGui::PushID(static_cast<int>(i));
+                if (touch_button("###appbar", br, b.enabled, &bheld) && b.activate) {
+                    auto fn = b.activate;
+                    later = [fn]() { fn(); };
+                }
+                ImGui::PopID();
+                const bool lit = s.focus == b.id;
+                if (lit) {
+                    dl->AddRectFilledMultiColor(br.Min, br.Max, k.bar0, k.bar1, k.bar1, k.bar0);
+                    dl->AddRect(br.Min, br.Max, fade(k.glow, .9f), 0, line * .7f);
+                } else {
+                    plate(dl, br, line * .8f, bheld, b.enabled);
+                }
+                const float room = br.GetWidth() - f * .8f, wide = font->CalcTextSizeA(f, FLT_MAX, 0, b.title.c_str()).x;
+                const float size = wide > room ? std::max(1.f, std::floor(f * room / wide)) : f;
+                const ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0, b.title.c_str());
+                shadow_text(dl, size, ImVec2(br.GetCenter().x - ts.x * .5f, br.GetCenter().y - ts.y * .5f),
+                            lit || bheld ? k.glow : b.enabled ? k.ink : look.text_off, b.title.c_str());
+            }
+        }
+        list_rect = ImRect(lx, y, end, list_bottom);
+        // END heavenfall
     } else if (s.view == View::Chat && chat_strip() && !chat_options()) {  // (1.0.2: the text and Send in the window's first row, the lines under)
         float y = top;
         if (g_chat == chat::FRIEND) {  // (1.0.2, after tabarong's floating chat: which friend, the arrows to the others)
@@ -7716,6 +7936,7 @@ void settings_panel(bool* open) {
     }
     if (!s.editing) {
         s.draft = s.saved = load();
+        sections_refresh();  // heavenfall: Heavenfall's section while it is installed, the one left on the first time
         if (!s.boot_set) s.boot = s.saved, s.boot_set = true;
         s.editing = true;
         s.view = View::Main;
@@ -7741,7 +7962,7 @@ void settings_panel(bool* open) {
         request_close = false;
     }
     if (g_chat_asked.exchange(false)) {  // (the chat button over the game: settings_panel_open_chat)
-        first_page(3);  // (Multiplayer: page_ids)
+        first_page(section_at("multiplayer"));
         push(View::Chat, "chat.say");
 #ifndef __ANDROID__
         if (g_chat_type.exchange(false)) pc_chat_say_now();  // (pc/settings_pc_net.inc)
@@ -7754,7 +7975,8 @@ void settings_panel(bool* open) {
             page.swap(g_jump_page), row.swap(g_jump_row);
             g_jump_page.clear(), g_jump_row.clear();
         }
-        if (!page.empty() && find_page(page) && page_live(page)) find_jump(page, row);
+        page = sections::canonical(page);  // (an id from before Heavenfall had its own section: its page)
+        if (!page.empty() && (section_at(page) >= 0 || (find_page(page) && page_live(page)))) find_jump(page, row);
     }  // END heavenfall
     // (1.0.2, after tabarong's floating chat) what was asked of the chat window afloat (ui.cpp, the chat button:
     // settings_panel_chat_request)

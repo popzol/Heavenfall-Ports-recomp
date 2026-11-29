@@ -2,8 +2,10 @@ package io.github.popzol.heavenfall;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -38,20 +40,51 @@ public final class HomeModel {
     /** (A16) APPLY_OPTIONS: the player's Heavenfall options need another version of the installed mod's set. */
     public enum Action { NONE, SET_UP, REINSTALL, INSTALL, UPDATE, APPLY_OPTIONS, BUILD, RESUME, PLAY }
 
-    /** The entries of the "More" list. */
-    public enum More {
-        /** The settings panel, with no game running (A15; with the game open it comes up over it). Not while a job runs. */
-        OPTIONS("hf_more_options"),
-        GAME_FOLDER("hf_more_game_folder"), MH_XX("hf_more_mh_xx"), REINSTALL("hf_more_reinstall"),
-        REBUILD("hf_more_rebuild"), LANGUAGE("hf_more_language"), CONTROLLERS("hf_more_controllers"), CREDITS("hf_more_credits"),
-        SHARE_LOG("hf_more_share_log"),
-        /** Asks for the latest releases again and offers a skipped update again. */
-        CHECK_UPDATES("hf_more_check_updates");
+    /** The groups of the "More" list, in their order: the save, the game and the mod, the app. */
+    public enum MoreGroup {
+        SAVE("hf_more_group_save"), GAME("hf_more_group_game"), APP("hf_more_group_app");
 
         private final String labelKey;
 
-        More(String labelKey) {
+        MoreGroup(String labelKey) {
             this.labelKey = labelKey;
+        }
+
+        public String labelKey() {
+            return labelKey;
+        }
+    }
+
+    /**
+     * The entries of the "More" list, in their order, each in its group. The options are not one of them: Home has its
+     * own button for them.
+     */
+    public enum More {
+        /** The save brought from an emulator, a 3DS's backup or a folder (upstream's import; the current one kept first). */
+        IMPORT_SAVE(MoreGroup.SAVE, "hf_more_import_save"),
+        EXPORT_SAVE(MoreGroup.SAVE, "hf_more_export_save"),
+        /** The save the last import replaced, back (shown only while its copy is there: {@link Input#undoImport}). */
+        UNDO_IMPORT(MoreGroup.SAVE, "hf_more_undo_import"),
+        /** Where the save is kept (a folder a sync app shares). */
+        SAVE_FOLDER(MoreGroup.SAVE, "hf_more_save_folder"),
+        EVENT_QUESTS(MoreGroup.SAVE, "hf_more_event_quests"),
+        GAME_FOLDER(MoreGroup.GAME, "hf_more_game_folder"), MH_XX(MoreGroup.GAME, "hf_more_mh_xx"),
+        /** Asks for the latest releases again and offers a skipped update again. */
+        CHECK_UPDATES(MoreGroup.GAME, "hf_more_check_updates"),
+        REINSTALL(MoreGroup.GAME, "hf_more_reinstall"), REBUILD(MoreGroup.GAME, "hf_more_rebuild"),
+        LANGUAGE(MoreGroup.APP, "hf_more_language"), CONTROLLERS(MoreGroup.APP, "hf_more_controllers"),
+        SHARE_LOG(MoreGroup.APP, "hf_more_share_log"), CREDITS(MoreGroup.APP, "hf_more_credits");
+
+        private final MoreGroup group;
+        private final String labelKey;
+
+        More(MoreGroup group, String labelKey) {
+            this.group = group;
+            this.labelKey = labelKey;
+        }
+
+        public MoreGroup group() {
+            return group;
         }
 
         public String labelKey() {
@@ -128,6 +161,8 @@ public final class HomeModel {
         public boolean autoResumed;
         /** Why Home did not resume a cut build by itself (space, battery, memory): shown above Resume. */
         public List<Block> resumeHeld = Collections.emptyList();
+        /** The save the last import replaced is kept and was not given back yet ({@link SaveTransfer#undoCopy}). */
+        public boolean undoImport;
     }
 
     /** A reason with what to do about it. */
@@ -184,7 +219,12 @@ public final class HomeModel {
         public boolean canPlay;
         /** RESUME: the Discard entry (what the job left is deleted, after a question; the installed game stays). */
         public boolean canDiscard;
+        /** The More entries that take a tap now. */
         public Set<More> more = EnumSet.noneOf(More.class);
+        /** The More entries shown (every one but Undo the import without its copy). */
+        public Set<More> moreShown = EnumSet.noneOf(More.class);
+        /** Why a More entry shown does not take a tap now. */
+        public Map<More, Text> moreWhy = new EnumMap<>(More.class);
         /** UPDATE: the update includes building the library (the mod's code changes or the library is not good). */
         public boolean includesBuild;
         /** UPDATE: what it costs, said before it starts ({@link UpdateCost}). */
@@ -209,7 +249,7 @@ public final class HomeModel {
         Output out = new Output();
         out.checks = checks(in);
         out.notes = notes(in);
-        out.more = more(in);
+        more(in, out);
         if (in.job == Job.RUNNING) {
             out.state = new Text("hf_state_working");
             return out;
@@ -487,21 +527,56 @@ public final class HomeModel {
 
     // ---- More ----
 
-    private static Set<More> more(Input in) {
-        Set<More> set = EnumSet.of(More.LANGUAGE, More.CONTROLLERS, More.CREDITS, More.SHARE_LOG);
-        if (in.job == Job.RUNNING) return set;
-        set.add(More.OPTIONS);   // (the options are the app's: they need no game folder, no dump)
-        set.add(More.CHECK_UPDATES);
-        if (in.storage != Storage.NO_PERMISSION) {
-            set.add(More.GAME_FOLDER);
-            set.add(More.MH_XX);
+    /**
+     * What More offers now, and why an entry does not take a tap: a running job leaves only what neither restarts the
+     * app nor reads the dumps; the save's entries that restart the app wait while the game is open; what reads the
+     * storage needs its permission; Reinstall and Build again read the dumps, the first one a release too.
+     */
+    private static void more(Input in, Output out) {
+        out.moreShown = EnumSet.allOf(More.class);
+        if (!in.undoImport) out.moreShown.remove(More.UNDO_IMPORT);
+        out.more = EnumSet.noneOf(More.class);
+        out.moreWhy = new EnumMap<>(More.class);
+        for (More m : out.moreShown) {
+            Text why = why(in, m);
+            if (why == null) out.more.add(m);
+            else out.moreWhy.put(m, why);
         }
-        if (in.installed != null && in.modCode == ModCode.GOOD && in.storage == Storage.READY
-                && in.game == Source.GOOD && in.update == Source.GOOD) {
-            // both start a job that reads the two dumps (the build and the mod's maker): never offered without them
-            set.add(More.REBUILD);
-            if (in.latestMod != null) set.add(More.REINSTALL);
+    }
+
+    private static Text why(Input in, More m) {
+        switch (m) {
+            case LANGUAGE:
+            case CONTROLLERS:
+            case SHARE_LOG:
+            case CREDITS:
+            case EXPORT_SAVE:   // (a copy of what the game last saved: nothing restarts)
+                return null;
+            default:
+                break;
         }
-        return set;
+        if (in.job == Job.RUNNING) return new Text("hf_more_why_job");
+        switch (m) {
+            case CHECK_UPDATES:
+                return null;
+            case UNDO_IMPORT:   // (its copy is in the app's own folder)
+                return in.gameOpen ? new Text("hf_more_why_game_open") : null;
+            case IMPORT_SAVE:
+            case SAVE_FOLDER:
+            case EVENT_QUESTS:   // (each restarts the app to apply what it brought: the open game would lose what was not saved)
+                if (in.gameOpen) return new Text("hf_more_why_game_open");
+                return in.storage == Storage.NO_PERMISSION ? new Text("hf_more_why_storage") : null;
+            case GAME_FOLDER:
+            case MH_XX:
+                return in.storage == Storage.NO_PERMISSION ? new Text("hf_more_why_storage") : null;
+            default:   // (Reinstall, Build again: both start a job that reads the two dumps, never offered without them)
+                if (in.installed == null) return new Text("hf_more_why_not_installed");
+                if (in.storage == Storage.NO_PERMISSION) return new Text("hf_more_why_storage");
+                if (in.storage != Storage.READY) return new Text("hf_more_why_folder");
+                if (in.game != Source.GOOD || in.update != Source.GOOD) return new Text("hf_more_why_dumps");
+                if (in.modCode != ModCode.GOOD) return new Text("hf_more_why_home");
+                if (m == More.REINSTALL && in.latestMod == null) return new Text("hf_more_why_offline");
+                return null;
+        }
     }
 }

@@ -41,6 +41,8 @@ public final class PhoneFacts {
     public Skipped skipped;
     /** (A16) Heavenfall's own options (heavenfall_options.json): the defaults when the player never set them. */
     public HeavenfallOptions options = HeavenfallOptions.defaults();
+    /** The save the last import replaced is kept, not given back yet (More's Undo the import: {@link SaveTransfer}). */
+    public boolean undoImport;
 
     public HomeModel.Storage storage() {
         if (!permission) return HomeModel.Storage.NO_PERMISSION;
@@ -86,6 +88,7 @@ public final class PhoneFacts {
         in.lastBuildFailure = lastBuildFailure;
         in.skipped = skipped;
         in.chosenVariant = options.variant();   // (A16)
+        in.undoImport = undoImport;
     }
 
     /**

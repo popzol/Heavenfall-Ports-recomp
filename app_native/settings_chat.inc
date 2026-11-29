@@ -115,7 +115,7 @@ void join_room();
 void chat_use_share(const chat::Line& l) {
     if (l.share != chat::SHARE_ROOM) return;
     s.draft.address = l.share_a, s.draft.password = l.share_b;
-    first_page(3);  // (Multiplayer: page_ids)
+    first_page(section_at("multiplayer"));
     focus("net.join");
     join_room();
 }

@@ -22,6 +22,7 @@ import io.github.popzol.heavenfall.CleanerTip;
 import io.github.popzol.heavenfall.GameOpen;
 import io.github.popzol.heavenfall.HomeModel;
 import io.github.popzol.heavenfall.HomePresenter;
+import io.github.popzol.heavenfall.HomeRequest;
 import io.github.popzol.heavenfall.JobProgress;
 import io.github.popzol.heavenfall.PhoneFacts;
 import io.github.popzol.heavenfall.ScreenTexts;
@@ -62,7 +63,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
     private TextView title, versions, state, failureReason, failureAdvice, jobStep, jobTime, jobHint, jobTip;
     private LinearLayout blocks, notes, jobBox, cost;
     private BarView bar;
-    private Button main, play, discard, cancel, more, skip, options;
+    private Button main, play, discard, cancel, more, skip, options, shareLog;
     // BEGIN heavenfall: the controllers connected (A22)
     private TextView padLine;
     private ConnectedPads.Watch padWatch;
@@ -120,6 +121,15 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         failureAdvice.setId(R.id.hf_failure_advice);
         left.addView(failureReason, wide(-1, 10));
         left.addView(failureAdvice, wide(-1, 2));
+        // BEGIN heavenfall: Share the log, under a failure (the log was only in More)
+        shareLog = button("", false);
+        shareLog.setOnClickListener(v -> tap(screen == null || screen.shareLog == null ? HomePresenter.Command.NONE
+                : screen.shareLog.press()));
+        LinearLayout.LayoutParams logAt = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        logAt.topMargin = dp(6);
+        left.addView(shareLog, logAt);
+        // END heavenfall
 
         blocks = column();
         blocks.setId(R.id.hf_blocks);
@@ -220,6 +230,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         }
         resumed = true;
         refresh();
+        openRequest();   // heavenfall: what the options left for Home
         boolean asked = UpdateChecker.takeRecheck();   // (More > Check for updates)
         if (!checked || asked) {
             checked = true;
@@ -330,6 +341,20 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         }
     }
 
+    /**
+     * BEGIN heavenfall: the options' System › Game code › Build the game code and System › Your game › Game folder lead
+     * here (HomeRequest): More opens on its own entry for it, once; an old or unknown request is let go.
+     */
+    private void openRequest() {
+        java.io.File file = HeavenfallScreens.homeRequestFile(this);
+        if (!file.isFile()) return;
+        HomeRequest.Kind kind = HomeRequest.read(HeavenfallScreens.readText(file), System.currentTimeMillis(),
+                Config.tuning(this).homeRequestFreshSeconds * 1000);
+        if (!file.delete()) return;   // (never twice)
+        if (kind != null) startActivity(new Intent(this, MoreActivity.class).putExtra(MoreActivity.EXTRA_REQUEST, kind.name()));
+    }
+    // END heavenfall
+
     private void offerAssistant() {
         if (!resumed || assistantOffered || output == null || output.action != HomeModel.Action.SET_UP || input.installed != null) return;
         assistantOffered = true;
@@ -364,7 +389,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
             blocks.removeAllViews();
             notes.removeAllViews();
             jobBox.setVisibility(View.GONE);
-            for (Button b : new Button[] {main, play, discard, cancel, skip, options}) b.setVisibility(View.GONE);
+            for (Button b : new Button[] {main, play, discard, cancel, skip, options, shareLog}) b.setVisibility(View.GONE);
             cost.removeAllViews();
             more.setText(str(new Text("hf_btn_more")));
             more.setEnabled(false);
@@ -419,6 +444,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         show(discard, screen.discard);
         show(cancel, screen.cancel);
         show(options, screen.options);
+        show(shareLog, screen.shareLog);   // heavenfall
         more.setVisibility(View.VISIBLE);
         apply(more, screen.more);
         if (screen.keepScreenOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -484,6 +510,9 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
                 break;
             case OPEN_OPTIONS:
                 Actions.options(this);
+                break;
+            case SHARE_LOG:   // heavenfall: under a failure
+                startActivity(HeavenfallScreens.logShareIntent(this));
                 break;
             case SKIP_UPDATE:
                 // BEGIN heavenfall: the update on offer is recorded as skipped; Home goes back to Play
