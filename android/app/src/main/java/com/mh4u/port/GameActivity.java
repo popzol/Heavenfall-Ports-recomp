@@ -245,6 +245,26 @@ public class GameActivity extends SDLActivity {
     }
 
     /**
+     * (heavenfall) What Home opens by itself once it is back (io.github.popzol.heavenfall.HomeRequest): the options'
+     * System › Game code › Build the game code (More's Build again) and System › Your game › Game folder (More's Game
+     * folder), by JNI before Back to Home, or before Home's Options close.
+     */
+    public static void homeAfterRebuild() {
+        homeAfter(io.github.popzol.heavenfall.HomeRequest.Kind.REBUILD);
+    }
+
+    public static void homeAfterFolder() {
+        homeAfter(io.github.popzol.heavenfall.HomeRequest.Kind.FOLDER);
+    }
+
+    private static void homeAfter(io.github.popzol.heavenfall.HomeRequest.Kind kind) {
+        SDLActivity activity = mSingleton;
+        if (activity == null) return;
+        AppHome.writeText(HeavenfallScreens.homeRequestFile(activity),
+                io.github.popzol.heavenfall.HomeRequest.write(kind, System.currentTimeMillis()));
+    }
+
+    /**
      * (A16, inside the block above) Heavenfall's run-time options (Layered Gear, the Jukebox, Cheats) written into the two small
      * files the game reads at its start, in the active save folder's extra data. By JNI from the settings panel when it
      * saves them, and from {@link #onCreate} before every game start. Nothing is written where the game has not made its

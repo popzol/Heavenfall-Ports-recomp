@@ -136,8 +136,17 @@ public class SaveActivity extends Activity {
                 if (new File(src, "extdata").isDirectory()) SaveFolder.copyTree(new File(src, "extdata"), SaveFolder.extDir(from, t));
             }
             if (titles == 0) throw new IOException(es ? "no había nada preparado" : "nothing was staged");
-            backup = SaveFolder.describe(root).valid ? SaveFolder.backup(c, root, "import") : null;
+            // BEGIN heavenfall: an undo (More's Undo the import) keeps the save it replaces as an undo's copy, never
+            // offered by Undo again, and marks the import's copy it brought back as given back
+            File undo = new File(staged, io.github.popzol.heavenfall.SaveTransfer.UNDO_MARK);
+            String kind = io.github.popzol.heavenfall.SaveTransfer.backupKind(undo.isFile());
+            backup = SaveFolder.describe(root).valid ? SaveFolder.backup(c, root, kind) : null;
             SaveFolder.copySave(from, root);
+            if (undo.isFile()) {
+                File given = new File(AppHome.read(undo));
+                if (given.isDirectory()) writeBytes(new File(given, io.github.popzol.heavenfall.SaveTransfer.RESTORED), new byte[0]);
+            }
+            // END heavenfall
             record(c, false, "applied in " + root + (backup != null ? ", the old save kept in " + backup : " (there was no save before)"));
         } catch (IOException e) {
             error = e.getMessage();
@@ -148,11 +157,14 @@ public class SaveActivity extends Activity {
         if (error != null)
             return new String[] {es ? "NO SE IMPORTÓ LA PARTIDA" : "THE SAVE WASN'T IMPORTED",
                     (es ? "No se pudo traer la partida: " : "The save couldn't be brought in: ") + error + ".\n\n"
-                    + (es ? "Tu partida quedó como estaba. Puedes intentarlo otra vez en Ajustes, Sistema, Tu partida, Importar partida."
-                          : "Your save is as it was. You can try again in Settings, System, Your game, Import save.")};
+                    + (es ? "Tu partida quedó como estaba. Puedes intentarlo otra vez en Más, Importar partida, en el inicio de la app."
+                          : "Your save is as it was. You can try again in More, Import save, on the app's home screen.")};
         String who = es ? (hunters == 1 ? "1 cazador" : hunters + " cazadores") : (hunters == 1 ? "1 hunter" : hunters + " hunters");
-        String kept = backup == null ? "" : es ? "\n\nLa partida que tenías quedó guardada en save_backups/" + backup.getName() + "."
-                                                : "\n\nThe save you had is kept in save_backups/" + backup.getName() + ".";
+        // (heavenfall: where to get it back, in the player's words)
+        String kept = backup == null ? "" : es ? "\n\nLa partida que tenías quedó guardada: Más, Deshacer la importación, la devuelve."
+                                                : "\n\nThe save you had is kept: More, Undo the import, brings it back.";
+        if (backup != null && backup.getName().contains("-undo"))
+            kept = es ? "\n\nSe devolvió la partida que tenías antes de importar." : "\n\nThe save you had before the import is back.";
         return new String[] {es ? "PARTIDA IMPORTADA" : "SAVE IMPORTED",
                 (es ? "Se trajo la partida (" + who + ")" : "The save was brought in (" + who + ")")
                 + (where.isEmpty() ? "" : (es ? " desde " : " from ") + where) + ". "
@@ -206,8 +218,8 @@ public class SaveActivity extends Activity {
         TextView intro = text(export
                 ? (es ? "Elige una carpeta y ahí se crea otra, \"MH4U save\" con la fecha, con la partida (y las tarjetas de gremio, misiones de evento y el Felyne) como la usan Azahar y Citra. Se copia lo último que guardaste en el juego."
                       : "Choose a folder and a new one is made there, \"MH4U save\" with the date, with the save (and the guild cards, event quests and the Palico) as Azahar and Citra use it. It copies what you last saved in the game.")
-                : (es ? "Elige de dónde traer la partida. La actual queda guardada en save_backups antes de reemplazarla."
-                      : "Choose where to bring the save from. The current one is kept in save_backups before it is replaced."),
+                : (es ? "Toca la partida que quieres traer (de Azahar, Citra, una copia de Checkpoint o JKSM, una carpeta...). La que tienes ahora se guarda antes de reemplazarla: Más, Deshacer la importación, la devuelve."
+                      : "Tap the save to bring in (from Azahar, Citra, a Checkpoint or JKSM backup, a folder...). The one you have now is kept before it is replaced: More, Undo the import, brings it back."),
                 14, CREAM, false);
         intro.setPadding(0, dp(6), 0, dp(8));
         box.addView(intro);
@@ -431,11 +443,14 @@ public class SaveActivity extends Activity {
         if (JPN.equals(s.title))
             return es ? "Esa partida es del juego japonés (Monster Hunter 4G): MH4U no puede leerla. No se cambió nada."
                       : "That save is from the Japanese game (Monster Hunter 4G): MH4U can't read it. Nothing was changed.";
-        if (s.title != null && !s.title.equals(game))
+        // BEGIN heavenfall (B210): a European save goes into the USA game and a USA one into the European (the same game's
+        // files; the app plays the USA one only); only the Japanese game's stays out (above)
+        if (!io.github.popzol.heavenfall.SaveTransfer.takes(s.title, game))
             return es ? "Esa partida es de un juego de otra región (" + gameName(s.title) + ") y el tuyo es " + gameName(game)
-                        + ": una partida solo sirve en un juego de la misma región. No se cambió nada."
+                        + ": no sirve en él. No se cambió nada."
                       : "That save is from another region's game (" + gameName(s.title) + ") and yours is " + gameName(game)
-                        + ": a save only works in a copy of the same region. Nothing was changed.";
+                        + ": it does not work in it. Nothing was changed.";
+        // END heavenfall
         File system = files.get("system");
         if (system != null && system.length() != SYSTEM_SIZE)
             return es ? "El archivo system de esa carpeta tiene " + system.length() + " bytes y el de MH4U tiene " + SYSTEM_SIZE
@@ -671,6 +686,47 @@ public class SaveActivity extends Activity {
         intent.putExtra(PhoenixActivity.EXTRA_PID, Process.myPid());
         startActivity(intent);
     }
+
+    /**
+     * BEGIN heavenfall: More's Undo the import. The newest import's copy not given back yet (SaveTransfer.undoCopy) is
+     * staged as an import of its own, marked an undo (save_import/undo names the copy), and the app starts again: the
+     * gate applies it as any import, the save it replaces kept as an undo's copy, and the copy is marked given back.
+     * Null when it is staged (the app is restarting), else why not, for the player.
+     */
+    static String stageUndo(Activity a) {
+        boolean es = Look.es();
+        File copy = io.github.popzol.heavenfall.SaveTransfer.undoCopy(SaveFolder.backups(a));
+        if (copy == null) return es ? "No hay ninguna partida guardada de antes de importar." : "There is no save kept from before an import.";
+        File staged = importDir(a);
+        record(a, true, "undo the import: from " + copy);
+        SaveFolder.deleteTree(staged);
+        try {
+            int titles = 0;
+            for (String t : SaveFolder.TITLES) {
+                File data = new File(copy, t + "/data");
+                if (!new File(data, "system").isFile()) continue;
+                SaveFolder.copyTree(data, new File(staged, t + "/data"));
+                File ext = new File(copy, t + "/extdata");
+                if (ext.isDirectory()) SaveFolder.copyTree(ext, new File(staged, t + "/extdata"));
+                titles++;
+            }
+            if (titles == 0) throw new IOException("no save in " + copy.getName());
+        } catch (IOException e) {
+            SaveFolder.deleteTree(staged);
+            record(a, false, "undo not staged: " + e.getMessage());
+            return es ? "No se pudo preparar la partida de antes: " + e.getMessage() : "The save from before could not be prepared: " + e.getMessage();
+        }
+        AppHome.writeText(new File(staged, "from.txt"), es ? "la copia de antes de importar" : "the copy from before the import");
+        AppHome.writeText(new File(staged, io.github.popzol.heavenfall.SaveTransfer.UNDO_MARK), copy.getAbsolutePath());
+        writeBytes(new File(staged, "ready"), new byte[0]);
+        record(a, false, "undo staged");
+        Intent intent = new Intent(a, PhoenixActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        intent.putExtra(PhoenixActivity.EXTRA_PID, Process.myPid());
+        a.startActivity(intent);
+        return null;
+    }
+    // END heavenfall
 
     /** Why a save can't come in: under the list and in a notice (a long list can hide the line under it). */
     private void refuse(String why) {

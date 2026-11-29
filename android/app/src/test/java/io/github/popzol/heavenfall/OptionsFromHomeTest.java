@@ -127,34 +127,20 @@ public class OptionsFromHomeTest {
         assertNull("a job runs: the bar and Cancel, as before", r.options);
     }
 
-    /** Catches More without Options, or with it taking taps while the job runs. */
+    /** Catches Options back in More: Home's own button is their one place on the launcher's screens. */
     @Test
-    public void moreHasOptions() {
+    public void moreLeavesOptionsToHome() {
         HomeModel model = Support.model();
-        List<MorePresenter.Row> rows = MorePresenter.rows(model.compute(good()));
-        MorePresenter.Row first = rows.get(0);
-        assertEquals(HomeModel.More.OPTIONS, first.entry);
-        assertTrue(first.enabled);
-        assertEquals(MorePresenter.Command.OPEN_OPTIONS, first.press());
-        HomeModel.Input running = good();
-        running.job = HomeModel.Job.RUNNING;
-        MorePresenter.Row blocked = MorePresenter.rows(model.compute(running)).get(0);
-        assertEquals(HomeModel.More.OPTIONS, blocked.entry);
-        assertFalse(blocked.enabled);
-        assertEquals(MorePresenter.Command.NONE, blocked.press());
-        // the options exist with nothing installed too: they are the app's
-        HomeModel.Input fresh = new HomeModel.Input();
-        assertTrue(MorePresenter.rows(model.compute(fresh)).get(0).enabled);
+        for (MorePresenter.Group g : MorePresenter.groups(model.compute(good())))
+            for (MorePresenter.Row r : g.rows) assertFalse(r.label.key, r.label.key.equals("hf_more_options"));
     }
 
-    /** Catches the two buttons not reaching the same action, or the game open being treated as no game. */
+    /** Catches Home's button not reaching the options' action, or the game open being treated as no game. */
     @Test
-    public void bothButtonsRunTheSameAction() throws Exception {
+    public void homesButtonRunsTheOptionsAction() throws Exception {
         String home = read(JAVA + "io/github/popzol/heavenfall/app/HomeActivity.java");
         assertTrue(home.contains("case OPEN_OPTIONS:\n                Actions.options(this);"));
         assertTrue(home.contains("tap(screen == null || screen.options == null"));
-        String more = read(JAVA + "io/github/popzol/heavenfall/app/MoreActivity.java");
-        assertTrue(more.contains("case OPEN_OPTIONS:\n                Actions.options(this);"));
         String actions = read(JAVA + "io/github/popzol/heavenfall/app/Actions.java");
         Matcher m = Pattern.compile("static void options\\(Activity a\\) \\{(.*?)\n    \\}", Pattern.DOTALL).matcher(actions);
         assertTrue(m.find());
@@ -183,7 +169,7 @@ public class OptionsFromHomeTest {
     /** Catches the texts missing in either language. */
     @Test
     public void textsInBothLanguages() throws Exception {
-        for (String key : new String[] {"hf_btn_options", "hf_more_options"}) {
+        for (String key : new String[] {"hf_btn_options"}) {
             for (String file : new String[] {"values", "values-es"}) {
                 String xml = read("android/app/src/main/res/" + file + "/strings_heavenfall.xml");
                 assertTrue(file + " " + key, xml.contains("name=\"" + key + "\""));

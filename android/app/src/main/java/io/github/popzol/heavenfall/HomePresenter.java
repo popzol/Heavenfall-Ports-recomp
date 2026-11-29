@@ -18,7 +18,9 @@ public final class HomePresenter {
         /** Asks first, then deletes what the half-done job left ({@link JobState#discard}). */
         DISCARD_JOB,
         /** Writes the skip record ({@link Skipped}) of the update on offer; Home goes back to Play. */
-        SKIP_UPDATE
+        SKIP_UPDATE,
+        /** The log's page, to send it with what went wrong (beside a failure). */
+        SHARE_LOG
     }
 
     public static final class Button {
@@ -86,6 +88,8 @@ public final class HomePresenter {
         public final Text tip;
         /** "Skip this update" beside the big button; null when the update cannot be skipped (or there is none). */
         public Button skip;
+        /** Share the log, under the last job's failure; null without a failure. */
+        public Button shareLog;
         /** What the update on offer costs (empty when none), and why to skip it when it is heavy (empty otherwise). */
         public List<Text> cost = Collections.emptyList();
         public List<Text> skipReasons = Collections.emptyList();
@@ -148,6 +152,7 @@ public final class HomePresenter {
         Button discard = out.canDiscard ? new Button(new Text("hf_btn_discard"), true, Command.DISCARD_JOB) : null;
         Button options = new Button(new Text("hf_btn_options"), true, Command.OPEN_OPTIONS);
         Screen screen = new Screen(out.state, blocks, out.notes, failure, null, main, play, discard, more, null, versions, null, options);
+        if (failure != null) screen.shareLog = new Button(new Text("hf_more_share_log"), true, Command.SHARE_LOG);
         // BEGIN heavenfall: the cost of the update, and the button to skip it
         if (out.action == HomeModel.Action.UPDATE && out.cost != null) {
             screen.cost = out.cost.lines();

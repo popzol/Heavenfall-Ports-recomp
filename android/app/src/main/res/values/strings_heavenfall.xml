@@ -24,7 +24,6 @@
     <string name="hf_btn_play">Play</string>
 
     <!-- Home: More -->
-    <string name="hf_more_options">Options</string>
     <string name="hf_more_game_folder">Game folder</string>
     <string name="hf_more_mh_xx">MH XX</string>
     <string name="hf_more_reinstall">Reinstall the mod</string>
@@ -33,6 +32,24 @@
     <string name="hf_more_controllers">Controllers</string>
     <string name="hf_more_credits">Credits and licenses</string>
     <string name="hf_more_share_log">Share the log</string>
+    <string name="hf_more_group_save">Your save</string>
+    <string name="hf_more_group_game">Game and mod</string>
+    <string name="hf_more_group_app">App</string>
+    <string name="hf_more_import_save">Import save</string>
+    <string name="hf_more_export_save">Export save</string>
+    <string name="hf_more_undo_import">Undo the import</string>
+    <string name="hf_more_save_folder">Save folder</string>
+    <string name="hf_more_event_quests">DLC and event quests</string>
+    <string name="hf_more_why_job">Not while the game is being prepared</string>
+    <string name="hf_more_why_game_open">Close the game first: this restarts it</string>
+    <string name="hf_more_why_storage">The app needs permission to read your files first</string>
+    <string name="hf_more_why_folder">Choose the game folder first</string>
+    <string name="hf_more_why_dumps">The game or its update is missing, or not the right one</string>
+    <string name="hf_more_why_not_installed">Install Heavenfall first</string>
+    <string name="hf_more_why_home">The big button on Home puts the mod right first</string>
+    <string name="hf_more_why_offline">No connection: the latest version is not known</string>
+    <string name="hf_confirm_undo_import_title">Undo the import?</string>
+    <string name="hf_confirm_undo_import_text">The save you had before the last import comes back, and the game starts again. The save you have now is kept too.</string>
 
     <!-- The setup checklist -->
     <string name="hf_check_permission">Access to your files</string>
@@ -257,7 +274,6 @@
 
     <!-- The screens: More -->
     <string name="hf_more_title">More</string>
-    <string name="hf_more_unavailable">Not available now</string>
     <string name="hf_btn_back">Back</string>
     <!-- Controllers (More): how to connect one -->
     <string name="hf_pad_title">Controllers</string>

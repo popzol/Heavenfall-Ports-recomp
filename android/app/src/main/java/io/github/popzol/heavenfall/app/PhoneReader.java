@@ -86,6 +86,7 @@ public final class PhoneReader {
         f.lastBuildFailure = HeavenfallBridge.lastBuildFailure(c);
         f.skipped = io.github.popzol.heavenfall.Skipped.read(Locations.skippedFile(c));
         f.options = io.github.popzol.heavenfall.HeavenfallOptions.read(Locations.optionsFile(c));   // (A16)
+        f.undoImport = HeavenfallScreens.undoImportAvailable(c);   // (More's Undo the import)
         return f;
     }
 
