@@ -4,6 +4,24 @@
 
 ## Heavenfall for Android
 
+### Not released yet
+
+- Heavenfall's options are a section of their own, the first one in the options.
+- The Heavenfall section is in groups, and each Mod Settings group has a page of its own.
+- Mods & Cheats is called Mods while Heavenfall is installed.
+- The options open on the section you left them on.
+- Back to the game, Restart, Back to Home and Exit game are always at the foot of the options.
+- The FPS counter is on the first page of Graphics & Audio.
+- More is in three groups: Your save, Game and mod, and App.
+- More has Import save, Export save, Save folder, and DLC and event quests.
+- Import save keeps the save you had; More, Undo the import, brings it back.
+- Saves of the European game can be imported.
+- An entry of More that cannot be used now says why.
+- Options left More: the first screen has its own button.
+- More and the options share one language setting.
+- In the options, Build the game code and Game folder open the first screen's own.
+- When an install or a build fails, Share the log is right under the reason.
+
 ### 1.1.0
 
 - Options open from the first screen and from More, without starting the game.
@@ -789,6 +807,24 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 ## Español
 
 ## Heavenfall para Android
+
+### Sin publicar todavía
+
+- Las opciones de Heavenfall son una sección propia, la primera de las opciones.
+- La sección Heavenfall va por grupos, y cada grupo de Ajustes del mod tiene su propia página.
+- Mods y trucos se llama Mods mientras Heavenfall está instalado.
+- Las opciones se abren en la sección donde las dejaste.
+- Volver al juego, Reiniciar, Volver al inicio y Salir del juego están siempre al pie de las opciones.
+- El contador de FPS está en la primera página de Gráficos y sonido.
+- Más va en tres grupos: Tu partida, Juego y mod, y App.
+- Más tiene Importar partida, Exportar partida, Carpeta de la partida, y DLC y misiones de evento.
+- Importar partida guarda la partida que tenías; Más, Deshacer la importación, la devuelve.
+- Se pueden importar partidas del juego europeo.
+- Una entrada de Más que no se puede usar ahora dice por qué.
+- Opciones salió de Más: la primera pantalla tiene su propio botón.
+- Más y las opciones comparten un solo ajuste de idioma.
+- En las opciones, Crear el código del juego y Carpeta del juego abren los de la primera pantalla.
+- Si una instalación o un armado falla, Compartir el registro está justo debajo del motivo.
 
 ### 1.1.0
 

@@ -62,13 +62,20 @@ Continuar sigue desde donde quedó. Desinstalar para volver a intentarlo tira lo
 posterior para una versión nueva del mod reutiliza las partes que no cambiaron, así que tarda minutos. Armar necesita
 espacio libre y memoria: la app avisa antes de empezar si el teléfono tiene poco.
 
-**Opciones.** Opciones, en la primera pantalla y en Más (o la rueda dentada en el juego), abre los ajustes sin arrancar
-el juego; Buscar opciones encuentra un ajuste por su nombre, y Cambiado por ti lista lo que cambiaste, cada uno con su
-vuelta atrás. La página **Heavenfall** (Mods y trucos) tiene el Modo de pantalla única, el tamaño del HUD (100 a 60 %),
-Equipo superpuesto, la Gramola y los Trucos: los tres últimos cambian al siguiente arranque del juego. Los ajustes de la
+**Opciones.** Opciones, en la primera pantalla (o la rueda dentada en el juego), abre los ajustes sin arrancar el
+juego, en la sección donde los dejaste; Buscar opciones encuentra un ajuste por su nombre, y Cambiado por ti lista lo que
+cambiaste, cada uno con su vuelta atrás. La sección **Heavenfall**, la primera, tiene el Modo de pantalla única, el
+tamaño del HUD (100 a 60 %), Equipo superpuesto, la Gramola y los Trucos (los tres últimos cambian al siguiente arranque
+del juego), y una página por cada grupo de los Ajustes del mod del juego. Volver al juego, Reiniciar, Volver al inicio y
+Salir del juego están al pie de cada página. Los ajustes de la
 app que Heavenfall también tiene salen en gris y dicen dónde los pone Heavenfall; la página de códigos de trucos de la
 app se oculta mientras Heavenfall está instalado. En el juego, Sistema, Volver al inicio cierra el juego y abre la
 primera pantalla.
+
+**Tu partida.** Más, Tu partida, tiene Importar partida: encuentra tu partida de Azahar, Citra, una copia de Checkpoint o
+JKSM o una carpeta (también la del juego europeo), y antes guarda la que tenías; Deshacer la importación la devuelve.
+También están Exportar partida, Carpeta de la partida (una que comparta una app de sincronización) y DLC y misiones de
+evento.
 
 **Mandos.** Funciona cualquier mando que vea Android, también por Bluetooth: Opciones, Controles, Mando, tiene Conectar
 un mando (la página de Bluetooth de Android) y lista los conectados; Mapear un mando pone sus botones. Mientras hay uno
@@ -76,8 +83,8 @@ conectado, los controles táctiles se ocultan (la rueda dentada queda). La prime
 manejan con él.
 
 **Android 9 y 10.** En estas versiones la app guarda todo lo suyo, tu partida incluida, donde ninguna otra app puede
-leerlo. Para sacar tu partida o volver a ponerla, usa Ajustes, Sistema, Tu partida: Exportar partida o
-Carpeta de partidas.
+leerlo. Para sacar tu partida o volver a ponerla, usa Más, Tu partida: Exportar partida o Carpeta de
+la partida.
 
 El código del juego se queda en tu teléfono: no lo compartas nunca.
 
