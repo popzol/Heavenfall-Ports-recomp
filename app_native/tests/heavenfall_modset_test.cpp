@@ -97,6 +97,21 @@ int main() {
     CHECK(shown(r, zone, none)[4] == 1);
     CHECK(shown(r, nullptr, none)[4] == 1);
 
+    // what the game acts on for a character (the touch controls ask it: Hide Item Bar (L) takes the item bar's touch zone
+    // away): the choice, else the default; the first value while a switch the row needs is off; -1 without the row
+    {
+        auto all_on = [](const std::string&) { return true; };
+        auto none_on = [](const std::string&) { return false; };
+        zone_of(zone, 3, 0);
+        CHECK(acting_place(r, "camera_speed", zone, all_on) == 2);
+        zone[35] = 0x20;  // the Autotracker's choice: Yes (code 2, the high half)
+        CHECK(acting_place(r, "cheat_autotracker", zone, all_on) == 1);
+        CHECK(acting_place(r, "cheat_autotracker", zone, none_on) == 0);  // (the Cheats switch off: the game's own)
+        zone[0] = 'X';                                                     // (a zone that is not the mod's: the default)
+        CHECK(acting_place(r, "camera_speed", zone, all_on) == 1);
+        CHECK(acting_place(r, "item_bar_hide", zone, all_on) == -1);
+    }
+
     // a request the zone has not seen shows over it; one it has (its mark) does not
     Requests q;
     q.serial = 5, q.code[4] = 1, q.at[4] = 5, q.signature = r.signature;

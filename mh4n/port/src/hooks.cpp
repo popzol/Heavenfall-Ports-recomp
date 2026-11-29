@@ -177,10 +177,9 @@ struct Options {
                                // saves its pass at a high internal resolution, where it matters less)
     float fov = 1.0f;       // fov / MH4U_FOV: the top screen's cameras' vertical field of view times
                             // this, 0.5 to 2 (GetProjMatrix; the MHGU port's Field of view)
-    u32 kick_button = 0;    // kick / MH4U_KICK: 3DS button that kicks (the game's pad bits)
     u32 target_button = 0;  // target / MH4U_TARGET: 3DS button for the target camera panel
     u32 skip_button = 0x800;  // skip / MH4U_SKIP: 3DS button that taps the touch screen's Skip
-                              // once a quest is complete (ZR unless set: the kick does nothing then)
+                              // once a quest is complete (ZR unless set)
     u32 skip_end_buttons = 0x400 | 0x800;  // skip_end / MH4U_SKIP_END: buttons held together to end
                                            // the wait after a quest (ZL+ZR), with everyone's say-so online
     float skip_end_hold = 1.0f;  // skip_end_hold / MH4U_SKIP_END_HOLD: seconds they are held
@@ -218,9 +217,10 @@ struct Options {
     // rewards_send_all: choosing "Send to Item Box" on the quest's rewards screen sends every reward that fits at once
     // (Alfonso's idea, S43; QolRewardsSendAll below), off unless set
     bool rewards_send_all = false;
-    // supply_box_wait (tests, 1.0.2): the supply box keeps the game's wait between items (SupplyBoxStep below: without
-    // it, always, each item can be followed by the next at once); off unless set, and live
-    bool supply_box_wait = false;
+    // supply_box_wait (1.0.2): the supply box keeps the game's wait between items (SupplyBoxStep below: without it,
+    // always, each item can be followed by the next at once); on: Heavenfall's No Supply Box Delay decides (the app
+    // works only with Heavenfall: its own cut is off), and live
+    bool supply_box_wait = true;
     // dlc_flags (1.0.1): with the game's DLC installed, the save's DLC flag set so that the game uses it in every save
     // (DlcFlagsStep below), on unless "off"; read at the start
     bool dlc_flags = true;
@@ -402,7 +402,8 @@ void Set(Options& o, const std::string& key, const std::string& player_value) {
     } else if (key == "trace_panels") {
         o.trace_panels = IsOn(value);
     } else if (key == "kick") {
-        o.kick_button = PadBit(value);
+        // (the app's own kick is gone: the kick is Heavenfall's, SELECT by the game's option START; an older mh4u.ini's
+        // key does nothing)
     } else if (key == "target") {
         o.target_button = PadBit(value);
     } else if (key == "skip") {
@@ -540,7 +541,6 @@ Options LoadOptions(std::vector<std::string>& log) {
         {"MH4U_WIDE_RENDER", "wide_render"},
         {"MH4U_TRACE_FRAMES", "trace_frames"},
         {"MH4U_TRACE_PANELS", "trace_panels"},
-        {"MH4U_KICK", "kick"},
         {"MH4U_TARGET", "target"},
         {"MH4U_SKIP", "skip"},
         {"MH4U_SKIP_END", "skip_end"},
@@ -1159,6 +1159,9 @@ constexpr int HUD_SIDE[HUD_PART_COUNT] = {-1, -1, -1, -1, 0, 0, 1};
 // a face has been drawn: Heavenfall's face keeps to the item bar (its anchor is the bottom right), so it takes the item bar's
 // side; the old single-screen mod's, at the top right, stays where the game puts it (B202)
 float mod_hud_size = 0.0f;
+// heavenfall: the HUD size of Heavenfall's installed variant (SetModHudSize, at the game's start; 0: the game's own), which
+// mod_hud_size starts from, so the item bar's touch zone fits a smaller bar before any target face is drawn
+float mod_hud_size_installed = 0.0f;
 /// The side of a wider picture the part keeps to (HUD_SIDE, but the mod's face goes with the item bar).
 int HudSide(int part) {
     return part == HUD_TARGET ? HudFace::FaceSide(mod_hud_size) : HUD_SIDE[part];
@@ -1514,7 +1517,6 @@ constexpr u32 PANEL_ID = 0xce;        // u16: id of the panel touched
 constexpr u32 SMHPAD_INJECTED = 0x3f0;   // u32: gameplay action bits set by panels
 constexpr u32 SMHPAD_INJECTED_MENU = 0x3f4;
 constexpr u32 SPAD_HELD = 0x2c + 0x60;   // u32: buttons held, as sPad::processInput encodes them
-constexpr u32 ACTION_KICK = 0x0001;      // the action no button produces: panel 7, the kick
 u32 last_panel_touch = 0xFFFFFFFF;
 // The target camera panel (panel type 13). Each frame the quest HUD's target driver
 // (0x00b94804) runs the panel's taps through 0x00b8d024, which also takes a request byte
@@ -1686,8 +1688,6 @@ void PanelIsTapped(RCtx* ctx, RFunc original) {
 }
 
 /// sMhPad::update(this): turns pad state and the panels' injected bits into actions.
-/// The kick button injects the kick for the next update, like the touch panel does (the
-/// button keeps its own action too, so pick one the game doesn't use).
 std::atomic<u32> host_triggers{0};  // SetHostTriggers: ZL 0x400 and ZR 0x800, as the held word has them
 
 void ItemBarHold(RCtx* ctx);  // (the item bar by touch, below)
@@ -1707,9 +1707,6 @@ void MhPadUpdate(RCtx* ctx, RFunc original) {
     PACE_MARK(kPadRead, rd32(ctx, pad + SPAD_HELD));  // (the pacing trace: the frame that reads a press)
     // (the app's ZL and ZR too: the game has them only through the Circle Pad Pro, with its option on)
     const u32 held = rd32(ctx, pad + SPAD_HELD) | host_triggers.load(std::memory_order_relaxed);
-    if (options.kick_button && (held & options.kick_button)) {
-        wr32(ctx, pad + SMHPAD_INJECTED, rd32(ctx, pad + SMHPAD_INJECTED) | ACTION_KICK);
-    }
     if (options.target_button) {
         // a press, not a hold: one request per press, as one tap
         const u32 now = held & options.target_button;
@@ -4057,7 +4054,7 @@ std::vector<std::string> Install(const RCodeInfo& info) {
         hud_object_drawn_at[i] = 0;
         hud_object_box_set[i] = false;
     }
-    mod_hud_size = 0.0f;
+    mod_hud_size = mod_hud_size_installed;
     {
         std::lock_guard lock(game_state_mutex);
         game_state = game_state_logged = GameState{};
@@ -4104,9 +4101,6 @@ std::vector<std::string> Install(const RCodeInfo& info) {
     }
     if (options.trace_panels) {
         log.push_back("tracing touch panels");
-    }
-    if (options.kick_button) {
-        log.push_back(fmt::format("kick on pad button {:04X}", options.kick_button));
     }
     if (options.target_button) {
         log.push_back(fmt::format("target camera on pad button {:04X}", options.target_button));
@@ -4307,6 +4301,11 @@ const char* HudPartKey(int part) {
     return part >= 0 && part < HUD_PART_COUNT ? HUD_KEYS[part] : "";
 }
 
+void SetModHudSize(float size) {
+    mod_hud_size_installed = size > 0.0f && size < 1.0f ? size : 0.0f;
+    mod_hud_size = mod_hud_size_installed;
+}
+
 void TapTargetCamera() {
     target_tap_asked = true;
 }
@@ -4374,7 +4373,6 @@ bool SetOption(const std::string& key, const std::string& player_value) {
     // the options the hooks read each time they run; the others are applied once at start-up
     static constexpr std::string_view live[] = {
         "fps", "refresh_rate", "steady", "dither", "stereo_3d", "antialiasing", "fov", "render_flags_set", "render_flags_clear",
-        "kick",
         "target", "skip", "skip_panel", "skip_hint", "skip_end", "skip_end_hold", "touch_overlay",
         "quest_overlay", "target_overlay",
         "hud_edges", "hud_anchor", "trace_frames", "trace_layout", "trace_panels", "bloom", "motion_blur",

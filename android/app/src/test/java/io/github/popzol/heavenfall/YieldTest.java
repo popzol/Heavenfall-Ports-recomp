@@ -225,23 +225,86 @@ public class YieldTest {
         assertTrue(hooks.contains("Port::Yield::ExtraPadForced(answer, yield)"));
         String main = read("app_native/android_main.cpp");
         int host = main.indexOf("Port::Hooks::SetHostTriggers(in.zl, in.zr);");
-        int mask = main.indexOf("in.zl = Port::Yield::TriggerToGame(in.zl, Port::Hooks::ExtraPadForced());");
-        assertTrue("the port's own buttons see ZL and ZR before they are kept from the game", host > 0 && mask > host);
-        assertTrue(main.contains("in.zr = Port::Yield::TriggerToGame(in.zr, Port::Hooks::ExtraPadForced());"));
+        int mask = main.indexOf(
+                "in.zl = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZL, in.zl, Port::Hooks::ExtraPadForced());");
+        assertTrue("the port's own buttons see ZL and ZR before ZL is kept from the game", host > 0 && mask > host);
+        // (ZR reaches the game: Heavenfall's item wheel takes L + ZR; yield_test.cpp checks the rule)
+        assertTrue(main.contains(
+                "in.zr = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZR, in.zr, Port::Hooks::ExtraPadForced());"));
     }
 
     @Test
-    public void thePanelGreysTheRowsAndHidesTheCheatsPage() throws Exception {
-        // Catches rows that stay live under Heavenfall (the menu's entries not going through yield_mark, the weapon tree's
-        // Buttons list not), the Cheats page still shown, or the greyed row's text lost.
+    public void thePanelLeavesTheRowsOutAndHidesTheCheatsPage() throws Exception {
+        // The app works only with Heavenfall: its rows that Heavenfall sets are gone (they were greyed, pointing to places a
+        // player without Heavenfall's Cheats or quality-of-life switch never had). Catches a row left in (the menu's entries
+        // not going through yield_drop, the weapon tree's Buttons list not), a header or a page left empty, the Cheats page
+        // still shown.
         String panel = read(PANEL);
-        assertTrue(panel.contains("inner(r);\n                                  yield_mark(r, from);"));
-        assertTrue(panel.contains("yield_mark(r, r.size() - 1);"));
+        assertTrue(panel.contains("inner(r);\n                                  yield_drop(r, from);"));
+        assertTrue(panel.contains("yield_drop(r, r.size() - 1);"));
+        assertTrue(panel.contains("drop_empty_headers(r);  // (heavenfall: a header whose rows were all Heavenfall's)"));
+        assertTrue(panel.contains("if (id == e.page && entry_shown(e) && entry_has_rows(e)) return true;"));
         assertTrue(panel.contains("MENU_PAGE(\"mods/cheats\", \"Cheats\", \"mods\", 20, []() { return !heavenfall_yields(); }"));
         String inc = read("app_native/settings_yield.inc");
-        assertTrue(inc.contains("\"Heavenfall sets this: \", \"Esto lo ajusta Heavenfall: \""));
-        assertTrue(inc.contains("r.enabled = false"));
+        assertTrue(inc.contains("!Port::Yield::FindRow(r.key.c_str())"));
+        assertTrue(inc.contains("rows.erase("));
+        assertFalse("no row is greyed any more", inc.contains("Heavenfall sets this: "));
         assertTrue(inc.contains("bool heavenfall_yields() { return Port::Yield::On(); }"));
+    }
+
+    @Test
+    public void eachStartTurnsWhatHeavenfallSetsOffAndTheKickIsGone() throws Exception {
+        // Catches a value a player had set before staying on, unseen, in the files (the rows are gone), the app's own kick
+        // still hooked (it took ZR, so Heavenfall's item wheel's trigger ZR did nothing), the touch controls' ZR button still
+        // the kick, the weapon tree's button or the HUD map part still offered.
+        String first = read("app_native/first_run.cpp"), hooks = read("mh4n/port/src/hooks.cpp");
+        assertTrue(first.contains("lines = Port::Yield::NeutralIni(lines, &neutral);"));
+        assertTrue(first.contains("for (const std::string& line : Port::Yield::NeutralIni({}, &unused)) ini << line << \"\\n\";"));
+        assertTrue(first.contains("app_setting_set(\"Controls\", \"RightStick\", e->neutral);"));
+        assertFalse(first.contains("{\"kick\", \"ZR\"}"));
+        assertFalse(hooks.contains("kick_button"));
+        assertFalse(hooks.contains("ACTION_KICK"));
+        assertTrue(hooks.contains("bool supply_box_wait = true;"));
+        String touch = read("app_native/touch.cpp");
+        assertTrue(touch.contains("{\"zr\", \"ZR\", I_LETTER, \"ZR\", BTN_ZR, true, .075f, .78f, .045f},"));
+        assertTrue(touch.contains("if (i == C_TREE) return false;"));
+        assertTrue(touch.contains("if (k == HP_MAP) return false;"));
+        assertFalse(read(PANEL).contains("add_button(r, \"kick\""));
+    }
+
+    @Test
+    public void hideItemBarTakesTheTouchItemBarAway() throws Exception {
+        // Catches Heavenfall's Hide Item Bar (L) on while the touch controls still offer the item bar (its zone, its arrows,
+        // its taps and swipes): the option is for a controller, L shows the bar.
+        String touch = read("app_native/touch.cpp");
+        assertTrue(touch.contains("bool item_bar_touch_off() { return hfms::live_acting_place(\"item_bar_hide\") == 1; }"));
+        assertTrue(touch.contains("if (menu || g_game.item_bar_shown == 0 || item_bar_touch_off()) return r;"));
+        assertTrue(touch.contains("g_game.item_bar_shown == 1 && !item_bar_touch_off(); }"));
+        assertTrue(touch.contains("if (g_s.edit || g_game.item_bar_shown == 0 || item_bar_touch_off()) return;"));
+        assertEquals("both arrows", 2, touch.split("!item_bar_touch_off\\(\\)\\)\\);", -1).length - 1);
+        String live = read("app_native/heavenfall_modset_live.cpp");
+        assertTrue(live.contains("int live_acting_place(const std::string& id) {"));
+        assertTrue(live.contains("g_switches = hfopt::read(hfopt::options_path());"));
+    }
+
+    @Test
+    public void theInstalledHudSizeTheEffectsHelpAndTheTargetIconsTap() throws Exception {
+        // Catches the item bar's touch zone at the 100 % size under a smaller HUD variant until a target face is drawn, the
+        // Effects help not saying it takes Heavenfall's Honing Glow too, and a tap on the target camera's icon targeting
+        // nothing (the 3DS's touch screen targets with it).
+        assertTrue(read("app_native/android_main.cpp").contains(
+                "Port::Hooks::SetModHudSize(hfopt::variant_hud_size(hfopt::installed_variant_now()) / 100.0f);"));
+        String hooks = read("mh4n/port/src/hooks.cpp");
+        assertTrue(hooks.contains("mod_hud_size = mod_hud_size_installed;"));
+        assertTrue(hooks.contains("void SetModHudSize(float size) {"));
+        String panel = read(PANEL);
+        assertTrue(panel.contains("Heavenfall's Honing Glow. It applies at once."));
+        assertTrue(panel.contains("el Brillo de perfeccionamiento de Heavenfall. Se aplica al momento."));
+        String touch = read("app_native/touch.cpp");
+        assertTrue(touch.contains("f->on_target = target_zone(s.menu).in(x, y);"));
+        Matcher tap = Pattern.compile("if \\(f->kind == F_CAMERA && f->on_target && tap && !cancel && !s\\.menu\\) \\{\\s*"
+                + "Port::Hooks::TapTargetCamera\\(\\);").matcher(touch);
+        assertTrue("a tap on the icon calls TapTargetCamera", tap.find());
     }
 
     @Test

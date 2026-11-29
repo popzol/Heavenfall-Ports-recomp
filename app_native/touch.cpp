@@ -7,8 +7,9 @@
 //     out or a menu opens. With show_stick_run 0 a Run button above the attacks runs while held
 //   - right thumb: the attack pill (A on its upper half, X on the lower, both on its seam: the 3DS's X draws and
 //     attacks, A attacks, gathers, carves and talks), R guard / dash beside its lower end, B evade / crouch beside it,
-//     Y sheathe (or the item, sheathed) left of it; on an arc above it ZR (the kick; once a quest is complete, Skip:
-//     the port's kick and skip options), ZL (the target camera: the port's target option, the touch screen's panel)
+//     Y sheathe (or the item, sheathed) left of it; on an arc above it ZR (the game's ZR, as a New 3DS's: R, and with L
+//     Heavenfall's item wheel; once a quest is complete, Skip: the port's skip option; the kick is Heavenfall's SELECT),
+//     ZL (the target camera: the port's target option, the touch screen's panel)
 //     and L (the camera behind the hunter, or on the target), and the Lock-on button: the port's own (it presses none
 //     of the game's buttons: a long press on L turned it up to 0.1.9.2, and L held lost its own uses, a bowgun's ammo
 //     with L + X / B), a tap turns the lock-on - the camera keeps turning to the monster, as in the newer games - on and
@@ -83,6 +84,7 @@
 #include "controls.h"
 #include "town.h"
 #include "weapon_tree_ui.h"
+#include "heavenfall_modset.h"  // heavenfall: Hide Item Bar (L) for the character in play (item_bar_touch_off)
 #include "yield_table.h"  // heavenfall
 #include "hooks.h"
 #include "imgui.h"
@@ -343,7 +345,7 @@ const Def DEFS[C_COUNT] = {
     {"attack", "Attack  A / X", I_ATTACK, "", 0, true, .255f, .37f, .085f},
     {"dodge", "Evade  B", I_DODGE, "B", BTN_B, true, .085f, .255f, .056f},
     {"guard", "Guard / dash  R", I_SHIELD, "R", BTN_R, true, .505f, .2f, .058f},
-    {"zr", "Kick  ZR", I_KICK, "ZR", BTN_ZR, true, .075f, .78f, .045f},
+    {"zr", "ZR", I_LETTER, "ZR", BTN_ZR, true, .075f, .78f, .045f},
     {"target", "Target  ZL", I_TARGET_SELECT, "ZL", BTN_ZL, true, .19f, .8f, .045f},
     {"camera", "Camera  L", I_CAMERA, "L", BTN_L, true, .31f, .74f, .045f},
     {"start", "Menu  START", I_MENU, "START", BTN_START, false, .065f, .55f, .046f},
@@ -514,10 +516,11 @@ bool emu_mode(int i, bool menu) {
     if (i != C_SETTINGS && (g_off >> i & 1) && !g_town_edit) return false;
     if (emu_ctl(i) || i == C_SETTINGS || i == C_STICK) return true;
     if (i == C_TOWN) return !menu && (g_town_edit || town_available());
-    if (i == C_TREE) return show(TB_WEAPON_TREE) && (g_town_edit || weapon_tree_available());  // (1.0.2: the Smithy's)
+    if (i == C_TREE) return false;  // (heavenfall: the Smithy's weapon tree is Heavenfall's Smithy View; the app's button is gone)
     if (i == C_SCREEN) return show(TB_SCREEN);
     if (i == C_ITEML || i == C_ITEMR)
-        return show(TB_ITEMARROWS) && (g_town_edit || (!menu && g_game.place == 2 && g_game.item_bar_shown != 0));
+        return show(TB_ITEMARROWS) && (g_town_edit || (!menu && g_game.place == 2 && g_game.item_bar_shown != 0 &&
+                                                        !item_bar_touch_off()));
     if (i == C_RUNLOCK) return g_town_edit && show(TB_STICKRUN);
     if (i == C_LOCKON) return lock_on_allowed() && show(TB_LOCKON) && (g_town_edit || g_game.place == 2);
     if (i == C_MAPTOG) return show(TB_MAPBTN) && (g_town_edit || g_game.place == 2);
@@ -528,7 +531,7 @@ bool in_mode(int i, bool menu) {
     if (g_kind == KIND_EMU) return emu_mode(i, menu);
     if (emu_ctl(i)) return false;  // (the emulator-style layout's alone)
     if (i == C_TOWN) return !menu && (g_town_edit || town_available());
-    if (i == C_TREE) return show(TB_WEAPON_TREE) && (g_town_edit || weapon_tree_available());  // (1.0.2: the Smithy's)
+    if (i == C_TREE) return false;  // (heavenfall: the Smithy's weapon tree is Heavenfall's Smithy View; the app's button is gone)
     // (the run button: with show_stick_run 0, in a hunt and in towns, either layout, never in a menu - R turns its pages)
     if (i == C_RUN) return !menu && !show(TB_STICKRUN);
     if (i == C_LAYOUT) return false;  // (the menu layout's button: gone, the game says when a menu is open)
@@ -536,7 +539,8 @@ bool in_mode(int i, bool menu) {
     if (of_mpad(i)) return show(TB_MDPAD) && mpad_member(i) && mpad_menu(menu);
     if (i == C_MY) return !show(TB_SHEATHE) && (menu || g_town_edit);
     if (i == C_ITEML || i == C_ITEMR)
-        return show(TB_ITEMARROWS) && (g_town_edit || (!menu && g_game.place == 2 && g_game.item_bar_shown != 0));
+        return show(TB_ITEMARROWS) && (g_town_edit || (!menu && g_game.place == 2 && g_game.item_bar_shown != 0 &&
+                                                        !item_bar_touch_off()));
     if (i == C_RUNLOCK) return g_town_edit && show(TB_STICKRUN);  // (in a hunt: drawn and armed with the stick)
     // (the Lock-on button: with the lock-on allowed, in a quest - nothing is locked on elsewhere)
     if (i == C_LOCKON && (!lock_on_allowed() || (!g_town_edit && g_game.place != 2))) return false;
@@ -1298,6 +1302,9 @@ Rect zone_round(float x0, float y0, float x1, float y1, float k) {
     float cx = (x0 + x1) * .5f, cy = (y0 + y1) * .5f;
     return {cx - hw, cy - hh, cx + hw, cy + hh, true};
 }
+// heavenfall: Heavenfall's Hide Item Bar (L) on for the character in play: the bar is for a controller (L shows it), so
+// the touch controls have no item bar (no zone, no arrows, no steps), shown or not
+bool item_bar_touch_off() { return hfms::live_acting_place("item_bar_hide") == 1; }
 // The item bar: where android_main.cpp says it is, or (not known) its usual place, the top screen's bottom-right
 // corner (MH4U's HUD, with the port's hud_edges at the picture's edge); a little larger than its art, for a thumb, and
 // as large as the player made it (item_zone). core: no larger than up to 1.0 (where it takes a finger before Guard or
@@ -1305,7 +1312,7 @@ Rect zone_round(float x0, float y0, float x1, float y1, float k) {
 Rect item_zone(bool menu, bool core = false) {
     const float k = core ? std::min(1.0f, g_item_zone) : g_item_zone;
     Rect r = {0, 0, 0, 0, false};
-    if (menu || g_game.item_bar_shown == 0) return r;
+    if (menu || g_game.item_bar_shown == 0 || item_bar_touch_off()) return r;
     if (g_game.item_bar_shown == 1) {
         const SDL_FRect &b = g_game.item_bar;
         if (b.w <= 0 || b.h <= 0) return r;
@@ -1325,8 +1332,9 @@ Rect item_zone(bool menu, bool core = false) {
 }
 
 // The target camera's icon on the top screen (the single-screen mod puts it there, Port::Hooks' "target" part), a little
-// larger than its art: where the lock-on's gold ring goes round it (target_hint). It takes no finger: a tap or a long
-// press on it turns no lock-on (the Lock-on button and a controller's right stick click do), a drag there turns the camera
+// larger than its art: where the lock-on's gold ring goes round it (target_hint). heavenfall: a tap on it targets the
+// monster as the 3DS's touch screen does (Port::Hooks::TapTargetCamera, the icon's own tap); it turns no lock-on (the
+// Lock-on button and a controller's right stick click do), and a drag or a long press there is the camera's as elsewhere
 Rect target_zone(bool menu) {
     const UiGameState::HudPart &p = g_game.hud[HP_TARGET];
     if (menu || !p.shown || p.r.w <= 0 || p.r.h <= 0) return {0, 0, 0, 0, false};
@@ -1418,6 +1426,7 @@ struct Finger {
     bool mouse;            // a mouse's click (SDL's finger of it: no long press of it hides the controls)
     bool cam_off;          // (1.0.2, show_camera_right_half) landed on the screen's left half, where no control is: its
                            // drag turns no camera (a missed touch by the stick); a menu's cursor and a long press as before
+    bool on_target;        // heavenfall: landed on the target camera's icon (target_zone): a tap of it targets (finger_event)
 };
 // The game reads the buttons once a frame of its own, and its frames can be long (3 to 8 fps on a Moto g06 at the
 // start, for now): a press it is to see lasts a while and two of its frames (its frame counter, from the display:
@@ -1722,7 +1731,7 @@ void ammo_step(State &s, int dir) {
 }
 // The hooks turn the item bar themselves (Port::Hooks::ScrollItemBar: the game's own step, as the touch screen's swipe on
 // the bar takes it) where the game is known: in a quest, the bar on the screen
-bool item_direct() { return g_game.place == 2 && g_game.item_bar_shown == 1; }
+bool item_direct() { return g_game.place == 2 && g_game.item_bar_shown == 1 && !item_bar_touch_off(); }
 // A step of the item bar: the hooks' (no L: L would turn the camera behind the hunter at each step), else the game's
 // buttons (L held, A the next item, Y the one before: "hold L, then Y or A")
 void item_step(State &s, int dir) {
@@ -2149,8 +2158,9 @@ Rect hud_rect(const State &s, int k) {
 // mod draws it on the top screen only with the map among the touch screen's panels, and the Arena has none); not the
 // target camera (the single-screen mod's) until it is seen
 bool hud_offered(int k) {
+    if (k == HP_MAP) return false;  // (heavenfall: Heavenfall's HUD Layout places and sizes the minimap; hud_map stays 0 0)
     const UiGameState::HudPart &p = g_game.hud[k];
-    return p.shown || p.seen || (g_game.place >= 0 && k != HP_TARGET && (k != HP_MAP || g_game.place == 2));
+    return p.shown || p.seen || (g_game.place >= 0 && k != HP_TARGET);
 }
 std::string hud_value(const float *v) {
     char t[64];
@@ -2903,6 +2913,7 @@ bool finger_event(const SDL_Event &e) {
         f->id = e.tfinger.fingerID, f->x = f->x0 = x, f->y = f->y0 = y, f->t0 = now, f->f0 = g_frames;
         f->from_group = f->kept_ctl = -1, f->mouse = e.tfinger.touchID == SDL_MOUSE_TOUCHID, f->join_ns = 0;
         f->cam_off = show(TB_CAMRIGHT) && x < s.w * .5f;  // (the camera from the right half only: S-CAM, 1.0.2)
+        f->on_target = target_zone(s.menu).in(x, y);  // heavenfall: (a tap there targets, as it lifts)
         for (Finger &g : s.f)  // (two fingers on the screen: neither's long press hides the controls)
             if (&g != f && g.kind != F_NONE) g.multi = f->multi = true;
         if (!s.visible) {
@@ -3124,6 +3135,13 @@ bool finger_event(const SDL_Event &e) {
             haptics_tap();
             if (g_set.debug) fprintf(stderr, "[touch] run locked (the thumb lifted on the lock circle)\n");
         }
+    }
+    // heavenfall: the target camera's icon tapped (a finger no control took): the monster targeted, as a tap of the icon
+    // on the 3DS's touch screen
+    if (f->kind == F_CAMERA && f->on_target && tap && !cancel && !s.menu) {
+        Port::Hooks::TapTargetCamera();
+        haptics_tap();
+        fprintf(stderr, "[touch] the target camera's icon tapped\n");
     }
     if (f->kind == F_ITEM && s.bar_open && f->id == s.bar_finger) bar_close(s);
     if (f->kind == F_ITEM && tap && !f->done && !s.bar_open && fabsf(f->swipe) < .02f * s.h && fabsf(f->swipe_y) < .02f * s.h)
@@ -4369,7 +4387,8 @@ void control_face(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w,
         return;
     }
     if (is_dpad(i)) { dpad(dl, g, mask, a); return; }
-    if (DEFS[i].icon == I_LETTER) {  // (the game's letter, large, as on the 3DS's face buttons)
+    if (DEFS[i].icon == I_LETTER && !(i == C_ZR && g_draw_skip)) {  // (the game's letter, large, as on the 3DS's face
+                                                                         // buttons; ZR is Skip once a quest is complete)
         std::string own = is_combo(i) ? combo_text(g_pub_combo[i - C_COMBO]) : "";
         const char *label = is_combo(i) ? (own.empty() ? "+" : own.c_str()) : DEFS[i].letter;
         float r = mask ? g.r * .95f : g.r, fs = r * (is_combo(i) ? .75f : i >= C_ML ? .9f : 1.05f);
@@ -5127,7 +5146,7 @@ void touch_lock_key() {
 }
 
 void touch_item_key(int dir) {
-    if (g_s.edit || g_game.item_bar_shown == 0) return;  // (the bar on the screen only)
+    if (g_s.edit || g_game.item_bar_shown == 0 || item_bar_touch_off()) return;  // (the bar on the screen only)
     item_step(g_s, dir);
 }
 bool touch_controls_shown() { return g_s.visible || g_s.gear_only; }

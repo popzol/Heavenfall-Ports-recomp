@@ -21,6 +21,15 @@
 - More and the options share one language setting.
 - In the options, Build the game code and Game folder open the first screen's own.
 - When an install or a build fails, Share the log is right under the reason.
+- The app's settings that Heavenfall also has are gone from the options; Heavenfall's own decide.
+- The app's kick on ZR is gone, so Heavenfall's Radial Menu works on ZR.
+- The touch controls' Kick button is a ZR button.
+- The supply box waits or not as Heavenfall's No Supply Box Delay says.
+- The touch layout editor no longer places the map: Heavenfall's HUD Layout does.
+- With Heavenfall's Hide Item Bar (L) on, the touch controls have no item bar.
+- Under a smaller Heavenfall HUD, the item bar's touch area fits the bar from the start.
+- A tap on the monster's icon targets it, as on the 3DS touch screen.
+- The Effects help says Heavenfall's Honing Glow goes with the effects.
 
 ### 1.1.0
 
@@ -825,6 +834,15 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Más y las opciones comparten un solo ajuste de idioma.
 - En las opciones, Crear el código del juego y Carpeta del juego abren los de la primera pantalla.
 - Si una instalación o un armado falla, Compartir el registro está justo debajo del motivo.
+- Los ajustes de la app que Heavenfall también tiene ya no están en las opciones; deciden los de Heavenfall.
+- La patada de la app en ZR ya no está, así que el Menú radial de Heavenfall funciona en ZR.
+- El botón Patada de los controles táctiles es un botón ZR.
+- La caja de suministros espera o no según Suministro sin espera de Heavenfall.
+- El editor de los controles táctiles ya no coloca el mapa: lo hace Diseño del HUD de Heavenfall.
+- Con Ocultar barra (L) de Heavenfall activado, los controles táctiles no tienen barra de objetos.
+- Con un HUD de Heavenfall más pequeño, la zona táctil de la barra de objetos se ajusta desde el principio.
+- Tocar el icono del monstruo lo fija, como en la pantalla táctil de la 3DS.
+- La ayuda de Efectos dice que el Brillo de perfeccionamiento de Heavenfall se va con los efectos.
 
 ### 1.1.0
 

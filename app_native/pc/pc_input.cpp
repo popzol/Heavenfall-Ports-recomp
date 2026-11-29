@@ -122,7 +122,7 @@ std::vector<Line> keyboard_lines() {
     row(L("R: run, guard", "R: correr, cubrirse"), keys_of(b, BIND_R));
     row(L("L: camera behind the hunter", "L: cámara detrás del cazador"), keys_of(b, BIND_L));
     row(L("ZL: target camera", "ZL: cámara de objetivo"), keys_of(b, BIND_ZL));
-    row(L("ZR: kick", "ZR: patada"), keys_of(b, BIND_ZR));
+    row(L("ZR", "ZR"), keys_of(b, BIND_ZR));
     row(L("START: the game's menu", "START: el menú del juego"), keys_of(b, BIND_START));
     row(L("SELECT: town actions", "SELECT: acciones del pueblo"), keys_of(b, BIND_SELECT));
     row(L("D-pad", "Cruceta"), four_of(b, BIND_DPAD_UP, BIND_DPAD_LEFT, BIND_DPAD_DOWN, BIND_DPAD_RIGHT));

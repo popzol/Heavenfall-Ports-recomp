@@ -298,7 +298,6 @@ static inline const char* settings_text(int language, const char* english) {
         {"Evade (B)", "Evasión (B)"},
         {"Guard / dash (R)", "Guardia / correr (R)"},
         {"Sheathe (Y)", "Envainar (Y)"},
-        {"Kick (ZR)", "Patada (ZR)"},
         {"Target (ZL)", "Objetivo (ZL)"},
         {"Camera (L)", "Cámara (L)"},
         {"Movement stick", "Palanca de movimiento"},
@@ -359,7 +358,6 @@ static inline const char* settings_text(int language, const char* english) {
         {"Game menu (START)", "Menú del juego (START)"},
         {"Touch screen button", "Botón de la pantalla táctil"},
         // Gameplay
-        {"Kick button", "Botón de patada"},
         {"Target camera button", "Botón de la cámara de objetivo"},
         {"Skip button", "Botón para saltar"},
         {"After a quest", "Al terminar una misión"},
@@ -618,7 +616,6 @@ static inline const char* settings_text(int language, const char* english) {
         {"Attack  A / X", "Ataque  A / X"},
         {"Evade  B", "Evasión  B"},
         {"Guard / dash  R", "Guardia / correr  R"},
-        {"Kick  ZR", "Patada  ZR"},
         {"Target  ZL", "Objetivo  ZL"},
         {"Camera  L", "Cámara  L"},
         {"Menu  START", "Menú  START"},

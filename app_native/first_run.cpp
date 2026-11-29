@@ -23,6 +23,7 @@
 
 #include "app_settings.h"
 #include "gpu_driver.h"
+#include "yield_table.h"  // heavenfall: the keys Heavenfall sets, at their neutral values (NeutralIni)
 
 namespace {
 uint32_t g_gpu_api = 0;  // (the GPU's Vulkan version, VulkanGpuName fills it)
@@ -174,7 +175,7 @@ void first_run_write(const std::string& ini_path, const FirstRunDevice& device) 
         << "\n"
            "# the top screen as wide as the phone's screen\nwidescreen = match\nwide_render = 1\n"
            "# the hunting HUD's sides at the screen's edges\nhud_edges = 1\n"
-           "# the kick and the target camera on ZR and ZL\nkick = ZR\ntarget = ZL\nskip = ZR\n"
+           "# the target camera on ZL, the Skip after a quest on ZR\ntarget = ZL\nskip = ZR\n"
            "# the touch screen's menus on the top screen (one screen)\nsingle_screen = "
         << kSingleScreenDefault << "\n";
     if (device.weak) {
@@ -182,6 +183,10 @@ void first_run_write(const std::string& ini_path, const FirstRunDevice& device) 
         for (const char* filter : kLowEndFilters) ini << filter << " = off\n";
         ini << "antialiasing = off\n";
     }
+    // heavenfall: the settings Heavenfall sets, at their neutral values (first_run_fill writes them at every later start)
+    ini << "# what Heavenfall sets (the app's own rows for these are gone)\n";
+    bool unused = false;
+    for (const std::string& line : Port::Yield::NeutralIni({}, &unused)) ini << line << "\n";
     ini.close();
     if (!device.weak) {
         Log(device.why + ": the app's own options");
@@ -203,6 +208,17 @@ void first_run_write(const std::string& ini_path, const FirstRunDevice& device) 
         std::to_string(kLowEndScale) + " %");
 }
 
+// BEGIN heavenfall: the right stick is Heavenfall's C-stick (B187); its row is gone from the panel, so mh4u-app.ini's value
+// is written as the yield's neutral one (yield_table.h)
+static void heavenfall_right_stick() {
+    const Port::Yield::Entry* e = Port::Yield::Find("RightStick");
+    if (!e || app_setting("Controls", "RightStick") == e->neutral) return;
+    app_setting_set("Controls", "RightStick", e->neutral);
+    std::string error;
+    if (!app_settings_save(&error)) Log("mh4u-app.ini: " + error);
+}
+// END heavenfall
+
 void first_run_fill(const std::string& ini_path) {
     std::vector<std::string> lines;
     {
@@ -223,7 +239,7 @@ void first_run_fill(const std::string& ini_path) {
         }
         return false;
     };
-    static const std::pair<const char*, const char*> kDefaults[] = {{"fps", "60"}, {"widescreen", "match"}, {"kick", "ZR"}, {"target", "ZL"},
+    static const std::pair<const char*, const char*> kDefaults[] = {{"fps", "60"}, {"widescreen", "match"}, {"target", "ZL"},
                                                                      {"single_screen", kSingleScreenDefault}};
     std::string added;
     for (const auto& [key, value] : kDefaults) {
@@ -231,10 +247,16 @@ void first_run_fill(const std::string& ini_path) {
         lines.push_back(std::string(key) + " = " + value);
         added += std::string(added.empty() ? "" : ", ") + lines.back();
     }
-    if (added.empty()) return;
+    // BEGIN heavenfall: the keys Heavenfall sets at their neutral values, the old kick out (yield_table.h NeutralIni)
+    bool neutral = false;
+    lines = Port::Yield::NeutralIni(lines, &neutral);
+    if (neutral) std::fprintf(stderr, "[Info] App: mh4u.ini: the settings Heavenfall sets written at their neutral values\n");
+    heavenfall_right_stick();
+    // END heavenfall
+    if (added.empty() && !neutral) return;
     std::ofstream out(ini_path, std::ios::trunc);
     for (const std::string& line : lines) out << line << '\n';
-    std::fprintf(stderr, "[Info] App: mh4u.ini lacked %s (the settings' defaults): added\n", added.c_str());
+    if (!added.empty()) std::fprintf(stderr, "[Info] App: mh4u.ini lacked %s (the settings' defaults): added\n", added.c_str());
 }
 
 namespace {

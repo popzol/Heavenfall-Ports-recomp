@@ -98,6 +98,14 @@ int main() {
     CHECK(hfopt::variant(make(true, 70)) == "HUD70");
     CHECK(hfopt::variant(make(true, 60)) == "HUD60");
     CHECK(hfopt::variant(make(false, 100)) == "TwoScreens");
+    // the HUD size an installed variant draws at, which the item bar's touch zone takes from the start (the break: the zone
+    // stayed at the game's size until a monster was targeted, over a smaller bar)
+    CHECK(hfopt::variant_hud_size("") == 100);
+    CHECK(hfopt::variant_hud_size("HUD90") == 90);
+    CHECK(hfopt::variant_hud_size("HUD60") == 60);
+    CHECK(hfopt::variant_hud_size("TwoScreens") == 100);
+    CHECK(hfopt::variant_hud_size("HUD55") == 100);  // (not a size the page offers: the game's own)
+    CHECK(hfopt::variant_hud_size("HUDxx") == 100);
     CHECK(hfopt::variant(make(false, 60)) == "TwoScreens");
     CHECK(hfopt::variant(make(true, 100, false, false, true)).empty());
     CHECK(hfopt::valid_hud(70) && !hfopt::valid_hud(75) && !hfopt::valid_hud(0));
