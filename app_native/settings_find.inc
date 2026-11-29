@@ -19,11 +19,11 @@ struct FindState {
 // Every page of the menu, a section's first, then the pages under it by their order (those with nothing on them left out)
 std::vector<std::string> find_pages() {
     std::vector<std::string> pages;
-    for (int i = 0; i < PAGES; i++) {
-        pages.push_back(page_ids[i]);
+    for (int i = 0; i < section_count(); i++) {  // (heavenfall: the sections the column shows)
+        pages.push_back(section_id(i));
         std::vector<const MenuPage*> under;
         for (const MenuPage& p : menu_pages())
-            if (!strcmp(p.parent, page_ids[i]) && (!p.shown || p.shown()) && page_live(p.id)) under.push_back(&p);
+            if (!strcmp(p.parent, section_id(i)) && (!p.shown || p.shown()) && page_live(p.id)) under.push_back(&p);
         std::stable_sort(under.begin(), under.end(), [](const MenuPage* a, const MenuPage* b) { return a->order < b->order; });
         for (const MenuPage* p : under) pages.push_back(p->id);
     }
@@ -62,11 +62,13 @@ void find_build() {
 // A hit's name in the menu's language
 const std::string& find_name(const FindHit& h) { return spanish() ? h.es : h.en; }
 
-// Its page, open at its row: the section's tab, the page under it if it has one, the row picked
-void find_jump(const std::string& page, const std::string& row) {
+// Its page, open at its row: the section's tab, the page under it if it has one, the row picked (heavenfall: an id kept
+// from before Heavenfall had its own section lands on its page, panel_sections.h)
+void find_jump(const std::string& asked, const std::string& row) {
+    const std::string page = sections::canonical(asked);
     const std::string section = optlogic::section_of(page);
-    for (int i = 0; i < PAGES; i++)
-        if (section == page_ids[i]) first_page(i);
+    const int at = section_at(section);
+    if (at >= 0) first_page(at);
     if (page != section) open_page(page);
     focus(row);
 }
@@ -139,6 +141,8 @@ struct ChangedCache {
     Draft at;  // the draft the list was made for
     std::vector<Change> list;
 } g_changed;
+// (heavenfall) the list made again on its next use: the entries it names by their place changed (Mod Settings' pages)
+void changed_forget() { g_changed.valid = false; }
 
 // Every entry that can be reset puts the draft back as it comes; the rows it shows that differ from those of the draft
 // as it comes are the changed ones. Not rows with no value of their own to put back (actions: the control profiles, the
