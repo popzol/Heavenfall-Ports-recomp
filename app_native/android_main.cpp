@@ -1199,9 +1199,11 @@ int main(int argc, char* argv[]) {
         // (the port's target and skip buttons see ZL and ZR even with the game's Circle Pad Pro option off)
         Port::Hooks::SetHostTriggers(in.zl, in.zr);
         // BEGIN heavenfall (B187): with the game's Circle Pad Pro option off and Heavenfall on, the game starts its extra pad for the
-        // C-stick (yield_table.h); ZL stays the port's own (its target button), ZR reaches the game (Heavenfall's wheel)
-        in.zl = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZL, in.zl, Port::Hooks::ExtraPadForced());
-        in.zr = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZR, in.zr, Port::Hooks::ExtraPadForced());
+        // C-stick (yield_table.h); ZL stays the port's own (its target button) while the hunter is played and reaches the game in
+        // its menus (Heavenfall's Layered Gear's owned plate), ZR reaches the game (Heavenfall's wheel)
+        const bool game_menu = Port::Hooks::CurrentGameState().menu == 1;
+        in.zl = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZL, in.zl, Port::Hooks::ExtraPadForced(), game_menu);
+        in.zr = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZR, in.zr, Port::Hooks::ExtraPadForced(), game_menu);
         // END heavenfall
         const float yaw = ui.cam_yaw + pad.cam_yaw, pitch = ui.cam_pitch + pad.cam_pitch;
         if (yaw != 0 || pitch != 0) {

@@ -120,15 +120,19 @@ void extra_pad_is_always_on_with_heavenfall() {
     report("without Heavenfall the answer is the game's, the option off included (the break: a player without the mod "
            "would get an extra pad)",
            Y::ExtraPadConfig(0xFF, false) == 0xFF && Y::ExtraPadConfig(1, false) == 1 && !Y::ExtraPadForced(0xFF, false));
-    // ZL: with the extra pad forced it stays the app's own (the target button); the game would take it as L, which nobody
-    // asked for with its option off. ZR always reaches the game, as on a New 3DS: the app has no kick of its own any more,
-    // and Heavenfall's item wheel takes L + ZR (its trigger ZR)
-    report("a forced extra pad keeps ZL out of the game, a real one passes it",
-           !Y::TriggerToGame(Y::Trigger::ZL, true, true) && Y::TriggerToGame(Y::Trigger::ZL, true, false) &&
-               !Y::TriggerToGame(Y::Trigger::ZL, false, false));
+    // ZL: with the extra pad forced it stays the app's own (the target button) while the hunter is played; the game would
+    // take it as L there, which nobody asked for with its option off. In a menu or a window of the game's it reaches the
+    // game (Heavenfall's Layered Gear toggles its owned plate with ZL). ZR always reaches the game, as on a New 3DS: the app
+    // has no kick of its own any more, and Heavenfall's item wheel takes L + ZR (its trigger ZR)
+    report("a forced extra pad keeps ZL out of the game while the hunter is played, a real one passes it",
+           !Y::TriggerToGame(Y::Trigger::ZL, true, true, false) && Y::TriggerToGame(Y::Trigger::ZL, true, false, false) &&
+               !Y::TriggerToGame(Y::Trigger::ZL, false, false, false));
+    report("ZL reaches the game in the game's menus with the extra pad forced (the break: Layered Gear's owned plate never "
+           "took ZL on Android)",
+           Y::TriggerToGame(Y::Trigger::ZL, true, true, true) && !Y::TriggerToGame(Y::Trigger::ZL, false, true, true));
     report("ZR reaches the game with the extra pad forced or not (the wheel's trigger ZR; the break: L + ZR did nothing)",
-           Y::TriggerToGame(Y::Trigger::ZR, true, true) && Y::TriggerToGame(Y::Trigger::ZR, true, false) &&
-               !Y::TriggerToGame(Y::Trigger::ZR, false, true));
+           Y::TriggerToGame(Y::Trigger::ZR, true, true, false) && Y::TriggerToGame(Y::Trigger::ZR, true, false, false) &&
+               Y::TriggerToGame(Y::Trigger::ZR, true, true, true) && !Y::TriggerToGame(Y::Trigger::ZR, false, true, false));
 }
 
 // The app works only with Heavenfall: its rows that Heavenfall sets are gone from the panel, and each start writes their

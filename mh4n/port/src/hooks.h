@@ -83,7 +83,7 @@ void AddCameraTurn(float yaw_degrees, float pitch_degrees);
 bool CameraTurnActive();
 // BEGIN heavenfall (B187)
 /// Whether the game's Circle Pad Pro option is off but Heavenfall made the game start its extra pad anyway (the C-stick); the app
-/// then keeps ZL out of the game (yield_table.h TriggerToGame).
+/// then keeps ZL out of the game while the hunter is played (yield_table.h TriggerToGame).
 bool ExtraPadForced();
 // END heavenfall
 /// A turn not taken yet is dropped (the mouse stopped being the camera).

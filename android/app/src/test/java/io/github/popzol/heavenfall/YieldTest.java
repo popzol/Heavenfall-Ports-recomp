@@ -225,12 +225,15 @@ public class YieldTest {
         assertTrue(hooks.contains("Port::Yield::ExtraPadForced(answer, yield)"));
         String main = read("app_native/android_main.cpp");
         int host = main.indexOf("Port::Hooks::SetHostTriggers(in.zl, in.zr);");
+        int menu = main.indexOf("const bool game_menu = Port::Hooks::CurrentGameState().menu == 1;");
         int mask = main.indexOf(
-                "in.zl = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZL, in.zl, Port::Hooks::ExtraPadForced());");
+                "in.zl = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZL, in.zl, Port::Hooks::ExtraPadForced(), game_menu);");
         assertTrue("the port's own buttons see ZL and ZR before ZL is kept from the game", host > 0 && mask > host);
-        // (ZR reaches the game: Heavenfall's item wheel takes L + ZR; yield_test.cpp checks the rule)
+        // (ZL reaches the game in its menus: Layered Gear's owned plate; yield_test.cpp checks the rule)
+        assertTrue("ZL's rule is given whether a game menu has the buttons", menu > host && mask > menu);
+        // (ZR reaches the game: Heavenfall's item wheel takes L + ZR)
         assertTrue(main.contains(
-                "in.zr = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZR, in.zr, Port::Hooks::ExtraPadForced());"));
+                "in.zr = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZR, in.zr, Port::Hooks::ExtraPadForced(), game_menu);"));
     }
 
     @Test

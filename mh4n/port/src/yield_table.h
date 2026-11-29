@@ -126,13 +126,15 @@ inline bool ExtraPadForced(unsigned answer, bool yield_on) { return yield_on && 
 inline unsigned ExtraPadConfig(unsigned answer, bool yield_on) {
     return ExtraPadForced(answer, yield_on) ? kExtraPadDefaultLayout : answer;
 }
-// With the extra pad forced ZL stays the app's own (its target button): the game would take it as L, which a player with the
-// option off never had. ZR always reaches the game, as on a New 3DS (the default layout's R; with L held, Heavenfall's item
-// wheel's trigger ZR): the app has no kick of its own (Heavenfall's kick is SELECT, by the game's option START), and its
-// Skip on ZR once a quest is complete still sees it (SetHostTriggers). A real extra pad (the option on) passes both.
+// With the extra pad forced ZL stays the app's own (its target button) while the hunter is played: the game would take it as
+// L there, which a player with the option off never had. While a menu or a window of the game's has the buttons (GameState
+// menu 1) ZL reaches the game, as on a New 3DS: Heavenfall's Layered Gear toggles its owned plate with it. ZR always
+// reaches the game (the default layout's R; with L held, Heavenfall's item wheel's trigger ZR): the app has no kick of its
+// own (Heavenfall's kick is SELECT, by the game's option START), and its Skip on ZR once a quest is complete still sees it
+// (SetHostTriggers). A real extra pad (the option on) passes both.
 enum class Trigger { ZL, ZR };
-inline bool TriggerToGame(Trigger trigger, bool pressed, bool extra_pad_forced) {
-    return pressed && (trigger == Trigger::ZR || !extra_pad_forced);
+inline bool TriggerToGame(Trigger trigger, bool pressed, bool extra_pad_forced, bool game_menu) {
+    return pressed && (trigger == Trigger::ZR || !extra_pad_forced || game_menu);
 }
 
 // The app works only with Heavenfall: the panel has none of the table's rows (settings_yield.inc), and each start writes
