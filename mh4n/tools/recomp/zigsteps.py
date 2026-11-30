@@ -18,10 +18,14 @@ killer's: jobs.memory_kill) and a compile has one compiler process alive at a ti
 command the build makes and the objects' cache key stay `zig cc`'s (recomp/build.py, recomp/objcache.py): the objects
 are the same bytes. Only for the app's launcher (BUILDER_ZIG in the environment, as objcache.compiler_id knows it), a
 system with exec, a compile of one C file for aarch64-linux-android; anything else runs as before.
+
+The library's link goes the same way (library_link): Zig's own ld.lld with its driver's arguments and a fixed
+thread count (B168, ONE_THREAD's note), the library the same bytes.
 """
 from __future__ import annotations
 
 import os
+import subprocess
 from dataclasses import dataclass, field
 
 # Zig 0.13's ld.lld run for a `-c` object of the target aarch64-linux-android (link/Elf.zig linkWithLLD, as `zig cc -v`
@@ -35,6 +39,13 @@ TARGET = ("-target", "aarch64-linux-android")   # (recomp/build.py android_targe
 DEP_FLAGS = frozenset({"-M", "-MM", "-MD", "-MMD", "-MF", "-MG", "-MP", "-MV", "-MT", "-MQ"})
 OTHER_OUTPUTS = frozenset({"-S", "-E", "-emit-llvm", "-###"})
 INNER_ENV = "BUILDER_ZIG_INNER"
+# ld.lld (Zig 0.13's) without a thread count dies when the CPUs it may use grow in its first tenths of a second: on
+# the test phone, a mask widened from 4 CPUs to 8 at 0.05-0.2 s killed it 9 times in 19 (SIGSEGV run alone, Zig's
+# SIGABRT through the driver; Heavenfall's docs/bugs.md B168), and never with --threads. Android does widen it: it
+# moves an app's processes between cpusets as the app comes and goes (top-app 0-7, foreground 0-2,4-7, background
+# 0-2). [i] ld.lld counts the CPUs twice, for its per-thread arrays and for its pool of threads; a count given is
+# read once. The output is the same bytes (checked on the phone).
+ONE_THREAD = ("--threads=1",)   # (a compile's `-r` link: one object, beside the other compiles)
 NO_EXEC = "unable to execv clang"   # (Compilation.zig, when the exec in place fails: then `zig cc` as before)
 
 
@@ -73,8 +84,52 @@ def plan(cmd: list[str], env: dict | None, environ=None, can_exec: bool | None =
         return None
     clang_obj, dep = obj + ".clang", obj + ".d"
     compile_argv = [cmd[0], "-MD", "-MF", dep, *args[:at], "-o", clang_obj, *args[at + 2:]]
-    link_argv = [cmd[0], "ld.lld", *RELOCATABLE, "-o", obj, clang_obj, *RELOCATABLE_TAIL]
+    link_argv = [cmd[0], "ld.lld", *RELOCATABLE, "-o", obj, clang_obj, *RELOCATABLE_TAIL, *ONE_THREAD]
     return Plan([(compile_argv, base), (link_argv, dict(base, **{INNER_ENV: "1"}))], [clang_obj, dep], (cmd, base))
+
+
+def link_threads(cpus: int | None) -> int:
+    """The library link's thread count from the machine's CPUs (os.cpu_count: all of them, whatever the cpuset): at
+    most 16, as ld.lld caps its own default."""
+    return max(1, min(16, cpus or 1))
+
+
+def library_link(cmd: list[str], env: dict | None = None, environ=None, can_exec: bool | None = None,
+                 sample: str | None = None, scratch: str | None = None, run=None,
+                 threads: int | None = None) -> tuple[list[str], dict] | None:
+    """The library's link `cmd` (`[cc, *flags, "@objects.rsp", "-o", lib]`, recomp/build.py) as Zig's own ld.lld with
+    its threads fixed (ONE_THREAD's note), with the environment to run it in; None when it is to run through Zig's
+    driver as it is. Zig's ld.lld arguments are its driver's own, as `-v` prints them, from a dry run of the same link
+    with one object of the list (`sample`) into `scratch` (it builds Zig's libc.a and compiler_rt first, as the link
+    would); the build's list and output then take their places. Only for the app's launcher, as plan()."""
+    base = dict(os.environ if environ is None else environ) if env is None else dict(env)
+    if can_exec is None:
+        can_exec = os.name == "posix"
+    if not can_exec or not base.get("BUILDER_ZIG") or base.get(INNER_ENV) or not sample or not scratch:
+        return None
+    args = cmd[1:]
+    lists = [a for a in args if a.startswith("@")]
+    if "-shared" not in args or args.count("-o") != 1 or len(lists) != 1 or args.index("-o") + 1 >= len(args):
+        return None
+    at = args.index("-o")
+    dry = [cmd[0], *[sample if a == lists[0] else a for a in args[:at]], "-o", scratch, *args[at + 2:], "-v"]
+    if any(" " in a for a in [*dry, *args]):
+        return None   # (the -v line is read word by word)
+    run = run or (lambda argv, e: subprocess.run(argv, env=e, capture_output=True, text=True))
+    for _ in range(2):   # (a dry run cut short by the same fault is tried once more)
+        r = run(dry, base)
+        if r.returncode == 0:
+            break
+    else:
+        return None
+    line = next((ln for ln in r.stderr.splitlines() if ln.split(" ", 1)[0].endswith("ld.lld")), None)
+    words = line.split(" ") if line else []
+    if words.count(sample) != 1 or words.count(scratch) != 1 or words[words.index(scratch) - 1] != "-o":
+        return None
+    words[words.index(scratch)] = args[at + 1]
+    words[words.index(sample)] = lists[0]
+    return ([cmd[0], "ld.lld", *words[1:], f"--threads={threads or link_threads(os.cpu_count())}"],
+            dict(base, **{INNER_ENV: "1"}))
 
 
 def run(p: Plan, run_one) -> tuple[int, float | None, str]:
