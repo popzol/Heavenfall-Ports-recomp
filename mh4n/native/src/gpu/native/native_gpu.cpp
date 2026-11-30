@@ -82,6 +82,9 @@
 #include "mh4n/log.h"
 #include "mh4n/registry.h"
 #include "mh4n/host_thread_name.h"
+// BEGIN heavenfall
+#include "gpu/native/hf_vertex_reuse.h"
+// END heavenfall
 
 namespace mh4n::gpu::native {
 namespace {
@@ -1563,6 +1566,9 @@ public:
         add("ring_wait_us", rhi::Tally().ring_wait_us.load() - tally_ring_wait_us_);
         add("submits", frame_.submits);
         add("vertex_kb", frame_.vertex_bytes / 1024);
+        // BEGIN heavenfall: vertex bytes a draw found copied in the ring already (hf_vertex_reuse.h)
+        add("vertex_reused_kb", frame_.vertex_reused_bytes / 1024);
+        // END heavenfall
         add("writebacks", frame_.writebacks);
         add("writeback_kb", frame_.writeback_kb);
         add("writeback_us", frame_.writeback_us);
@@ -1732,6 +1738,9 @@ private:
         u64 pass_begins = 0, pace_us = 0;
         u64 submits = 0, writebacks = 0, writeback_kb = 0, writeback_us = 0, loads = 0, load_kb = 0;
         u64 vertex_bytes = 0;  // vertex data the recordings put in the vertex ring (the ring's room: EnsureRoom)
+        // BEGIN heavenfall
+        u64 vertex_reused_bytes = 0;  // ... and not put there again: an earlier copy of the recording held them
+        // END heavenfall
         u64 decode_us = 0, upload_us = 0;  // textures: their decode (and hash) by the cache, their uploads
         u64 texture_deferred = 0;          // new textures handed to AsyncDecoder (past the texture budget)
         u64 load_us = 0;                   // render targets' rows loaded from guest memory (decoded and uploaded)
@@ -6595,14 +6604,34 @@ private:
                 bytes += b.Bytes() + 16;
             }
             EnsureRoom(bytes);
+            // BEGIN heavenfall: the buffers whose vertices an earlier copy of this recording holds are bound there (after
+            // EnsureRoom: it may have begun another recording)
+            draw_reused_.assign(loaded.buffers.size(), std::nullopt);
+            if (VertexReuseOn()) {
+                for (size_t i = 0; i < loaded.buffers.size(); ++i) {
+                    const vertex::VertexBuffer& b = loaded.buffers[i];
+                    if (b.source == nullptr) continue;
+                    draw_reused_[i] = vertex_reuse_.Find(recording_serial_, b.source, b.source_stride, b.stride, b.vertex_count);
+                    if (draw_reused_[i]) {
+                        bytes -= b.Bytes() + 16;
+                        frame_.vertex_reused_bytes += b.Bytes();
+                    }
+                }
+            }
+            // END heavenfall
             // The buffers and the index list, or a pull draw's block, in one allocation of the ring (each part 16-byte
             // aligned): one Map, Flush and Commit a draw (each one takes the ring's lock and Commit a recorder lookup).
             const bool upload_indices = loaded.index_type != vertex::IndexType::None && !pull_draw;
             const auto part = [](u64 size) { return (std::max<u64>(size, 16) + 15) & ~u64{15}; };
             u64 upload = upload_indices ? part(loaded.index_data.size()) : 0;
-            for (const vertex::VertexBuffer& b : loaded.buffers) {
-                upload += part(b.Bytes());
+            // BEGIN heavenfall: (a buffer found in the ring takes no room)
+            for (size_t i = 0; i < loaded.buffers.size(); ++i) {
+                if (!draw_reused_[i]) upload += part(loaded.buffers[i].Bytes());
             }
+            if (upload == 0) {
+                upload = 16;  // (every buffer found, no index list: one empty part keeps the one Map and Commit a draw)
+            }
+            // END heavenfall
             const u64 pull_at = upload;  // (a pull draw's block, after its buffers)
             if (pull_draw) {
                 upload += PullBytes();
@@ -6612,11 +6641,22 @@ private:
                 return drop("the vertex buffers do not fit the ring");
             }
             u64 at = 0;
-            for (const vertex::VertexBuffer& b : loaded.buffers) {
+            // BEGIN heavenfall: a buffer found in the ring bound there; one copied is remembered for the draws after it
+            for (size_t i = 0; i < loaded.buffers.size(); ++i) {
+                const vertex::VertexBuffer& b = loaded.buffers[i];
+                if (draw_reused_[i]) {
+                    vertex_buffers.push_back(rhi::VertexBufferBinding{vertex_ring_->GetBuffer().get(), *draw_reused_[i]});
+                    continue;
+                }
                 b.CopyTo(upload_alloc->data.data() + at);  // from guest memory
                 vertex_buffers.push_back(rhi::VertexBufferBinding{vertex_ring_->GetBuffer().get(), upload_alloc->offset + at});
+                if (VertexReuseOn()) {
+                    vertex_reuse_.Remember(recording_serial_, b.source, b.source_stride, b.stride, b.vertex_count,
+                                           upload_alloc->offset + at);
+                }
                 at += part(b.Bytes());
             }
+            // END heavenfall
             if (upload_indices) {
                 std::memcpy(upload_alloc->data.data() + at, loaded.index_data.data(), loaded.index_data.size());
                 index_buffer = vertex_ring_->GetBuffer().get();
@@ -8158,6 +8198,18 @@ private:
     std::vector<texture::TextureRef> draw_refs_;
     std::vector<const texture::TextureRef*> unit_faces_;
     std::vector<rhi::VertexBufferBinding> draw_buffers_;
+    // BEGIN heavenfall: the recording's vertex copies in the ring, and where each buffer of a draw found its vertices
+    // (hf_vertex_reuse.h; MH4N_VERTEX_REUSE=0, a measurement aid: every draw copies its vertices, as before)
+    VertexReuse vertex_reuse_;
+    std::vector<std::optional<u64>> draw_reused_;
+    static bool VertexReuseOn() {
+        static const bool on = [] {
+            const char* v = std::getenv("MH4N_VERTEX_REUSE");
+            return v == nullptr || *v != '0';
+        }();
+        return on;
+    }
+    // END heavenfall
     u64 seen_sampler_creates_ = 0;
 
     // the screens at the internal scale (scaled_screens.h)
