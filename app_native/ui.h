@@ -41,6 +41,7 @@ struct UiGameState {
     int top_width = 400;  // the top screen's picture in the game's pixels (the editor moves the HUD's parts in them)
     int place = -1;       // where the game is: 0 another place (the title, the Arena's equipment), 1 a town, 2 a quest
     int front_end = 0;    // 1 the intro and the title, the choice of a save, the character's creation (no menu pad)
+    int start_option = -1;  // heavenfall: B236, the game's Options > START (0 Menu, 1 Kick; -1 not read)
     int action = -1;      // in a quest: the hunter's action (a number of the game's; it changes as one move ends)
     // The parts of the game's hunting HUD (Port::Hooks::HudPartKey's order: the clock, the health and stamina bars, the
     // sharpness, the name plates, the area's map, the target camera, the item bar): the layout editor moves them, and

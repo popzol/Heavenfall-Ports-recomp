@@ -1572,6 +1572,7 @@ int main(int argc, char* argv[]) {
             state.top_width = game.top_width;
             state.place = game.place;
             state.front_end = game.front_end;
+            state.start_option = game.start_option;  // heavenfall: B236
             state.action = game.action;
             const SDL_FRect& t = layout.top;  // (fractions of the top screen's picture, to the window's pixels)
             const auto to_window = [&t](const float* f) {
