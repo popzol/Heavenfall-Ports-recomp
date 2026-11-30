@@ -99,6 +99,18 @@ inline const Entry* FindRow(const char* row) {
     return nullptr;
 }
 
+// B234: the app's own features that have no place with Heavenfall's code mod (not settings Heavenfall also has: they go,
+// with their rows). The Town actions: Heavenfall's single-screen mode draws the Guild Card and Hunters for Hire on the top
+// screen, which the actions' enlarged touch screen covered, and START's rows open Hunters for Hire as a menu; the touch
+// screen's corner (its button) still reaches Gestures, Friends and the Guild Card
+inline constexpr const char* kGoneRows[] = {"TownMenu"};
+inline bool Gone(const char* row) {
+    for (const char* g : kGoneRows)
+        if (std::strcmp(g, row) == 0) return true;
+    return false;
+}
+inline bool TownActions(bool yield_on) { return !yield_on; }
+
 // The value the hooks take for `key`: the neutral one while the app yields, else the one given
 inline std::string Apply(const std::string& key, const std::string& value) {
     if (!On()) return value;

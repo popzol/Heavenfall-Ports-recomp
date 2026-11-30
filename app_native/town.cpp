@@ -23,6 +23,7 @@
 #include "settings_locale.h"
 #include "settings_panel.h"
 #include "touch.h"
+#include "yield_table.h"  // heavenfall: B234, no Town actions with Heavenfall's code mod
 #ifndef __ANDROID__
 #include "pc_input.h"
 #endif
@@ -413,6 +414,7 @@ void town_set_game(int place, int menu, std::uint32_t frame, int panel) {
 }
 
 bool town_available() {
+    if (!Port::Yield::TownActions(Port::Yield::On())) return false;  // heavenfall: B234
     return g_mode == IDLE && g_place == 1 && g_menu == 0 && at_rest();
 }
 

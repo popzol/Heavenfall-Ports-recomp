@@ -168,7 +168,16 @@ void the_start_writes_the_neutral_values() {
 
 }  // namespace
 
+// B234: with Heavenfall's code mod the app's Town actions go (single-screen mode draws the Guild Card and Hunters for
+// Hire on the top screen, which the actions' enlarged touch screen covered), with their binding's row; without the mod
+// they stay (the break: the list over an empty touch screen, or the feature gone for a player without Heavenfall)
+void town_actions_go_with_heavenfall() {
+    report("the Town actions only without Heavenfall's mod", !Y::TownActions(true) && Y::TownActions(false));
+    report("the Town actions' binding row goes, no other", Y::Gone("TownMenu") && !Y::Gone("R3") && !Y::Gone("fov"));
+}
+
 int main() {
+    town_actions_go_with_heavenfall();
     the_start_writes_the_neutral_values();
     passes_through_without_the_mod();
     takes_the_neutral_value_with_the_mod();

@@ -518,7 +518,8 @@ bool item_bar_touch_off() { return hfms::live_acting_place("item_bar_hide") == 1
 bool emu_mode(int i, bool menu) {
     if (i != C_SETTINGS && (g_off >> i & 1) && !g_town_edit) return false;
     if (emu_ctl(i) || i == C_SETTINGS || i == C_STICK) return true;
-    if (i == C_TOWN) return !menu && (g_town_edit || town_available());
+    if (i == C_TOWN)  // (heavenfall: B234, not even in the editor with Heavenfall's code mod)
+        return !menu && Port::Yield::TownActions(Port::Yield::On()) && (g_town_edit || town_available());
     if (i == C_TREE) return false;  // (heavenfall: the Smithy's weapon tree is Heavenfall's Smithy View; the app's button is gone)
     if (i == C_SCREEN) return show(TB_SCREEN);
     if (i == C_ITEML || i == C_ITEMR)
@@ -533,7 +534,8 @@ bool emu_mode(int i, bool menu) {
 bool in_mode(int i, bool menu) {
     if (g_kind == KIND_EMU) return emu_mode(i, menu);
     if (emu_ctl(i)) return false;  // (the emulator-style layout's alone)
-    if (i == C_TOWN) return !menu && (g_town_edit || town_available());
+    if (i == C_TOWN)  // (heavenfall: B234, not even in the editor with Heavenfall's code mod)
+        return !menu && Port::Yield::TownActions(Port::Yield::On()) && (g_town_edit || town_available());
     if (i == C_TREE) return false;  // (heavenfall: the Smithy's weapon tree is Heavenfall's Smithy View; the app's button is gone)
     // (the run button: with show_stick_run 0, in a hunt and in towns, either layout, never in a menu - R turns its pages)
     if (i == C_RUN) return !menu && !show(TB_STICKRUN);
