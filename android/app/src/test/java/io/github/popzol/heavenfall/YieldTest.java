@@ -249,7 +249,8 @@ public class YieldTest {
         assertTrue(panel.contains("if (id == e.page && entry_shown(e) && entry_has_rows(e)) return true;"));
         assertTrue(panel.contains("MENU_PAGE(\"mods/cheats\", \"Cheats\", \"mods\", 20, []() { return !heavenfall_yields(); }"));
         String inc = read("app_native/settings_yield.inc");
-        assertTrue(inc.contains("!Port::Yield::FindRow(r.key.c_str())"));
+        // (B234: the rows of the app's features that go with Heavenfall, the Town actions' binding, leave too)
+        assertTrue(inc.contains("!(Port::Yield::FindRow(r.key.c_str()) || Port::Yield::Gone(r.key.c_str()))"));
         assertTrue(inc.contains("rows.erase("));
         assertFalse("no row is greyed any more", inc.contains("Heavenfall sets this: "));
         assertTrue(inc.contains("bool heavenfall_yields() { return Port::Yield::On(); }"));
