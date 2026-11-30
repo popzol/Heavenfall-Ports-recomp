@@ -7,6 +7,9 @@
 // Copyright 2023-2026 Citra Emulator Project / Azahar Emulator Project (gpu.cpp)
 #include <algorithm>
 #include <cstring>
+// BEGIN heavenfall
+#include <cstdlib>
+// END heavenfall
 
 #include "host.h"
 #include "mh4n/assert.h"
@@ -242,6 +245,9 @@ Result GuestMemory::Unmap(u32 vaddr, u32 size) {
         it = std::next(MergeAdjacent(it));
     }
     map_changes_.fetch_add(1, std::memory_order_acq_rel);
+    // BEGIN heavenfall: every thread's PhysicalPointer windows go (before the pages are given back)
+    phys_changes_.fetch_add(1, std::memory_order_acq_rel);
+    // END heavenfall
     HostUnmap(vaddr, static_cast<u32>(end));
     return 0;
 }
@@ -428,6 +434,9 @@ void GuestMemory::HostUnmap(u32 lo, u32 hi) {
 void GuestMemory::SetLinearHeapArea(u32 vaddr) {
     std::lock_guard lock(mutex_);
     linear_heap_area_ = vaddr;
+    // BEGIN heavenfall: the FCRAM windows now point elsewhere
+    phys_changes_.fetch_add(1, std::memory_order_acq_rel);
+    // END heavenfall
 }
 
 u32 GuestMemory::LinearHeapArea() const {
@@ -435,20 +444,85 @@ u32 GuestMemory::LinearHeapArea() const {
     return linear_heap_area_;
 }
 
+// BEGIN heavenfall: PhysicalPointer's windows (physical_windows.h)
+namespace {
+bool PhysicalWindowsOn() {
+    static const bool on = [] {
+        const char* v = std::getenv("MH4N_PHYS_WINDOWS");
+        return v == nullptr || *v != '0';
+    }();
+    return on;
+}
+// (a guest memory's windows are remembered by each thread that asks, without a lock)
+thread_local PhysicalWindows t_physical_windows;
+}  // namespace
+
+u64 GuestMemory::NextInstance() {
+    static std::atomic<u64> next{1};  // (0 is no memory: PhysicalWindows)
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+
+// The window around [vaddr, vaddr + length), which IsMappedLocked found mapped: the mapped blocks next to each other
+// around it (a few on each side), inside the area [area_vaddr, area_vaddr + area_size) that starts at physical
+// area_paddr.
+PhysicalWindow GuestMemory::WindowLocked(u64 vaddr, u64 length, u64 area_vaddr, u64 area_paddr, u64 area_size) const {
+    constexpr int kNeighbours = 8;  // (blocks looked at on each side: the walk is under the lock)
+    auto first = FindBlock(static_cast<u32>(vaddr));
+    for (int i = 0; i < kNeighbours && first != blocks_.begin() && first->first > area_vaddr; ++i) {
+        const auto prev = std::prev(first);
+        if (!prev->second.mapped) {
+            break;
+        }
+        first = prev;
+    }
+    auto last = FindBlock(static_cast<u32>(vaddr + length - 1));
+    for (int i = 0; i < kNeighbours; ++i) {
+        const auto next = std::next(last);
+        if (next == blocks_.end() || !next->second.mapped || next->first >= area_vaddr + area_size) {
+            break;
+        }
+        last = next;
+    }
+    const u64 lo = std::max<u64>(first->first, area_vaddr);
+    const u64 hi = std::min<u64>(static_cast<u64>(last->first) + last->second.size, area_vaddr + area_size);
+    return PhysicalWindow{area_paddr + (lo - area_vaddr), area_paddr + (hi - area_vaddr), base_ + lo};
+}
+// END heavenfall
+
 u8* GuestMemory::PhysicalPointer(u32 paddr, u32 size) const {
     const u64 length = size != 0 ? size : 1;
     const u64 end = static_cast<u64>(paddr) + length;
+    // BEGIN heavenfall: a window this thread was given since the last Unmap or SetLinearHeapArea holds the range: the
+    // same answer, without the lock (MH4N_PHYS_WINDOWS=0: always the lock)
+    const bool windows = PhysicalWindowsOn();
+    if (windows) {
+        if (u8* p = t_physical_windows.Find(instance_, phys_changes_.load(std::memory_order_acquire), paddr, end)) {
+            return p;
+        }
+    }
+    physical_lookups_.fetch_add(1, std::memory_order_relaxed);
+    u64 area_vaddr = 0, area_paddr = 0, area_size = 0;
+    // END heavenfall
     std::lock_guard lock(mutex_);
     u64 vaddr;
     if (paddr >= kVramPaddr && end <= static_cast<u64>(kVramPaddr) + kVramSize) {
         vaddr = static_cast<u64>(kVramVaddr) + (paddr - kVramPaddr);
+        // BEGIN heavenfall
+        area_vaddr = kVramVaddr, area_paddr = kVramPaddr, area_size = kVramSize;
+        // END heavenfall
     } else if (paddr >= kDspRamPaddr && end <= static_cast<u64>(kDspRamPaddr) + kDspRamSize) {
         vaddr = static_cast<u64>(kDspRamVaddr) + (paddr - kDspRamPaddr);
+        // BEGIN heavenfall
+        area_vaddr = kDspRamVaddr, area_paddr = kDspRamPaddr, area_size = kDspRamSize;
+        // END heavenfall
     } else if (paddr >= kFcramPaddr && end <= static_cast<u64>(kFcramPaddr) + kFcramSize) {
         if (linear_heap_area_ == 0) {
             return nullptr; // the loader has not set the linear heap yet
         }
         vaddr = static_cast<u64>(linear_heap_area_) + (paddr - kFcramPaddr);
+        // BEGIN heavenfall
+        area_vaddr = linear_heap_area_, area_paddr = kFcramPaddr, area_size = kFcramSize;
+        // END heavenfall
     } else {
         return nullptr;
     }
@@ -456,6 +530,13 @@ u8* GuestMemory::PhysicalPointer(u32 paddr, u32 size) const {
         !IsMappedLocked(static_cast<u32>(vaddr), static_cast<u32>(length))) {
         return nullptr;
     }
+    // BEGIN heavenfall: the window remembered with the count as it is under the lock (an Unmap moves it under the lock)
+    if (windows) {
+        area_size = std::min<u64>(area_size, kManagedEnd - area_vaddr);
+        t_physical_windows.Remember(instance_, phys_changes_.load(std::memory_order_relaxed),
+                                    WindowLocked(vaddr, length, area_vaddr, area_paddr, area_size));
+    }
+    // END heavenfall
     return base_ + vaddr;
 }
 

@@ -216,6 +216,9 @@ struct VertexCounters {
     u64 fans_converted = 0;
     u64 draws_loaded = 0;
     u64 draws_dropped = 0; // status other than Ok
+    // BEGIN heavenfall: indexed draws whose index data was packed straight from guest memory (SetIndicesFromSource)
+    u64 indices_from_source = 0;
+    // END heavenfall
 };
 inline constexpr const char* kCounterRestartWidened = "vertex_restart_widened";
 
@@ -244,6 +247,13 @@ public:
     const VertexCounters& counters() const {
         return counters_;
     }
+    // BEGIN heavenfall: an indexed draw whose list is used as it is (not a fan made a list, not deferred) gets its index
+    // data from one pass over guest memory instead of through the 32-bit list (hf_index_source.h); the same bytes. On
+    // by default; MH4N_INDEX_SOURCE=0 (the renderer's measurement aid) turns it off.
+    void SetIndicesFromSource(bool on) {
+        indices_from_source_ = on;
+    }
+    // END heavenfall
 
 private:
     VertexCaps caps_;
@@ -252,6 +262,9 @@ private:
 
     std::vector<u32> indices_, list_, triangles_;  // LoadInto's scratch
     bool deferred_source_u16_ = false, deferred_native_u8_ = false;  // a deferred list's (PackIndices)
+    // BEGIN heavenfall
+    bool indices_from_source_ = true;
+    // END heavenfall
 };
 
 } // namespace mh4n::gpu::vertex
