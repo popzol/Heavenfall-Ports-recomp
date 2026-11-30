@@ -26,6 +26,9 @@
 - With Heavenfall, the right stick is the game's C-stick, so the Radial Menu and Better Camera work.
 - The app's kick on ZR is gone, so Heavenfall's Radial Menu works on ZR.
 - The touch controls' Kick button is a ZR button.
+- With Heavenfall's single screen, the touch SELECT is the kick: shown by default, with the kick's icon.
+- With Heavenfall, the app's Town actions are gone: SELECT, L3 and R3 reach the game in towns.
+- Heavenfall's Hunters for Hire menu counts as a menu: the touch controls fade and the menu pad shows.
 - In the game's menus, ZL reaches the game, so Layered Gear's Owned filter works.
 - The supply box waits or not as Heavenfall's No Supply Box Delay says.
 - The touch layout editor no longer places the map: Heavenfall's HUD Layout does.
@@ -50,6 +53,7 @@
 - With a controller connected, the chat button hides with the touch controls; the gear stays.
 - The first screen, More and the guide work with a controller.
 - The guide takes the 1.1 update decrypted by a PC program, whatever version its file says.
+- The game's code builds in 300 MB of memory instead of 1.6 GB, so 3 GB phones can build it.
 - The build uses all the phone's cores, and a compiler that stops alone no longer slows the rest.
 - A build the phone stops, for example from the recent apps, goes on by itself when the app opens.
 - Before the first build, the app asks once to run without battery limits.
@@ -835,6 +839,9 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Con Heavenfall, la palanca derecha es la palanca C del juego: funcionan la rueda de objetos y Better Camera.
 - La patada de la app en ZR ya no está, así que el Menú radial de Heavenfall funciona en ZR.
 - El botón Patada de los controles táctiles es un botón ZR.
+- Con la pantalla única de Heavenfall, el SELECT táctil es la patada: se ve de serie, con el icono de patada.
+- Con Heavenfall, las Acciones del pueblo de la app ya no están: SELECT, L3 y R3 llegan al juego en los pueblos.
+- El menú Cazadores a sueldo de Heavenfall cuenta como menú: los controles táctiles se atenúan y sale el pad de menú.
 - En los menús del juego, ZL llega al juego, así que funciona el filtro Míos de Equipo superpuesto.
 - La caja de suministros espera o no según Suministro sin espera de Heavenfall.
 - El editor de los controles táctiles ya no coloca el mapa: lo hace Diseño del HUD de Heavenfall.
@@ -859,6 +866,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Con un mando conectado, el botón del chat se oculta con los controles táctiles; la rueda dentada queda.
 - La primera pantalla, Más y la guía se manejan con un mando.
 - La guía acepta la actualización 1.1 descifrada con un programa de PC, diga su archivo la versión que diga.
+- El código del juego se arma con 300 MB de memoria en vez de 1,6 GB: los móviles de 3 GB pueden armarlo.
 - El armado usa todos los núcleos del teléfono, y un compilador que se detiene solo ya no frena al resto.
 - Un armado que el teléfono detiene, por ejemplo desde las apps recientes, sigue solo al abrir la app.
 - Antes del primer armado, la app pide una vez funcionar sin límites de batería.
