@@ -246,6 +246,7 @@ struct Draft {
     int layout_before = 0;  // (1.0.2) with layout 3 (on the second display): the layout before it, while there is none
     bool haptics = true;
     bool long_press_hide = true;  // [Controls] LongPressHide: a long press on an empty spot hides the touch controls (touch.cpp)
+    bool move_hud = true;  // [Controls] MoveHUD: the HUD for touch, the map clear of the right thumb's buttons (touch.cpp)
     bool lock_on = true;  // [Controls] LockOn: the Lock-on button, a pad's right stick click (touch.cpp)
     bool lock_on_ring = true;  // heavenfall: [Controls] LockOnRing: the gold ring round the target camera's icon (touch.cpp target_hint)
     bool gyro_aim = false;  // [Controls] GyroAim, GyroSensitivity (tenths: 2..30): the gyro's aim (controls.cpp)
@@ -1056,6 +1057,7 @@ Draft load() {
     d.opacity = std::clamp(app_setting_int("Display", "Opacity", 100), 30, 100);
     d.haptics = app_setting_bool("Controls", "Haptics", true);
     d.long_press_hide = app_setting_bool("Controls", "LongPressHide", true);
+    d.move_hud = app_setting_bool("Controls", "MoveHUD", true);
     d.face = std::max(0, index_of(FACE_KEYS, app_setting("Controls", "FaceButtons", "position")));
     d.right_stick = std::max(0, index_of(STICK_KEYS, app_setting("Controls", "RightStick", "camera")));
     d.stick_speed = std::clamp(app_setting_int("Controls", "StickSpeed", 100) / 25 * 25, 25, 300);
@@ -1305,6 +1307,7 @@ bool save() {
     app_setting_set_int("Display", "Opacity", d.opacity);
     app_setting_set("Controls", "Haptics", d.haptics ? "on" : "off");
     app_setting_set("Controls", "LongPressHide", d.long_press_hide ? "on" : "off");
+    app_setting_set("Controls", "MoveHUD", d.move_hud ? "on" : "off");
     app_setting_set("Controls", "FaceButtons", FACE_KEYS[d.face]);
     app_setting_set("Controls", "RightStick", STICK_KEYS[d.right_stick]);
     app_setting_set_int("Controls", "StickSpeed", d.stick_speed);
@@ -3637,6 +3640,14 @@ void rows_controls_touch_61(std::vector<Row>& r) {
 }
 void reset_controls_touch_61() { s.draft.long_press_hide = defaults().long_press_hide; }
 MENU_ENTRY("controls/touch", 61, rows_controls_touch_61, reset_controls_touch_61);
+// (MHXX's row, the MHGU port's name) while the touch controls show, the game's HUD moves out of the thumbs' way: here the
+// map, left of the right thumb's buttons at the top right on a wide screen (the runtime's hud_touch, which touch.cpp sets
+// live)
+void rows_controls_touch_63(std::vector<Row>& r) {
+    add_bool(r, "touch.hud", "Move the HUD for touch", &s.draft.move_hud, "MoveHUD");
+}
+void reset_controls_touch_63() { s.draft.move_hud = defaults().move_hud; }
+MENU_ENTRY("controls/touch", 63, rows_controls_touch_63, reset_controls_touch_63);
 // BEGIN heavenfall (A22): Controls > Controller begins with how to get a controller connected (Android's Bluetooth settings)
 // and the controllers connected now, each with how the game reads it (padmap.h: the player's own map, SDL's, or none yet).
 // A tap on one opens Map a controller on it.
@@ -5779,6 +5790,8 @@ const Help HELP[] = {
     {"editor", "Move and resize each control: drag one, pinch it or use - and + for its size, then Save. Holding the settings button opens it too.",
      "Mueve y cambia el tamaño de cada control: arrástralo, pellízcalo o usa - y + para su tamaño, y luego Guardar. Mantener apretado el botón de opciones también lo abre."},
     {"Haptics", "A short vibration when you press a touch control.", "Una vibración corta al tocar un control."},
+    {"MoveHUD", "While the touch controls are on the screen, the game's HUD moves out of your thumbs' way: on a wide screen (20:9 or 19.5:9) the map goes left of the buttons at the top right. Off, or with a controller, the map is where the game puts it. It can still be moved in Customize controls and HUD.",
+     "Mientras los controles táctiles están en la pantalla, el HUD del juego se aparta de tus pulgares: en una pantalla ancha (20:9 o 19,5:9) el mapa va a la izquierda de los botones de arriba a la derecha. Desactivado, o con un mando, el mapa queda donde lo pone el juego. Se sigue pudiendo mover en Personalizar controles y HUD."},
     {"LongPressHide", "Hold your finger still on an empty part of the screen (no button there) for a moment: every touch control hides, for a cutscene or a picture. Another long press shows them again. A drag of the camera, a hold on a button or two fingers never hide them.",
      "Mantén el dedo quieto un momento en una parte vacía de la pantalla (sin botones): se ocultan todos los controles táctiles, para una escena o una captura. Otra pulsación larga los vuelve a mostrar. Arrastrar la cámara, mantener un botón o usar dos dedos nunca los oculta."},
     {"GyroAim", "Aiming a bow or a bowgun (a gun's aim, its scope, crouching fire; a bow's aiming mode), turning the phone turns the aim too, from where it was as the aim began, with what your fingers or the sticks do. A controller with a gyro is read instead of the phone. The gyroscope is read only while you aim.",

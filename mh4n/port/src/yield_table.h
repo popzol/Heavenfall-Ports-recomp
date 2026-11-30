@@ -102,14 +102,18 @@ inline const Entry* FindRow(const char* row) {
 // B234: the app's own features that have no place with Heavenfall's code mod (not settings Heavenfall also has: they go,
 // with their rows). The Town actions: Heavenfall's single-screen mode draws the Guild Card and Hunters for Hire on the top
 // screen, which the actions' enlarged touch screen covered, and START's rows open Hunters for Hire as a menu; the touch
-// screen's corner (its button) still reaches Gestures, Friends and the Guild Card
-inline constexpr const char* kGoneRows[] = {"TownMenu"};
+// screen's corner (its button) still reaches Gestures, Friends and the Guild Card. Move the HUD for touch (4u-native
+// 1.0.2.5, [Controls] MoveHUD): it moves the game's map left of the right thumb's buttons on a wide screen, from the place
+// the game puts it; Heavenfall's HUD Layout places the minimap (as the HUD editor's map part, B218), so the row goes and the
+// runtime's hud_touch is never sent on
+inline constexpr const char* kGoneRows[] = {"TownMenu", "MoveHUD"};
 inline bool Gone(const char* row) {
     for (const char* g : kGoneRows)
         if (std::strcmp(g, row) == 0) return true;
     return false;
 }
 inline bool TownActions(bool yield_on) { return !yield_on; }
+inline bool MoveHud(bool yield_on, bool setting) { return !yield_on && setting; }
 
 // B236: with Heavenfall's single-screen mode Select is the kick in a quest (Heavenfall's select_kick, with the game's
 // Options > START at Menu, its default), and the app's touch controls had no kick: the hunt's SELECT is shown by default

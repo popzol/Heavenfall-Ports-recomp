@@ -7,6 +7,7 @@
 #include <cstdio>
 
 #include "imgui.h"
+#include "perfstats.h"               // (perfstats_rect: the FPS counter's plate, which the bars keep clear of)
 #include "platform/monster_names.h"  // (the names: mh4n reads them from the game's RomFS, 1.0.1.1)
 #include "settings_panel.h"
 #include "ui.h"
@@ -175,8 +176,18 @@ void hunt_bars_draw(const SDL_FRect& top) {
     if (!touch_bars_place(&px, &py, &k)) px = py = -1;
     const HuntBarsRoom room = hunt_bars_room(top, game, k);
     ImFont* font = ImGui::GetFont();
-    const std::vector<HuntBarDrawn> bars =
+    std::vector<HuntBarDrawn> bars =
         hunt_bars_layout(top, healths, room.left, room.under, room.below, k, px, py, &names, font);
+    // (their own place: clear of the FPS counter's plate, under it where they meet - on a 20:9 phone the counter at the
+    // top lay over them, beside the hunter's bars; the plate as last drawn, perfstats.h)
+    float plate[4];
+    if ((px < 0 || py < 0) && !bars.empty() && perfstats_rect(plate)) {
+        const SDL_FRect& a = bars.front().frame;
+        const float x1 = a.x + a.w, y1 = bars.back().frame.y + bars.back().frame.h;
+        if (a.x < plate[2] && x1 > plate[0] && a.y < plate[3] && y1 > plate[1])
+            bars = hunt_bars_layout(top, healths, room.left, room.under, std::max(room.below, plate[3] + kMargin * top.h), k, px,
+                                    py, &names, font);
+    }
     if (bars.empty()) return;
     g_rect[0] = bars.front().frame.x, g_rect[1] = bars.front().frame.y;  // (the block, for the layout editor)
     g_rect[2] = bars.back().frame.x + bars.back().frame.w, g_rect[3] = bars.back().frame.y + bars.back().frame.h;

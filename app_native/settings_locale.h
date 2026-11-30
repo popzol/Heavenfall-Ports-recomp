@@ -771,6 +771,7 @@ static inline const char* settings_text(int language, const char* english) {
         {"Touch controls hidden: long-press an empty spot to show them again.", "Controles táctiles ocultos: mantén apretado un lugar vacío para volver a verlos."},
         {"You can turn this off in Settings › Controls › Touch controls.", "Puedes desactivarlo en Opciones › Controles › Controles táctiles."},
         {"Long press hides the controls", "Pulsación larga oculta los controles"},
+        {"Move the HUD for touch", "Acomodar el HUD para el táctil"},
         {"Slide between buttons: both pressed", "Deslizar entre botones: los dos apretados"},
         {"Camera smoothing", "Suavizado de la cámara"},
         {"Pictures (.png, .bmp)", "Imágenes (.png, .bmp)"},

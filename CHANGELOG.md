@@ -37,7 +37,9 @@
 - A tap on the monster's icon targets it, as on the 3DS touch screen.
 - The Effects help says Heavenfall's Honing Glow goes with the effects.
 - On wide phone screens, the locked-on monster's icon stays beside the item bar.
+- On 20:9 phones, the monsters' health bars no longer go under the FPS counter.
 - On Adreno phones with older GPU drivers, the game runs faster (6 to 10 % on a Galaxy A52s).
+- Less work for the phone each frame: the game's 3D models are copied once, not every frame.
 - The FPS counter is on the first page of Graphics & Audio.
 - The Lock-on ring has a switch of its own (Controls).
 - More is in three groups: Your save, Game and mod, and App.
@@ -86,6 +88,22 @@
 - 4u-native's check of its own releases and its warning about the signing certificate are taken out.
 
 Everything below is the history of 4u-native, the app this one is modified from.
+## 1.0.2.5
+
+It installs over 1.0.2, and your code library stays valid: there's no need to build it again.
+
+1.0.2.5 is a small update: less work for the phone in every frame, and two fixes for 20:9 and 19.5:9 phones.
+
+- **Less work for the phone in every frame:** the game's 3D models were copied again for the graphics card in every
+  frame, although most of them don't change from one frame to the next. Now each one is copied once and used again
+  until the game changes it, and the picture is exactly the same: in the village about 1.3 MB of copies a frame are
+  gone, in a quest about 0.4 MB.
+- **The monsters' health bars no longer go under the FPS counter:** on 20:9 phones the counter at the top lay over the
+  bars. Where the two meet, the bars now go just under it; on narrower screens nothing changes.
+- **Move the HUD for touch** (new, on by default: gear, **Controls**, **Touch controls**): while the touch controls are
+  on the screen of a 20:9 or 19.5:9 phone, the map the game draws on the main screen (on an expedition, or when the Map
+  isn't among your touch screen panels) goes left of the buttons at the top right instead of under them. It can still
+  be moved in **Customize controls and HUD**. Off, or with a controller, the map is where the game puts it.
 
 ## 1.0.2
 
@@ -850,7 +868,9 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Tocar el icono del monstruo lo fija, como en la pantalla táctil de la 3DS.
 - La ayuda de Efectos dice que el Brillo de perfeccionamiento de Heavenfall se va con los efectos.
 - En pantallas de móvil anchas, el icono del monstruo fijado queda junto a la barra de objetos.
+- En los móviles 20:9, las barras de vida de los monstruos ya no quedan bajo el contador de FPS.
 - En móviles Adreno con drivers de GPU antiguos, el juego va más rápido (de un 6 a un 10 % en un Galaxy A52s).
+- Menos trabajo para el móvil en cada fotograma: los modelos 3D del juego se copian una vez, no siempre.
 - El contador de FPS está en la primera página de Gráficos y sonido.
 - El anillo de fijar objetivo tiene su propio interruptor (Controles).
 - Más va en tres grupos: Tu partida, Juego y mod, y App.
@@ -899,6 +919,25 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Se quitan la revisión que 4u-native hacía de sus propias versiones y su aviso sobre el certificado de firma.
 
 Todo lo que sigue es el historial de 4u-native, la app de la que esta es una versión modificada.
+## 1.0.2.5
+
+Se instala encima de la 1.0.2, y tu librería de código sigue sirviendo: no hace falta crearla de nuevo.
+
+La 1.0.2.5 es una actualización chica: menos trabajo para el teléfono en cada cuadro, y dos arreglos para los teléfonos
+20:9 y 19,5:9.
+
+- **Menos trabajo para el teléfono en cada cuadro:** los modelos 3D del juego se volvían a copiar para la placa de video
+  en cada cuadro, aunque casi todos no cambian de un cuadro al siguiente. Ahora cada uno se copia una vez y se vuelve a
+  usar hasta que el juego lo cambia, y la imagen es exactamente la misma: en el pueblo se ahorran unos 1,3 MB de copias
+  por cuadro, en una misión unos 0,4 MB.
+- **Las barras de vida de los monstruos ya no quedan debajo del contador de FPS:** en los teléfonos 20:9 el contador de
+  arriba tapaba las barras. Donde se juntan, las barras ahora van justo debajo de él; en pantallas más angostas no
+  cambia nada.
+- **Acomodar el HUD para el táctil** (nuevo, activado por defecto: engranaje, **Controles**, **Controles táctiles**):
+  mientras los controles táctiles están en la pantalla de un teléfono 20:9 o 19,5:9, el mapa que el juego dibuja en la
+  pantalla principal (en una expedición, o cuando el Mapa no está entre tus paneles de la pantalla táctil) va a la
+  izquierda de los botones de arriba a la derecha en vez de quedar debajo. Se sigue pudiendo mover en **Personalizar
+  controles y HUD**. Desactivado, o con un mando, el mapa queda donde lo pone el juego.
 
 ## 1.0.2
 

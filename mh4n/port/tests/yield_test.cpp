@@ -176,6 +176,15 @@ void town_actions_go_with_heavenfall() {
     report("the Town actions' binding row goes, no other", Y::Gone("TownMenu") && !Y::Gone("R3") && !Y::Gone("fov"));
 }
 
+// 4u-native 1.0.2.5's Move the HUD for touch moves the game's map from the game's place; Heavenfall's HUD Layout places the
+// minimap (B218): with the mod the row goes and the map is never moved, whatever the setting; without it the setting
+// decides (the break: Heavenfall's minimap pushed left by the app, or the feature gone for a player without Heavenfall)
+void move_hud_goes_with_heavenfall() {
+    report("Move the HUD for touch's row goes", Y::Gone("MoveHUD") && !Y::Gone("LongPressHide"));
+    report("the map is never moved with Heavenfall's mod", !Y::MoveHud(true, true) && !Y::MoveHud(true, false));
+    report("without the mod the setting decides", Y::MoveHud(false, true) && !Y::MoveHud(false, false));
+}
+
 // B236: with Heavenfall's single-screen mode the hunt's touch SELECT is the kick (a touch-only player had none): shown by
 // default, and in a quest, outside a menu, it kicks unless Mod Settings' Kick (SELECT) is off or the game's Options >
 // START is Kick (then SELECT opens the menu). The break: the kick's icon on a SELECT that opens the menu, or no kick
@@ -193,6 +202,7 @@ void select_is_the_kick_with_single_screen() {
 
 int main() {
     town_actions_go_with_heavenfall();
+    move_hud_goes_with_heavenfall();
     select_is_the_kick_with_single_screen();
     the_start_writes_the_neutral_values();
     passes_through_without_the_mod();

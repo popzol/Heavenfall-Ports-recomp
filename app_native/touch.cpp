@@ -1654,6 +1654,17 @@ bool long_press_hide() {
     if (app_settings_version() != version) version = app_settings_version(), on = app_setting_bool("Controls", "LongPressHide", true);
     return on;
 }
+// [Controls] MoveHUD (Settings > Controls > Touch controls, on by default, the MHGU port's and MHXX's "Move the HUD for
+// touch"): while the touch controls show, the game's HUD moves out of the thumbs' way (the runtime's hud_touch: the map
+// left of the right thumb's buttons at the top right of a wide screen), set live as they show and hide (frame_input)
+bool move_hud() {
+    static unsigned version = ~0u;
+    static bool on = true;
+    if (app_settings_version() != version) version = app_settings_version(), on = app_setting_bool("Controls", "MoveHUD", true);
+    // BEGIN heavenfall: with Heavenfall's code mod its HUD Layout places the minimap: never moved (yield_table.h Gone)
+    return Port::Yield::MoveHud(Port::Yield::On(), on);
+    // END heavenfall
+}
 // The finger whose long press is under way (its index in s.f, -1 none) and how far it has got (0 .. 1)
 int hide_finger(const State &s, uint64_t now, float *t) {
     if (s.edit || !long_press_hide()) return -1;
@@ -3299,6 +3310,14 @@ void frame_input(State &s, bool controller, UiInput &out) {
         }
     }
     s.visible = visible;
+    {  // (the game's HUD for touch while the controls show: hud_touch, live; sent as it changes)
+        static int hud_touch_sent = -1;
+        const int want = visible && move_hud() ? 1 : 0;
+        if (want != hud_touch_sent && game_option_preview("hud_touch", want ? "1" : "0")) {
+            hud_touch_sent = want;
+            fprintf(stderr, "[touch] the game's HUD for touch: %s\n", want ? "on" : "off");
+        }
+    }
     // (hidden, by a controller or by off: the settings button alone stays, the way back; hidden by a long press, nothing:
     // another long press is the way back)
     s.gear_only = !visible && !s.user_hidden;

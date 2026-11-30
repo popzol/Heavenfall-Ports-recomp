@@ -198,6 +198,9 @@ struct Options {
     bool bow_aim = true;          // bow_aim / MH4U_BOW_AIM (1.0.1.1): a bow's shot goes to the monster as it is let go
                                   // (BowAimStep), on unless "off"
     bool hud_edges = true;  // hud_edges / MH4U_HUD_EDGES: with wide_render, HUD to the edges
+    // hud_touch / MH4U_HUD_TOUCH (the app's "Move the HUD for touch", while its touch controls are on the screen): on a
+    // wide screen the map left of the right thumb's buttons at the top right (TouchMapShift)
+    bool hud_touch = false;
     float hud_anchor = 0;   // hud_anchor (the PC app's HUD anchor): the HUD's sides no further out than this aspect
                             // ratio's width ("16:9", "21:9", "32:9"; 0, "whole": the picture's edges)
     u32 trace_layout = 0;   // trace_layout / MH4U_TRACE_LAYOUT: log HUD objects every n frames
@@ -436,6 +439,8 @@ void Set(Options& o, const std::string& key, const std::string& player_value) {
         o.net_sync_slack = std::max(0.0f, std::strtof(value.c_str(), nullptr));
     } else if (key == "hud_edges") {
         o.hud_edges = IsOn(value);
+    } else if (key == "hud_touch") {
+        o.hud_touch = IsOn(value);
     } else if (key == "hud_anchor") {
         o.hud_anchor = value == "whole" || value == "off" ? 0.0f : ParseAspect(value);
     } else if (key == "trace_layout") {
@@ -553,6 +558,7 @@ Options LoadOptions(std::vector<std::string>& log) {
         {"MH4U_QUICK_ITEMS", "quick_items"},
         {"MH4U_BOW_AIM", "bow_aim"},
         {"MH4U_HUD_EDGES", "hud_edges"},
+        {"MH4U_HUD_TOUCH", "hud_touch"},
         {"MH4U_HUD_SIZE", "hud_size"},
         {"MH4U_DITHER", "dither"},
         {"MH4U_STEREO_3D", "stereo_3d"},
@@ -1402,6 +1408,7 @@ bool WatchingQuestItems();
 void NoteTouchScreenObject(float x, float y);
 void NoteHudObject(int object);                  // the game's state (below)
 void NoteTargetFace(int object, float x, float y);  // (where the target camera's copy is drawn: the target part's box)
+float TouchMapShift();
 
 /// 0x00ae65a4(object, cDraw): uploads a layout object's translation and colour.
 void LayoutObjectConstants(RCtx* ctx, RFunc original) {
@@ -1459,7 +1466,8 @@ void LayoutObjectConstants(RCtx* ctx, RFunc original) {
         // face where it wants (hud_face.h), not where the static box was measured
         NoteTargetFace(object_index, ReadF32(ctx, constants), ReadF32(ctx, constants + 4));
     }
-    const float dx = HudFace::EdgeMove(HudSide(part), static_cast<float>(rows)) + options.hud_dx[part];
+    const float dx = HudFace::EdgeMove(HudSide(part), static_cast<float>(rows)) + options.hud_dx[part] -
+                     (part == HUD_MAP ? TouchMapShift() : 0.0f);
     const float dy = options.hud_dy[part];
     if (dx != 0 || dy != 0) {
         WriteF32(ctx, constants, ReadF32(ctx, constants) - dx);
@@ -2453,6 +2461,56 @@ void ObjectBox(int i, float out[4]) {
     out[0] = b.x0, out[1] = b.y0, out[2] = b.x1 - 1.0f, out[3] = b.y1 - 1.0f;
 }
 
+/// The map's box (HUD_OBJECTS' boxes of its objects drawn in the last frames, or its first object's) at the game's place.
+void MapPartBox(float box[4]) {
+    box[0] = box[1] = 1e9f, box[2] = box[3] = -1e9f;
+    int first = -1;
+    for (int i = 0; i < HUD_OBJECT_COUNT; ++i) {
+        const HudObject& o = HUD_OBJECTS[i];
+        if (o.part != HUD_MAP || o.x1 <= o.x0) continue;
+        if (first < 0) first = i;
+        if (hud_object_drawn_at[i] != 0 && frames - hud_object_drawn_at[i] <= HUD_PART_FRAMES) {
+            box[0] = std::min(box[0], o.x0), box[1] = std::min(box[1], o.y0);
+            box[2] = std::max(box[2], o.x1), box[3] = std::max(box[3], o.y1);
+        }
+    }
+    if (box[2] < box[0] && first >= 0) {
+        const HudObject& o = HUD_OBJECTS[first];
+        box[0] = o.x0, box[1] = o.y0, box[2] = o.x1, box[3] = o.y1;
+    }
+}
+
+/// (MHXX's touch arrangement, mhxn mhxx_hud.inc) hud_touch, the app's "Move the HUD for touch" while its touch controls
+/// show: the pixels the map goes left, out of the way of the right thumb's buttons at the top right (ZL, ZR, the
+/// camera's L, the Lock-on and Y: the app's places, out to 0.49 of the screen's height from its right edge and from 0.15
+/// to 0.51 of it down), while it stays in the picture's right half: the 20:9 and 19.5:9 phones (there the whole map
+/// of a hunting ground lay under ZL, L and the Lock-on). A narrower screen keeps it where the game puts it, the buttons
+/// over it, as before. The picture is the screen (wide_render at the screen's shape): one of the screen's
+/// heights is rows / widescreen of its columns. Worked out from the game's place alone (the map stays at it on a wide
+/// picture, HUD_SIDE), at the part's size: that is the map's own place there, and the player's offset moves it from it.
+/// Once a frame.
+float TouchMapShift() {
+    static u64 at = ~u64{0};
+    static float shift = 0.0f;
+    if (at == frames) return shift;
+    at = frames, shift = 0.0f;
+    const u32 rows = WideRows();
+    if (!options.hud_touch || rows == 0 || options.widescreen <= 0.0f) return shift;
+    float box[4];
+    MapPartBox(box);
+    if (box[2] <= box[0]) return shift;
+    const float R = static_cast<float>(rows), C = static_cast<float>(LCD_COLUMNS);
+    const float column = 0.49f * R / options.widescreen;
+    const float base = (R - TOP_ROWS) / 2.0f;  // (the console's 400 centred in the picture)
+    const float k = options.hud_size * options.hud_k[HUD_MAP];
+    const float ax = base + HUD_ANCHOR[HUD_MAP][0], ay = HUD_ANCHOR[HUD_MAP][1];
+    const float left = ax + (base + box[0] - ax) * k, right = ax + (base + box[2] + 1 - ax) * k;
+    const float top = ay + (box[1] - ay) * k, bottom = ay + (box[3] + 1 - ay) * k;
+    const float need = right - (R - column);
+    if (need > 0.0f && top < 0.51f * C && bottom > 0.15f * C && left - need >= 0.5f * R) shift = need;
+    return shift;
+}
+
 /// A pointer to a game object in the application heap (or 0).
 bool HeapPointer(u32 p) {
     return p >= 0x08000000 && p < 0x10000000 && (p & 3) == 0;
@@ -3289,7 +3347,8 @@ void UpdateGameState(RCtx* ctx) {
         // (the hooks' own move of it: the boxes were measured where the game draws the parts, its own translation
         // included, as the area map's, which the game places with one: -272, -16 on the expedition)
         const u32 rows = EdgeRows();
-        const float tx = -(HudFace::EdgeMove(HudSide(k), static_cast<float>(rows)) + options.hud_dx[k]);
+        const float tx = -(HudFace::EdgeMove(HudSide(k), static_cast<float>(rows)) + options.hud_dx[k] -
+                           (k == HUD_MAP ? TouchMapShift() : 0.0f));
         const float ty = -options.hud_dy[k];
         const float dx = (width - TOP_ROWS) / 2.0f - tx, dy = -ty;
         // (1.0.2) at its size, toward its anchor (which moves with it); hidden, not shown (no item bar to tap, no
@@ -4379,7 +4438,7 @@ bool SetOption(const std::string& key, const std::string& player_value) {
         "fps", "refresh_rate", "steady", "dither", "stereo_3d", "antialiasing", "fov", "render_flags_set", "render_flags_clear",
         "target", "skip", "skip_panel", "skip_hint", "skip_end", "skip_end_hold", "touch_overlay",
         "quest_overlay", "target_overlay",
-        "hud_edges", "hud_anchor", "trace_frames", "trace_layout", "trace_panels", "bloom", "motion_blur",
+        "hud_edges", "hud_touch", "hud_anchor", "trace_frames", "trace_layout", "trace_panels", "bloom", "motion_blur",
         "depth_of_field", "radial_blur", "haze", "trace_filters", "trace_state", "item_bar", "hud_probe", "hud_size",
         "qol_hold_gather", "qol_flex_cancel", "qol_sharpen_cancel", "qol_rewards_no_limit", "rewards_send_all",
         "supply_box_wait",

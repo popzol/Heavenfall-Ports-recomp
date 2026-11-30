@@ -377,8 +377,8 @@ static bool RingInHostMemory(BufferUsage usage) {
     return host && !HasUsage(usage, BufferUsage::Transfer);
 }
 
-Result<std::unique_ptr<Ring>> Backend::CreateRing(u64 size, BufferUsage usage, std::string name) {
-    // (MH4N_RING_SCALE=<n>, a measurement aid: every ring n times its size, 1 to 8)
+Result<std::unique_ptr<Ring>> Backend::CreateRing(u64 size, BufferUsage usage, std::string name, u64 tail_bytes) {
+    // (MH4N_RING_SCALE=<n>, a measurement aid: every ring n times its size, 1 to 8; the tail after it as it is)
     static const u64 scale = [] {
         const char* v = std::getenv("MH4N_RING_SCALE");
         return v != nullptr ? static_cast<u64>(std::clamp(std::atoi(v), 1, 8)) : u64{1};
@@ -388,7 +388,7 @@ Result<std::unique_ptr<Ring>> Backend::CreateRing(u64 size, BufferUsage usage, s
         MH4N_LOG(Info, "RHI", "MH4N_RING_SCALE={}: ring \"{}\" {} MB", scale, name, size >> 20);
     }
     BufferDesc desc;
-    desc.size = size;
+    desc.size = size + tail_bytes;
     desc.heap = Heap::Upload;
     desc.usage = usage;
     desc.name = std::move(name);
