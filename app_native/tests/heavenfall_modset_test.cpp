@@ -44,6 +44,29 @@ static std::string rows_text(const std::string& mailbox_version = "1", const std
            "]}\n";
 }
 
+// The same file in version 2 (Heavenfall's app_rows.py since the wide options and B235): the zone's mark in byte 9, the
+// mailbox of 180 bytes with its `screens` byte at 176, and option 30 a wide option of 23 values (Damage Dealt): its low
+// half in byte 25, its high four bits in byte 36's low half
+static std::string wide_row(const std::string& high) {
+    std::string values, codes;
+    for (int v = 0; v < 23; v++) {
+        values += std::string(v ? ", " : "") + "{\"en\": \"v" + std::to_string(v) + "\", \"es\": \"v\"}";
+        codes += std::string(v ? ", " : "") + std::to_string(v + 1);
+    }
+    return ",\n{\"kind\": \"option\", \"id\": \"cheat_damage_dealt\", \"option\": 30, \"name\": {\"en\": \"Damage\", \"es\": \"Da\\u00f1o\"},"
+           " \"values\": [" + values + "], \"default\": 19, \"zone\": {\"byte\": 25, \"shift\": 0, \"mask\": 15, \"codes\": [" + codes +
+           "]" + high + "}, \"needs\": [\"cheats\"]}";
+}
+static std::string rows_v2_text(const std::string& high = ", \"high\": {\"byte\": 36, \"shift\": 0}", const char* size = "180",
+                                const char* version = "2") {
+    std::string t = rows_text("1", wide_row(high));
+    t.replace(t.find("\"version\": 1,"), 13, std::string("\"version\": ") + version + ",");
+    t.replace(t.find("\"mark\": 36"), 10, "\"mark\": 9");
+    t.replace(t.find("\"size\": 176"), 11, std::string("\"size\": ") + size);
+    t.replace(t.find("\"wheel\": 6}"), 11, "\"wheel\": 6, \"screens_at\": 176, \"screens\": {\"hire_menu\": 1}}");
+    return t;
+}
+
 static void zone_of(uint8_t* zone, int option4_code, int mark) {
     std::memset(zone, 0, hfms::kZone);
     std::memcpy(zone, "RADL", 4);
@@ -207,6 +230,39 @@ int main() {
         CHECK(!read_snapshot(back) && write_snapshot(zone) == 1 && read_snapshot(back) && std::memcmp(back, zone, kZone) == 0);
         fs::remove_all(root);
     }
+
+    // version 2: a set made after the wide options and B235 reads whole, and a version 1 set still does (above).
+    // Heavenfall's damage multipliers (23 values) broke the whole page before: their codes past 15 were refused
+    {
+        const Rows w = parse_rows(rows_v2_text());
+        CHECK(w.ok && w.mark == 9 && w.screens_at == 176 && w.hire_menu_bit == 1);
+        CHECK(r.screens_at == -1 && r.hire_menu_bit == 0);                          // version 1: no screens byte
+        const Item* dmg = w.by_slot[30];
+        CHECK(dmg && dmg->values.size() == 23u && dmg->zone.high_byte == 36 && dmg->zone.high_shift == 0);
+        uint8_t z[kZone];
+        zone_of(z, 1, 0);
+        z[9] = 5;                                                                   // the mark, now in byte 9
+        z[25] = 0xF0 | (23 & 0xF), z[36] = 0xF0 | (23 >> 4);                        // place 22: code 23 split in two halves
+        CHECK(zone_place(w, *dmg, z) == 22 && zone_mark(w, z) == 5);
+        z[25] = 0xF0 | 7, z[36] = 0xF0;                                             // code 7: place 6, high half 0
+        CHECK(zone_place(w, *dmg, z) == 6);
+        CHECK(!parse_rows(rows_v2_text("")).ok);                                    // 23 values with no high half
+        CHECK(!parse_rows(rows_v2_text(", \"high\": {\"byte\": 36, \"shift\": 3}")).ok);  // a half is 0 or 4
+        CHECK(!parse_rows(rows_v2_text(", \"high\": {\"byte\": 48, \"shift\": 0}")).ok);  // past the zone
+        CHECK(!parse_rows(rows_v2_text(", \"high\": {\"byte\": 36, \"shift\": 0}", "176")).ok);  // v2's mailbox is 180
+        CHECK(!parse_rows(rows_v2_text(", \"high\": {\"byte\": 36, \"shift\": 0}", "180", "3")).ok);  // a later version
+        Requests q;
+        q.serial = 1, q.signature = w.signature, q.code[30] = 23, q.at[30] = 1;
+        Requests back;
+        CHECK(parse_requests(request_bytes(q).data(), kRequestSize, w.signature, &back) && back == q);
+        CHECK(mailbox_table(q)[4 + 30] == 23);
+    }
+
+    // B235: a town with Heavenfall's Hunters for Hire menu up is a menu for the app (faded buttons, the menu pad); a
+    // quest, or the menu down, keeps the game's own answer
+    CHECK(menu_with_screens(0, true, true) == 1 && menu_with_screens(0, true, false) == 0);
+    CHECK(menu_with_screens(0, false, true) == 0 && menu_with_screens(1, true, false) == 1);
+    CHECK(menu_with_screens(-1, false, false) == -1);
 
     std::printf("%s: %d failed\n", __FILE__, failures);
     return failures;

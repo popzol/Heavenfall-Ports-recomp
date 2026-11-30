@@ -220,9 +220,12 @@ struct Settings {
     float opacity = .8f;   // of the controls, .2 .. 1
     bool show[TB_COUNT];
     bool debug = false;    // (debug 1: what each finger lands on, in the log)
+    // heavenfall: B236, the hunt's SELECT was turned on once as the kick (select_kick_seen 1): a Hide afterwards stays
+    bool kick_seen = false;
 };
 Settings g_set;
 bool show(int b) { return b < 0 || g_set.show[b]; }
+void select_kick_default();  // heavenfall: B236 (after g_one_screen)
 // The layout editor's panel: its middle where the player dragged it (fractions of the screen's width from the left and
 // of its height from the top; below 0 its usual place, a little above the middle) and its size (EPANEL_MIN to 100 %).
 // Kept in the file however the editor closes, Save or Cancel (editor_panel in touch_layout.txt: the MHGU port's the same)
@@ -518,7 +521,8 @@ bool item_bar_touch_off() { return hfms::live_acting_place("item_bar_hide") == 1
 bool emu_mode(int i, bool menu) {
     if (i != C_SETTINGS && (g_off >> i & 1) && !g_town_edit) return false;
     if (emu_ctl(i) || i == C_SETTINGS || i == C_STICK) return true;
-    if (i == C_TOWN) return !menu && (g_town_edit || town_available());
+    if (i == C_TOWN)  // (heavenfall: B234, not even in the editor with Heavenfall's code mod)
+        return !menu && Port::Yield::TownActions(Port::Yield::On()) && (g_town_edit || town_available());
     if (i == C_TREE) return false;  // (heavenfall: the Smithy's weapon tree is Heavenfall's Smithy View; the app's button is gone)
     if (i == C_SCREEN) return show(TB_SCREEN);
     if (i == C_ITEML || i == C_ITEMR)
@@ -533,7 +537,8 @@ bool emu_mode(int i, bool menu) {
 bool in_mode(int i, bool menu) {
     if (g_kind == KIND_EMU) return emu_mode(i, menu);
     if (emu_ctl(i)) return false;  // (the emulator-style layout's alone)
-    if (i == C_TOWN) return !menu && (g_town_edit || town_available());
+    if (i == C_TOWN)  // (heavenfall: B234, not even in the editor with Heavenfall's code mod)
+        return !menu && Port::Yield::TownActions(Port::Yield::On()) && (g_town_edit || town_available());
     if (i == C_TREE) return false;  // (heavenfall: the Smithy's weapon tree is Heavenfall's Smithy View; the app's button is gone)
     // (the run button: with show_stick_run 0, in a hunt and in towns, either layout, never in a menu - R turns its pages)
     if (i == C_RUN) return !menu && !show(TB_STICKRUN);
@@ -717,6 +722,7 @@ void parse_layout(const std::string &text, Layout *l, bool settings) {
     *l = defaults(kind);
     if (settings) {
         for (int b = 0; b < TB_COUNT; b++) g_set.show[b] = TB_DEFAULT[b];
+        g_set.kick_seen = false;  // heavenfall: B236
         for (int k = 0; k < COMBOS_OLD; k++) g_combo[k] = 0;
         g_epanel = EditPanel{};
     }
@@ -807,6 +813,7 @@ void parse_layout(const std::string &text, Layout *l, bool settings) {
         if (n >= 2 && !strcmp(key, "camera_speed")) g_set.camera = std::clamp(x, .2f, 5.0f);
         if (n >= 2 && !strcmp(key, "camera_smooth")) g_set.smooth = std::clamp(x, 0.0f, 1.0f);
         if (n >= 2 && !strcmp(key, "debug")) g_set.debug = x != 0;
+        if (n >= 2 && !strcmp(key, "select_kick_seen")) g_set.kick_seen = x != 0;  // heavenfall: B236
         if (n >= 2 && !strncmp(key, "show_", 5))
             for (int b = 0; b < TB_COUNT; b++)
                 if (!strcmp(key + 5, TB_KEY[b])) g_set.show[b] = x != 0;
@@ -819,6 +826,7 @@ void parse_layout(const std::string &text, Layout *l, bool settings) {
     if (l->kind != KIND_EMU) l->off = 0;  // (the port's own layout hides by the settings' Buttons on the screen)
     if (!l->has_combos)  // (a layout of before 1.0.2: the combined buttons there were, touch_layout.txt's combo_buttons)
         for (int k = 0; k < COMBOS; k++) l->combo[k] = k < COMBOS_OLD ? g_combo[k] : 0;
+    if (settings) select_kick_default();  // heavenfall: B236
 }
 bool load_layout(Layout *l) {
     std::string text;
@@ -874,6 +882,7 @@ void save_layout(const Layout &l) {
     fprintf(f, "# the camera's drag smoothed (0 off, 1 the most)\ncamera_smooth %.2f\n", g_set.smooth);
     fprintf(f, "# which of the game's buttons show (1) or not (0)\n");
     for (int b = 0; b < TB_COUNT; b++) fprintf(f, "show_%s %d\n", TB_KEY[b], g_set.show[b] ? 1 : 0);
+    if (g_set.kick_seen) fprintf(f, "# heavenfall: SELECT was shown once as the kick\nselect_kick_seen 1\n");
     fprintf(f, "# the combined buttons of before 1.0.2 (a profile without its own takes them; 1.0.2 keeps each layout's above)\n");
     for (int k = 0; k < COMBOS_OLD; k++)
         if (g_combo[k]) fprintf(f, "combo_buttons %d %s\n", k + 1, combo_text(g_combo[k]).c_str());
@@ -1225,6 +1234,13 @@ SDL_FRect g_top;     // the top screen's picture
 // The game's touch-screen menus are drawn on the top screen (single-screen mode, or a code mod's single-screen: ui.h's
 // ui_set_one_screen): while one is open the controls over them are drawn faint (menus_area)
 bool g_one_screen;
+// heavenfall: B236, with Heavenfall's single screen the hunt's SELECT is the kick (a touch-only player had none):
+// shown once, whatever the file says (its old default was off); a Hide after that stays (select_kick_seen)
+void select_kick_default() {
+    if (g_set.kick_seen || !Port::Yield::SelectShownByDefault(Port::Yield::On(), g_one_screen)) return;
+    g_set.show[TB_SELECT] = true, g_set.kick_seen = true;
+    fprintf(stderr, "[touch] the hunt's SELECT shown: it is Heavenfall's kick in a quest\n");
+}
 
 void set_screens(const UiScreens &sc) {
     g_top = sc.top;
@@ -4409,6 +4425,11 @@ void control_face(ImDrawList *dl, ImFont *font, const Layout &l, int i, float w,
     snprintf(letter, sizeof letter, "%s", DEFS[i].letter);
     if (i == C_TOWN) snprintf(letter, sizeof letter, "%s", T("TOWN"));  // (a plate under it, as START's: what it is)
     if (i == C_ZR && g_draw_skip) ic = I_SKIP;  // (once a quest is complete, ZR taps the touch screen's Skip)
+    // heavenfall: B236, with Heavenfall's single screen the hunt's SELECT kicks in a quest: the kick's icon while it does
+    if (i == C_HSELECT && !s.edit &&
+        Port::Yield::SelectKicks(Port::Yield::On() && g_one_screen, g_game.place == 2, g_game.menu == 1,
+                                 hfms::live_acting_place("select_kick"), g_game.start_option))
+        ic = I_KICK;
     if (is_ranged(i)) ranged_face(i, s.edit ? 1 : g_game.weapon_drawn, &ic, letter, sizeof letter);
     // (the lock-on, as the MHGU port's: a ring round its button while it is on, pulsing while the camera follows the
     // monster, the button lit)
@@ -5175,6 +5196,7 @@ void touch_set_bottom_default(bool shown) {
 void touch_set_one_screen(bool on) {
     if (on != g_one_screen) fprintf(stderr, "[touch] the game's touch menus %s\n", on ? "on the top screen" : "on the touch screen");
     g_one_screen = on;
+    select_kick_default();  // heavenfall: B236
 }
 
 void touch_toggle_bottom() {

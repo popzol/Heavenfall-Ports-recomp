@@ -168,7 +168,32 @@ void the_start_writes_the_neutral_values() {
 
 }  // namespace
 
+// B234: with Heavenfall's code mod the app's Town actions go (single-screen mode draws the Guild Card and Hunters for
+// Hire on the top screen, which the actions' enlarged touch screen covered), with their binding's row; without the mod
+// they stay (the break: the list over an empty touch screen, or the feature gone for a player without Heavenfall)
+void town_actions_go_with_heavenfall() {
+    report("the Town actions only without Heavenfall's mod", !Y::TownActions(true) && Y::TownActions(false));
+    report("the Town actions' binding row goes, no other", Y::Gone("TownMenu") && !Y::Gone("R3") && !Y::Gone("fov"));
+}
+
+// B236: with Heavenfall's single-screen mode the hunt's touch SELECT is the kick (a touch-only player had none): shown by
+// default, and in a quest, outside a menu, it kicks unless Mod Settings' Kick (SELECT) is off or the game's Options >
+// START is Kick (then SELECT opens the menu). The break: the kick's icon on a SELECT that opens the menu, or no kick
+void select_is_the_kick_with_single_screen() {
+    report("SELECT shown by default only with Heavenfall's single screen",
+           Y::SelectShownByDefault(true, true) && !Y::SelectShownByDefault(true, false) &&
+               !Y::SelectShownByDefault(false, true));
+    report("in a quest, outside menus, SELECT kicks with the row on or unknown and START at Menu",
+           Y::SelectKicks(true, true, false, 1, 0) && Y::SelectKicks(true, true, false, -1, -1));
+    report("SELECT does not kick in a town, a menu, with the row off, START at Kick or two screens",
+           !Y::SelectKicks(true, false, false, 1, 0) && !Y::SelectKicks(true, true, true, 1, 0) &&
+               !Y::SelectKicks(true, true, false, 0, 0) && !Y::SelectKicks(true, true, false, 1, 1) &&
+               !Y::SelectKicks(false, true, false, 1, 0));
+}
+
 int main() {
+    town_actions_go_with_heavenfall();
+    select_is_the_kick_with_single_screen();
     the_start_writes_the_neutral_values();
     passes_through_without_the_mod();
     takes_the_neutral_value_with_the_mod();

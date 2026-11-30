@@ -38,7 +38,7 @@ if os.path.dirname(HERE) not in sys.path:
     sys.path.insert(0, os.path.dirname(HERE))
 
 from recomp import jobs as compile_jobs  # noqa: E402
-from recomp import objcache, units  # noqa: E402
+from recomp import objcache, units, zigsteps  # noqa: E402
 from recomp.emit import LOCALS_PREAMBLE  # noqa: E402
 RUNTIME = os.path.join(HERE, "runtime")
 HARNESS = os.path.join(HERE, "harness", "harness.c")
@@ -271,11 +271,18 @@ def build(outdir: str, jobs: int, opt: str, defines: list[str], lib_name: str, e
     rsp = os.path.join(outdir, "objects.rsp")
     with open(rsp, "w") as f:
         f.write("\n".join('"' + o.replace("\\", "/") + '"' for o in objs) + "\n")
+    link_env = None
     if android:
         link = [cc, *android_link_flags(cc, outdir, soname), f"@{rsp}", "-o", lib]
+        # the phone's launcher: Zig's own ld.lld with its threads fixed (B168: zigsteps.library_link)
+        direct = zigsteps.library_link(link, sample=objs[0] if objs else None,
+                                       scratch=os.path.join(outdir, "link-check.so"))
+        if direct is not None:
+            link, link_env = direct
+            print(f"link: Zig's ld.lld, {link[-1][len('--threads='):]} threads")
     else:
         link = [cc, "-shared", f"@{rsp}", "-o", lib, *(["-lm"] if "mingw" not in cc else [])]
-    r = subprocess.run(link, capture_output=True, text=True)
+    r = subprocess.run(link, capture_output=True, text=True, env=link_env)
     if r.returncode:
         raise SystemExit(r.stderr[-4000:])
     print(f"linked {lib} ({len(objs)} objects, {len(todo)} recompiled in {time.time() - t0:.0f}s)")

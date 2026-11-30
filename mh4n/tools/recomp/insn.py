@@ -26,7 +26,7 @@ class Unpredictable(Unsupported):
     """Architecturally UNPREDICTABLE encodings; compilers never emit these."""
 
 
-@dataclass(slots=True)   # (millions are alive at once while a whole game is translated: no __dict__ each)
+@dataclass(slots=True)   # (a function's are alive at once, tens of thousands for the largest: no __dict__ each)
 class Insn:
     addr: int
     size: int
@@ -45,6 +45,7 @@ class Insn:
     trap_reason: str = ""
     literal: int | None = None    # word loaded from a PC-relative literal pool
     text: str = ""
+    vec: int = 0                  # FPSCR LEN/STRIDE it was decoded with (analysis.Analyzer: with addr and mode, its key)
 
     @property
     def next(self) -> int:

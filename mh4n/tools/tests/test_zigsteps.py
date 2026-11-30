@@ -41,7 +41,7 @@ def test_a_phone_compile_is_clang_with_a_dep_file_then_zigs_own_relocatable_link
     assert zigsteps.INNER_ENV not in env1 and env1["BUILDER_ZIG"] == PHONE["BUILDER_ZIG"]
     # 2: Zig's own `ld.lld -r` into the object the build asked for, its arguments passed on as they are
     assert second == ["libzigcc.so", "ld.lld", *zigsteps.RELOCATABLE, "-o", "u.o", "u.o.clang",
-                      *zigsteps.RELOCATABLE_TAIL]
+                      *zigsteps.RELOCATABLE_TAIL, "--threads=1"]
     assert env2[zigsteps.INNER_ENV] == "1"
     assert sorted(p.temps) == ["u.o.clang", "u.o.d"]
     assert list(zigsteps.TARGET) == rbuild.android_target_flags("zig")
@@ -65,6 +65,64 @@ def test_anything_else_runs_as_it_is(why, cmd, env, can_exec):
 def test_without_an_environment_the_build_s_own_is_read():
     assert zigsteps.plan(a_compile(), None, environ=dict(PHONE), can_exec=True) is not None
     assert zigsteps.plan(a_compile(), None, environ={}, can_exec=True) is None
+
+
+# The library's link (recomp/build.py) and what Zig 0.13's driver printed for it with -v on the test phone (B168): its
+# ld.lld's arguments, the inputs as given, then Zig's own libc.a and compiler_rt from its cache
+OBJ = "/w/game/recomp/obj"
+LINK = ["libzigcc.so", *rbuild.android_target_flags("zig"), "-shared", "-nostdlib", "-Wl,-soname,libmh4u_code_native.so",
+        "-Wl,-z,max-page-size=16384", "-Wl,--build-id=sha1", "-Wl,-z,noexecstack", "/w/stubs/libc.so",
+        "/w/stubs/libm.so", "@/w/game/recomp/objects.rsp", "-o", "/w/game/recomp/android/libmh4u_code_native.so"]
+ZIG_V = ("ld.lld --error-limit=0 --image-base=0 --eh-frame-hdr -znow -z max-page-size=16384 -m aarch64linux -shared "
+         "-o {out} -soname libmh4u_code_native.so --no-undefined-version /w/stubs/libc.so /w/stubs/libm.so {obj} "
+         "/w/zig-cache/o/6398/libc.a --as-needed /w/zig-cache/o/4ac9/libcompiler_rt.a --allow-shlib-undefined")
+
+
+class _Dry:
+    """Zig's driver for the link's dry run: what it was asked, and its -v line (or a failure)."""
+
+    def __init__(self, rc=0, line=None):
+        self.rc, self.line, self.asked = rc, line, []
+
+    def __call__(self, argv, env):
+        self.asked.append((argv, env))
+        out = argv[argv.index("-o") + 1]
+        line = (self.line or ZIG_V).format(out=out, obj=f"{OBJ}/f0-O1.o")
+        return subprocess.CompletedProcess(argv, self.rc, "", f"{line}\n" if self.rc == 0 else "error: x\n")
+
+
+def test_the_librarys_link_is_zigs_own_ld_lld_with_its_threads_fixed():
+    # the break (B168): Zig's driver ran ld.lld with no thread count, and ld.lld dies when the CPUs it may use grow in
+    # its first moments, which Android does as it moves the app between cpusets (8, 7 or 3 CPUs on the test phone)
+    dry = _Dry()
+    argv, env = zigsteps.library_link(LINK, dict(PHONE), can_exec=True, sample=f"{OBJ}/f0-O1.o", scratch="/w/dry.so",
+                                      run=dry, threads=8)
+    # one dry run: the link's own flags, one object for the list, its own output, -v
+    (asked, asked_env), = dry.asked
+    assert asked == [*LINK[:-3], f"{OBJ}/f0-O1.o", "-o", "/w/dry.so", "-v"] and zigsteps.INNER_ENV not in asked_env
+    # Zig's ld.lld as the driver would run it (the same bytes: checked on the phone), the list and output the build's
+    assert argv == ["libzigcc.so", "ld.lld", *ZIG_V.format(out=LINK[-1], obj=LINK[-3]).split(" ")[1:], "--threads=8"]
+    assert env[zigsteps.INNER_ENV] == "1" and env["BUILDER_ZIG"] == PHONE["BUILDER_ZIG"]
+
+
+@pytest.mark.parametrize("why, env, can_exec, dry, link", [
+    ("not the phone's launcher", {}, True, _Dry(), LINK),
+    ("a system without exec (Windows)", PHONE, False, _Dry(), LINK),
+    ("the dry run failed twice", PHONE, True, _Dry(rc=1), LINK),
+    ("no ld.lld line (Zig changed)", PHONE, True, _Dry(line="lld-link {out} {obj}"), LINK),
+    ("the object not in the line", PHONE, True, _Dry(line="ld.lld -o {out} /w/other.o"), LINK),
+    ("a space in a path (the line is read word by word)", PHONE, True, _Dry(),
+     [*LINK[:-1], "/w/my game/libmh4u_code_native.so"]),
+    ("no response file", PHONE, True, _Dry(), [c for c in LINK if not c.startswith("@")]),
+])
+def test_the_librarys_link_stays_zig_ccs_when_its_ld_lld_cannot_be_read(why, env, can_exec, dry, link):
+    assert zigsteps.library_link(link, dict(env), can_exec=can_exec, sample=f"{OBJ}/f0-O1.o", scratch="/w/dry.so",
+                                 run=dry, threads=8) is None, why
+
+
+def test_the_link_s_threads_are_the_cores_at_most_sixteen():
+    # (ld.lld's own default when no count is given: every CPU it may use, at most 16)
+    assert zigsteps.link_threads(8) == 8 and zigsteps.link_threads(64) == 16 and zigsteps.link_threads(None) == 1
 
 
 def _py(code):
