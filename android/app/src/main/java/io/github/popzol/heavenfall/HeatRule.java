@@ -17,6 +17,10 @@ import java.util.TreeSet;
 public final class HeatRule {
     /** PowerManager's thermal statuses this rule names: moderate, severe (and worse). */
     public static final int STATUS_MODERATE = 2, STATUS_SEVERE = 3;
+    /** PowerManager's THERMAL_STATUS_CRITICAL: from it the rule acts even with the player's option to ignore it. */
+    public static final int STATUS_CRITICAL = 4;
+    /** The option's place in the app's settings file (mh4u-app.ini): "[Build] IgnoreHeat = on|off", off as it comes. */
+    public static final String INI_SECTION = "Build", INI_KEY = "IgnoreHeat";
     /** A battery under this (degrees C) with a headroom under HEADROOM_HOT is a cool phone: a high status is wrong. */
     public static final float BATTERY_COOL = 40f, HEADROOM_HOT = 0.85f;
 
@@ -97,6 +101,33 @@ public final class HeatRule {
      * only once the reading has allowed it for the table's hold (and then again for the next one).
      */
     public Level step(Level now, long nowMs, int status, float headroom, float batteryC) {
+        return step(now, nowMs, status, headroom, batteryC, false);
+    }
+
+    /**
+     * Whether the player's option (the settings' "Don't slow the build for heat") lifts the rule at this status: it does
+     * while the status is below critical, whatever the headroom and the battery say.
+     */
+    public static boolean bypassed(boolean ignore, int status) {
+        return ignore && status < STATUS_CRITICAL;
+    }
+
+    /**
+     * The option's value in the settings file's text: on only when {@code [Build] IgnoreHeat} says on (on, 1, true, yes as
+     * the app's settings read a switch); off for any other text, none and a missing file.
+     */
+    public static boolean ignoredBy(String settingsText) {
+        String v = settingsText == null ? null : IniText.get(settingsText, INI_SECTION, INI_KEY);
+        return v != null && (v.equalsIgnoreCase("on") || v.equals("1") || v.equalsIgnoreCase("true") || v.equalsIgnoreCase("yes"));
+    }
+
+    /**
+     * {@link #step(Level, long, int, float, float)} with the player's option: when it is on and the status is below
+     * critical every compiler runs at once (the level is the start's, no rise to wait for); at critical or worse the rule
+     * acts exactly as without it. Android's own throttling of the CPU is the system's and not touched here.
+     */
+    public Level step(Level now, long nowMs, int status, float headroom, float batteryC, boolean ignore) {
+        if (bypassed(ignore, status)) return start();
         int down = ceiling(status, headroom, batteryC);
         if (down < now.percent) return new Level(down, -1);
         int up = rising(now.percent, status, headroom, batteryC);

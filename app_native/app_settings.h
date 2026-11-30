@@ -13,6 +13,8 @@
 //               Size = 20..60 (% of the window's height), Opacity = 30..100, TouchScreen = shown|hidden
 //   [Controls]  Haptics = on|off (a short vibration for a pressed touch control)
 //              LockOnRing = on|off (heavenfall: the gold ring round the target camera's icon while the lock-on is on; on as it comes)
+//   [Build]     IgnoreHeat = on|off (heavenfall: the game code's build does not slow for the phone's heat below the critical thermal status,
+//               which BuilderService.java reads at each heat check; off as it comes)
 //   [Interface] Language = auto|en|es (auto: the phone's), Theme = hunter|gold|blue, Scale = 50..200 (the menu's size, %),
 //               PauseInBackground = on|off (the game stops while the app is away; off: it goes on, a room's hunt too),
 //               PauseInMenu = on|off (the game waits while the settings are open, playing alone: android_main.cpp),
