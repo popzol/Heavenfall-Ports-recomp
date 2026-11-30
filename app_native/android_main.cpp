@@ -1560,7 +1560,11 @@ int main(int argc, char* argv[]) {
                 }
             }
             UiGameState state;
-            state.menu = game.menu;
+            // BEGIN heavenfall: B235, Heavenfall's Hunters for Hire menu is a menu in a town (the mailbox's screens byte)
+            const int menu = hfms::menu_with_screens(game.menu, game.place == Port::Hooks::GameState::PLACE_TOWN,
+                                                     hfms::live_hire_menu());
+            state.menu = menu;
+            // END heavenfall
             state.weapon_drawn = game.weapon_drawn;
             state.ranged = game.ranged;
             state.bow_type = game.bow_type;
@@ -1584,7 +1588,7 @@ int main(int argc, char* argv[]) {
                 state.hud[k].anchor = SDL_FPoint{t.x + game.hud[k].anchor[0] * t.w, t.y + game.hud[k].anchor[1] * t.h};
             }
             ui_set_game_state(state);
-            town_set_game(game.place, game.menu, game.frame, game.town_panel);
+            town_set_game(game.place, menu, game.frame, game.town_panel);  // heavenfall: B235's menu
         }
         {
             const u64 now = SDL_GetTicks();
