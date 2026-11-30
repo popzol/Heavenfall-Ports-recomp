@@ -41,6 +41,9 @@
 #include <vector>
 
 #include "mh4n/types.h"
+// BEGIN heavenfall
+#include "mh4n/physical_windows.h"
+// END heavenfall
 
 namespace mh4n {
 
@@ -238,6 +241,12 @@ public:
     // the range leaves its area or, for FCRAM, is not completely mapped. size 0 checks the byte
     // at paddr.
     u8* PhysicalPointer(u32 paddr, u32 size) const;
+    // BEGIN heavenfall: PhysicalPointer's windows (physical_windows.h): each thread remembers the mapped windows it was
+    // given and answers from them without the lock while no Unmap or SetLinearHeapArea came between.
+    // MH4N_PHYS_WINDOWS=0 (a measurement aid): every call takes the lock, as before. The lookups made under the lock
+    // so far (any thread), for tests and counters.
+    u64 PhysicalLookups() const { return physical_lookups_.load(std::memory_order_relaxed); }
+    // END heavenfall
     // Azahar's GPU::VirtualToPhysicalAddress for VRAM, the old linear heap window and the new one
     // (0x14000000 and 0x30000000 + FCRAM size), plus the DSP RAM. The end of an area is accepted
     // (a range end is an address too). Not mapped-checked. Azahar returns 0 for address 0 and the
@@ -298,6 +307,15 @@ private:
     BlockMap blocks_;
     std::atomic<u64> map_changes_{0};
     u32 linear_heap_area_ = 0;
+    // BEGIN heavenfall: PhysicalPointer's windows: this memory's number (never another's, so a window a thread kept of
+    // a memory gone is never taken for a new one's), the changes that can take a window away (Unmap, SetLinearHeapArea;
+    // a Map maps only what was free), the lookups made under the lock
+    PhysicalWindow WindowLocked(u64 vaddr, u64 length, u64 area_vaddr, u64 area_paddr, u64 area_size) const;
+    const u64 instance_ = NextInstance();
+    static u64 NextInstance();
+    std::atomic<u64> phys_changes_{0};
+    mutable std::atomic<u64> physical_lookups_{0};
+    // END heavenfall
 };
 
 // ---- the FCRAM allocator (Azahar's MemoryRegionInfo) -------------------------------------------
