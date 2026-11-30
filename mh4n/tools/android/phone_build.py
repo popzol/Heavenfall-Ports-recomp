@@ -585,15 +585,16 @@ def memory_check(tuning: dict, meminfo: str = "/proc/meminfo") -> tuple[str | No
 
 def lean_recompile() -> None:
     """The translator's memory on a phone's few GB (the same C comes out). The translator itself lets go of what it no
-    longer reads (recompile.py: the first analysis's functions and its cover once the data pointers are found, the
-    decoder's cache after the second analysis, each function once its C is written; one copy of each C statement); here,
-    Python's collector of reference cycles is kept off while it runs."""
+    longer reads (recomp/analysis.py: each function's decoded instructions once it is analysed, decoded again when its
+    C is written; recompile.py: the first analysis's functions and its cover once the data pointers are found, each
+    function once its C is written): about 220 MB; here, Python's collector of reference cycles is kept off while it
+    runs."""
     import gc
     rc = build_game.recompile
 
-    # the collector walks every object the analysis keeps (a phone of 4 GB swaps much of the translator's memory out,
-    # and a collection reads it all back); the translation makes no cycles worth collecting (the same peak with it
-    # off, measured): off until the C is written, then one collection
+    # the collector walks every object the analysis keeps (when the translator kept every decoded instruction, a phone
+    # of 4 GB swapped much of its memory out, and a collection read it all back); the translation makes no cycles worth
+    # collecting (the same peak with it off, measured): off until the C is written, then one collection
     def collected(run):
         def wrapper(*a, **k):
             was = gc.isenabled()
