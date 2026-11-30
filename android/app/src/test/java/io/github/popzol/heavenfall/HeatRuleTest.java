@@ -240,4 +240,105 @@ public class HeatRuleTest {
         String service = Support.readRepo("android/app/src/main/java/com/mh4u/port/BuilderService.java");
         assertFalse("no heat numbers in the service", service.contains("WARM_COMPILERS") || service.contains("BATTERY_HOT"));
     }
+
+    // ---- the option that ignores the rule below critical (the settings' "Don't slow the build for heat")
+
+    private static final float[] HEADROOMS = {NO_HEADROOM, 0.5f, 0.92f, HOT_HEADROOM};
+    private static final float[] BATTERIES = {Float.NaN, 25f, 36f, 40.5f, 43f, 46f, 47f, 52f};
+    private static final int[] FROM = {100, 75, 50, 25, 0};
+
+    private static void same(String what, HeatRule.Level a, HeatRule.Level b) {
+        assertEquals(what + ": the level", a.percent, b.percent);
+        assertEquals(what + ": the rise's start", a.risingSince, b.risingSince);
+    }
+
+    /** Catches the option off changing the rule: with it off, every reading and every starting level steps as the rule always did. */
+    @Test
+    public void optionOffIsTheRuleAsItWas() {
+        for (int status = 0; status <= 6; status++)
+            for (float h : HEADROOMS)
+                for (float b : BATTERIES)
+                    for (int p : FROM) {
+                        HeatRule.Level now = new HeatRule.Level(p, p < 100 ? 1000 : -1);
+                        same("status " + status + " headroom " + h + " battery " + b + " from " + p,
+                                RULE.step(now, 40 * S, status, h, b), RULE.step(now, 40 * S, status, h, b, false));
+                    }
+    }
+
+    /**
+     * Catches the option on still slowing a build below critical: every status under critical, any headroom, any battery
+     * (47 C and more, the wait of the table, included) and any level it was at, gives every compiler at once, with no hold.
+     */
+    @Test
+    public void optionOnGivesEveryCompilerBelowCritical() {
+        for (int status = 0; status < HeatRule.STATUS_CRITICAL; status++)
+            for (float h : HEADROOMS)
+                for (float b : BATTERIES)
+                    for (int p : FROM) {
+                        HeatRule.Level l = RULE.step(new HeatRule.Level(p, 1000), 2 * S, status, h, b, true);
+                        String at = "status " + status + " headroom " + h + " battery " + b + " from " + p;
+                        assertEquals(at, 100, l.percent);
+                        assertEquals(at, -1, l.risingSince);
+                        assertEquals(at, 8, HeatRule.compilers(l.percent, 8));
+                    }
+    }
+
+    /** Catches the option on weakening the rule at critical and above: those statuses step exactly as with it off. */
+    @Test
+    public void optionOnActsAsBeforeAtCriticalAndAbove() {
+        for (int status = HeatRule.STATUS_CRITICAL; status <= 6; status++)
+            for (float h : HEADROOMS)
+                for (float b : BATTERIES)
+                    for (int p : FROM) {
+                        HeatRule.Level now = new HeatRule.Level(p, p < 100 ? 1000 : -1);
+                        same("status " + status + " headroom " + h + " battery " + b + " from " + p,
+                                RULE.step(now, 40 * S, status, h, b, false), RULE.step(now, 40 * S, status, h, b, true));
+                    }
+        assertEquals("a critical status on a hot phone waits", 0, RULE.step(HeatRule.start(), 0, 4, HOT_HEADROOM, 44f, true).percent);
+    }
+
+    /** Catches the critical number drifting from PowerManager's THERMAL_STATUS_CRITICAL (4). */
+    @Test
+    public void criticalIsPowerManagersFour() {
+        assertEquals(4, HeatRule.STATUS_CRITICAL);
+        assertTrue(HeatRule.bypassed(true, 0));
+        assertTrue(HeatRule.bypassed(true, 3));
+        assertFalse(HeatRule.bypassed(true, 4));
+        assertFalse(HeatRule.bypassed(false, 0));
+    }
+
+    /** Catches the option being on without the player asking, or a wrong value turning it on: off unless the settings file says on. */
+    @Test
+    public void theOptionIsOffUnlessTheSettingsFileSaysOn() {
+        assertFalse(HeatRule.ignoredBy(""));
+        assertFalse(HeatRule.ignoredBy(null));
+        assertFalse(HeatRule.ignoredBy("[Build]\nIgnoreHeat = off\n"));
+        assertFalse(HeatRule.ignoredBy("[Build]\nIgnoreHeat = maybe\n"));
+        assertFalse(HeatRule.ignoredBy("[Controls]\nIgnoreHeat = on\n"));
+        assertTrue(HeatRule.ignoredBy("[Interface]\nLanguage = en\n\n[Build]\nIgnoreHeat = on\n"));
+        assertTrue(HeatRule.ignoredBy("[Build]\nignoreheat = ON\n"));
+        assertTrue(HeatRule.ignoredBy("[Build]\nIgnoreHeat = 1\n"));
+    }
+
+    /**
+     * Catches the option's wiring coming apart: the settings page writes the key the service reads, resets it, says in both
+     * languages that Android's own slowing stays, and the service reads the file at each heat check and passes it to the rule.
+     */
+    @Test
+    public void theOptionIsWiredFromThePanelToTheService() {
+        // (the help is C++ literals side by side: the joins between them are taken out)
+        String panel = Support.readRepo("app_native/settings_panel.cpp").replaceAll("\"\\s+\"", "");
+        assertTrue(panel.contains("bool ignore_heat = false;"));
+        assertTrue(panel.contains("app_setting_bool(\"Build\", \"IgnoreHeat\", false)"));
+        assertTrue(panel.contains("app_setting_set(\"Build\", \"IgnoreHeat\""));
+        assertTrue(panel.contains("&s.draft.ignore_heat, \"IgnoreHeat\""));
+        assertTrue("reset to the default", panel.contains("s.draft.ignore_heat = defaults().ignore_heat;"));
+        assertTrue("the help says what stays", panel.contains("Android's own lowering of the CPU speed")
+                && panel.contains("El propio freno de Android a la velocidad del procesador"));
+        assertEquals("Build", HeatRule.INI_SECTION);
+        assertEquals("IgnoreHeat", HeatRule.INI_KEY);
+        String service = Support.readRepo("android/app/src/main/java/com/mh4u/port/BuilderService.java");
+        assertTrue(service.contains("HeatRule.ignoredBy("));
+        assertTrue(service.contains("batteryC, ignore)"));
+    }
 }

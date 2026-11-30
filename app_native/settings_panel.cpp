@@ -249,6 +249,7 @@ struct Draft {
     bool move_hud = true;  // [Controls] MoveHUD: the HUD for touch, the map clear of the right thumb's buttons (touch.cpp)
     bool lock_on = true;  // [Controls] LockOn: the Lock-on button, a pad's right stick click (touch.cpp)
     bool lock_on_ring = true;  // heavenfall: [Controls] LockOnRing: the gold ring round the target camera's icon (touch.cpp target_hint)
+    bool ignore_heat = false;  // heavenfall: [Build] IgnoreHeat: the build does not slow for the phone's heat below the critical thermal status (BuilderService.java)
     bool gyro_aim = false;  // [Controls] GyroAim, GyroSensitivity (tenths: 2..30): the gyro's aim (controls.cpp)
     int gyro_sens = 10;
     int language = 0, theme = THEME_HUNTER, menu_scale = 100;
@@ -1068,6 +1069,7 @@ Draft load() {
     d.deadzone = std::clamp(app_setting_int("Controls", "Deadzone", 10), 0, 30);
     d.lock_on = app_setting_bool("Controls", "LockOn", true);
     d.lock_on_ring = app_setting_bool("Controls", "LockOnRing", true);  // heavenfall
+    d.ignore_heat = app_setting_bool("Build", "IgnoreHeat", false);  // heavenfall
     d.gyro_aim = app_setting_bool("Controls", "GyroAim", false);
     d.gyro_sens = std::clamp((int)std::lround(std::strtof(app_setting("Controls", "GyroSensitivity", "1.0").c_str(), nullptr) * 10), 2, 30);
     d.binds = controls_read_binds();
@@ -1318,6 +1320,7 @@ bool save() {
     app_setting_set_int("Controls", "Deadzone", d.deadzone);
     app_setting_set("Controls", "LockOn", d.lock_on ? "on" : "off");
     app_setting_set("Controls", "LockOnRing", d.lock_on_ring ? "on" : "off");  // heavenfall
+    app_setting_set("Build", "IgnoreHeat", d.ignore_heat ? "on" : "off");  // heavenfall
     app_setting_set("Controls", "GyroAim", d.gyro_aim ? "on" : "off");
     for (int k = 0; k < kCombos; k++)
         app_setting_set("Controls", ("Combo" + std::to_string(k + 1) + "Pad").c_str(), controls_combo_pad_key(d.combo_pad[k]));
@@ -4366,8 +4369,31 @@ void game_code_rows(std::vector<Row>& r) {
                               "Heavenfall crea el código del juego por su cuenta: esto vuelve al inicio y abre Construir de nuevo de Más, que pregunta antes.");
     }
 #endif
+#ifdef __ANDROID__
+    // BEGIN heavenfall: the build's own heat rule (BuilderService.java, HeatRule.java) lifted below the critical thermal status; read at
+    // each of its heat checks, so it also acts on a build already running. The language's words: settings_locale.h
+    add_bool(r, "game.build.ignore_heat", "Don't slow the build for heat", &s.draft.ignore_heat, "IgnoreHeat");
+    r.back().help = en_es(
+        "The build of the game code runs fewer compilers, or waits, as your phone gets warm (by its thermal status, its thermal "
+        "headroom and its battery's temperature). On: every compiler keeps running, whatever those three say, until Android "
+        "calls the phone critically hot; from critical on, the build slows or waits as it does now. Android's own lowering of "
+        "the CPU speed when the phone is hot is the system's and stays: this only removes this app's own pauses of compilers. "
+        "The build ends sooner, and the phone gets hotter and drains its battery faster. A low battery still pauses the build.",
+        "La creación del código del juego usa menos compiladores, o espera, cuando el teléfono se calienta (según su estado "
+        "térmico, su margen térmico y la temperatura de su batería). Activado: todos los compiladores siguen trabajando, digan "
+        "lo que digan esos tres, hasta que Android da el teléfono por críticamente caliente; desde el estado crítico, la "
+        "creación frena o espera como ahora. El propio freno de Android a la velocidad del procesador cuando el teléfono está "
+        "caliente es del sistema y se mantiene: esto solo quita las pausas de compiladores de esta app. La creación termina "
+        "antes, y el teléfono se calienta más y gasta la batería más rápido. Una batería baja sigue pausando la creación.");
+    // END heavenfall
+#endif
 }
-MENU_ENTRY("system/code", 10, game_code_rows);
+// BEGIN heavenfall: the reset of the page's one row (upstream's entry had none)
+void reset_game_code_10() {
+    s.draft.ignore_heat = defaults().ignore_heat;  // heavenfall
+}
+MENU_ENTRY("system/code", 10, game_code_rows, reset_game_code_10);
+// END heavenfall
 void reset_gameplay_comforts_10() {
     Draft f = defaults();
     Draft& c = s.draft;

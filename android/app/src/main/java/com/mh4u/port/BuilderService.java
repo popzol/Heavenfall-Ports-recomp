@@ -586,6 +586,7 @@ public class BuilderService extends Service {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         HeatRule rule = heatRule();
         boolean saidWrong = false;
+        boolean saidIgnore = false;  // heavenfall: the option's last state said in the log
         String saidStage = "";  // (a reading at each stage: heatReading)
         long saidQuiet = 0;
         try {
@@ -615,7 +616,16 @@ public class BuilderService extends Service {
                     say(log, wrong ? "heat: " + reading + ": the status is taken as a wrong reading (the phone is cool): taken as moderate"
                                    : "heat: " + reading + ": the status agrees with the phone's heat again");
                 }
-                HeatRule.Level before = heatLevel, after = rule.step(before, SystemClock.elapsedRealtime(), status, headroom, batteryC);
+                // BEGIN heavenfall: the settings' "Don't slow the build for heat" (mh4u-app.ini [Build] IgnoreHeat), read at each check
+                // (a small file, every 5 s): on, the rule's levels are ignored below the critical thermal status (HeatRule.step)
+                boolean ignore = HeatRule.ignoredBy(HeavenfallScreens.readText(HeavenfallScreens.appSettingsFile(this)));
+                if (ignore != saidIgnore) {
+                    saidIgnore = ignore;
+                    say(log, ignore ? "heat: the option to not slow the build for heat is on: every compiler runs while the thermal status is below critical"
+                                    : "heat: the option to not slow the build for heat is off: the heat rule applies");
+                }
+                HeatRule.Level before = heatLevel, after = rule.step(before, SystemClock.elapsedRealtime(), status, headroom, batteryC, ignore);
+                // END heavenfall
                 heatLevel = after;
                 String was = job.status, want = HeatRule.state(was, after.percent, level, charging);
                 if (after.percent != before.percent)

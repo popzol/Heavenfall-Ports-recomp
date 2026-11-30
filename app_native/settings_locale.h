@@ -216,6 +216,7 @@ static inline const char* settings_text(int language, const char* english) {
         {"Stick or D-pad: move", "Palanca o cruceta: mover"},
         {"Lock-on", "Fijar objetivo"},
         {"Lock-on ring", "Anillo de fijar objetivo"},  // heavenfall
+        {"Don't slow the build for heat", "No frenar la creación por calor"},  // heavenfall
         {"Stick dead zone", "Zona muerta de las palancas"},
         {"Keyboard", "Teclado"},
         {"W A S D move, Shift walks, I J K L turn the camera.", "W A S D mueven, Mayús camina, I J K L giran la cámara."},
