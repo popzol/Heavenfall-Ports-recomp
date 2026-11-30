@@ -9,7 +9,7 @@
   "crash_retries": 2
  },
  "translation": {
-  "peak_mb": 1600
+  "peak_mb": 300
  },
  "space": {
   "dump_mb": 25,
@@ -30,7 +30,7 @@
   "compile.reserve_mb": "memory left to the system and the app while compiling: the jobs never count on it",
   "compile.poll_s": "how often the free memory is read again while compiling (the jobs come down when it does)",
   "compile.crash_retries": "how many times a compile that stopped for a reason other than memory (a signal but the low-memory killer's kill, or Zig's \"clang terminated unexpectedly\" with memory left) is compiled again beside the other compiles before it goes alone and then one function per file: such a stop was seen at random on a phone with gigabytes free, and the same unit compiled at the next go; each try costs one compile of the unit (up to 20 s), and a stop that repeats is the unit's own",
-  "translation.peak_mb": "the translation's peak memory (one process: the analysis of the whole code, then its C), checked against the device's memory before it starts",
+  "translation.peak_mb": "the translation's peak memory (one process: the analysis of the whole code, then its C), checked against the device's memory before it starts; the peak a build prints (translation: peak memory N MB) with a margin: 216 MB on a PC for the Beta mod, a phone a few tens of MB more",
   "space.dump_mb": "the executable and its header extracted from the update",
   "space.sources_mb": "the recompiled C",
   "space.objects_mb": "the compiled objects",
