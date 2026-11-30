@@ -5,9 +5,6 @@
 #include <array>
 #include <cstdlib>
 #include <unordered_map>
-// BEGIN heavenfall
-#include "gpu/native/hf_dummy_prepares.h"
-// END heavenfall
 
 namespace mh4n::gpu::native {
 namespace {
@@ -59,13 +56,6 @@ bool IndexAtFirstOn() {
     return on;
 }
 
-// BEGIN heavenfall: MH4N_DUMMY_PREPARES=0 (a measurement aid): the dummies prepared at every set-1 bind, as before
-bool DummyPreparesOn() {
-    static const bool on = [] { const char* v = std::getenv("MH4N_DUMMY_PREPARES"); return !(v != nullptr && *v == '0'); }();
-    return on;
-}
-// END heavenfall
-
 struct Set2Sig {
     const rhi::Image* image = nullptr;
     bool operator==(const Set2Sig&) const = default;
@@ -102,9 +92,6 @@ struct DrawComposer::Impl {
     std::shared_ptr<rhi::Image> dummy_2d, dummy_cube, dummy_shadow;
     // the dummies' clear: in this recording (not submitted yet), and done by a submitted one (Submitted)
     bool dummies_in_recording = false, dummies_cleared = false;
-    // BEGIN heavenfall: the dummies prepared in this recording already (hf_dummy_prepares.h; none known with the switch off)
-    DummyPrepares dummy_prepares;
-    // END heavenfall
     std::shared_ptr<rhi::Sampler> sampler;
 
     enum class Open : u8 { None, Target, NoAttach } open = Open::None;
@@ -157,14 +144,8 @@ struct DrawComposer::Impl {
                 const rhi::Image* image = sig.images[i];
                 bool seen = image == nullptr;
                 for (u32 j = 0; j < i && !seen; ++j) seen = sig.images[j] == image;
-                // BEGIN heavenfall: a dummy prepared in this recording already is left out
-                if (!seen && dummy_prepares.Prepared(image, recording)) seen = true;
-                // END heavenfall
                 if (!seen) {
                     if (rhi::Result<void> r = rhi::PrepareSampledImage(*image); !r.ok()) return r;
-                    // BEGIN heavenfall
-                    dummy_prepares.Mark(image, recording);
-                    // END heavenfall
                 }
             }
         } else {
@@ -277,9 +258,6 @@ rhi::Result<std::unique_ptr<DrawComposer>> DrawComposer::Create(std::shared_ptr<
     auto made = impl.backend->CreateSampler(sampler);
     if (!made.ok()) return Err(made.error());
     impl.sampler = *made;
-    // BEGIN heavenfall
-    if (DummyPreparesOn()) impl.dummy_prepares.SetDummies(impl.dummy_2d.get(), impl.dummy_cube.get(), impl.dummy_shadow.get());
-    // END heavenfall
     return composer;
 }
 
@@ -550,16 +528,10 @@ rhi::Result<DrawResult> DrawComposer::Draw(rhi::Recorder& rec, const DrawDesc& d
                 const rhi::Image* image = sig1.images[i];
                 bool seen = image == nullptr;
                 for (u32 j = 0; j < i && !seen; ++j) seen = sig1.images[j] == image;
-                // BEGIN heavenfall: a dummy prepared in this recording already is left out
-                if (!seen && im.dummy_prepares.Prepared(image, im.recording)) seen = true;
-                // END heavenfall
                 if (!seen && !rhi::PrepareSampledImage(*image).ok()) {
                     written = nullptr;  // (the write below says why)
                     break;
                 }
-                // BEGIN heavenfall
-                if (!seen) im.dummy_prepares.Mark(image, im.recording);
-                // END heavenfall
             }
         }
     }

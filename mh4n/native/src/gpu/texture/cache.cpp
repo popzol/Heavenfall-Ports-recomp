@@ -76,29 +76,8 @@ void TextureCache::SetPixels(CachedTexture& texture, std::vector<u8>&& rgba8) {
 
 void TextureCache::Forget(std::map<CacheKey, CachedTexture>::iterator it) {
     pixel_bytes_ -= it->second.rgba8.size();
-    // BEGIN heavenfall
-    index_.erase(it->first);
-    // END heavenfall
     entries_.erase(it);
 }
-
-// BEGIN heavenfall: the lookups by key (Config::index)
-TextureCache::Entries::iterator TextureCache::Find(const CacheKey& key) {
-    if (!config_.index) {
-        return entries_.find(key);
-    }
-    const auto found = index_.find(key);
-    return found != index_.end() ? found->second : entries_.end();
-}
-
-TextureCache::Entries::iterator TextureCache::Emplace(const CacheKey& key, CachedTexture&& texture) {
-    const auto it = entries_.emplace(key, std::move(texture)).first;
-    if (config_.index) {
-        index_.emplace(key, it);
-    }
-    return it;
-}
-// END heavenfall
 
 const CachedTexture* TextureCache::Get(const CacheKey& key) {
     if (!IsValidSize(key.width, key.height) || !IsValidFormat(static_cast<u32>(key.format))) {
@@ -107,9 +86,7 @@ const CachedTexture* TextureCache::Get(const CacheKey& key) {
     }
     const std::size_t bytes = EncodedBytes(key.format, key.width, key.height);
 
-    // BEGIN heavenfall: through the index
-    auto it = Find(key);
-    // END heavenfall
+    auto it = entries_.find(key);
     bool checked_now = false;  // (verify mode: whether a stale hit is one the spot check missed just now)
     if (it != entries_.end() && !it->second.maybe_changed && config_.spot_check && it->second.spot_frame != frame_) {
         CachedTexture& texture = it->second;
@@ -187,9 +164,7 @@ const CachedTexture* TextureCache::Get(const CacheKey& key) {
         texture.generation = ++next_generation_;
         ++stats_.misses;
         max_bytes_ = std::max(max_bytes_, static_cast<u32>(bytes));
-        // BEGIN heavenfall: the index too
-        return &Emplace(key, std::move(texture))->second;
-        // END heavenfall
+        return &entries_.emplace(key, std::move(texture)).first->second;
     }
 
     CachedTexture& texture = it->second;
@@ -216,9 +191,7 @@ const CachedTexture* TextureCache::Get(const CacheKey& key) {
 }
 
 const CachedTexture* TextureCache::Pixels(const CacheKey& key) {
-    // BEGIN heavenfall: through the index
-    auto it = Find(key);
-    // END heavenfall
+    auto it = entries_.find(key);
     if (it == entries_.end()) {
         return Get(key);
     }
@@ -254,9 +227,7 @@ void TextureCache::ReleasePixels(const CacheKey& key) {
     if (!config_.release_pixels) {
         return;
     }
-    // BEGIN heavenfall: through the index
-    auto it = Find(key);
-    // END heavenfall
+    auto it = entries_.find(key);
     if (it == entries_.end() || it->second.changed_once) {
         return;  // (one whose contents change: Sweep, once it settles)
     }
@@ -285,10 +256,8 @@ size_t TextureCache::Sweep(u64 unused_frames, u64 settled_frames) {
 }
 
 bool TextureCache::Insert(const CacheKey& key, u64 hash, std::vector<u8>&& rgba8) {
-    // BEGIN heavenfall: Has, through the index (entries_.count before)
-    if (rgba8.empty() || Has(key) || !IsValidSize(key.width, key.height) ||
+    if (rgba8.empty() || entries_.count(key) != 0 || !IsValidSize(key.width, key.height) ||
         !IsValidFormat(static_cast<u32>(key.format))) {
-    // END heavenfall
         return false;
     }
     const std::size_t bytes = EncodedBytes(key.format, key.width, key.height);
@@ -308,9 +277,7 @@ bool TextureCache::Insert(const CacheKey& key, u64 hash, std::vector<u8>&& rgba8
     SetPixels(texture, std::move(rgba8));
     ++stats_.misses;
     max_bytes_ = std::max(max_bytes_, static_cast<u32>(bytes));
-    // BEGIN heavenfall: the index too
-    Emplace(key, std::move(texture));
-    // END heavenfall
+    entries_.emplace(key, std::move(texture));
     return true;
 }
 
