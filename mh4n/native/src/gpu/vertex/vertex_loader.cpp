@@ -27,6 +27,9 @@
 #include "gpu/pica/regs.h"
 #include "gpu/pica/state.h"
 #include "mh4n/log.h"
+// BEGIN heavenfall
+#include "gpu/vertex/hf_index_source.h"
+// END heavenfall
 
 namespace mh4n::gpu::vertex {
 namespace {
@@ -319,6 +322,9 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
     std::vector<u32>& indices = indices_; // Indexed draws: the index values
     indices.clear();
     bool source_u16 = false;
+    // BEGIN heavenfall: the index data packed straight from the source (SetIndicesFromSource), the list never made
+    bool from_source = false;
+    // END heavenfall
     if (draw.kind == pica::DrawKind::Arrays) {
         vertex_min = draw.vertex_offset;
         vertex_num = draw.num_vertices;
@@ -345,6 +351,14 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
                 out.status = LoadStatus::Unmapped;
             } else {
                 index_source = p;
+                // BEGIN heavenfall: only the range, from the source (the data is packed from it below)
+                if (indices_from_source_ && !convert_fan && !defer_indices) {
+                    const IndexRange range = ScanIndexRange(p, draw.num_vertices, source_u16);
+                    from_source = true;
+                    vertex_min = range.lo;
+                    vertex_num = range.hi - range.lo + 1;
+                } else {
+                // END heavenfall
                 indices.resize(draw.num_vertices);
                 u32 lo = 0xFFFFFFFFu;
                 u32 hi = 0;
@@ -368,6 +382,9 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
                 }
                 vertex_min = lo;
                 vertex_num = hi - lo + 1;
+                // BEGIN heavenfall
+                }
+                // END heavenfall
             }
         }
     } else {
@@ -505,6 +522,21 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
     list.clear();
     if (indexed) {
         out.base_vertex = -static_cast<s32>(vertex_min);
+        // BEGIN heavenfall: PackList's index data, from the source (hf_index_source.h)
+        if (from_source) {
+            ++counters_.draws_loaded;
+            ++counters_.indices_from_source;
+            const SourcePacking k = PackIndexSource(index_source, draw.num_vertices, source_u16, native_u8,
+                                                    caps_.primitive_restart_always_on, vertex_min + vertex_num - 1,
+                                                    out.index_data);
+            out.index_type = k.index_size == 1 ? IndexType::U8 : (k.index_size == 2 ? IndexType::U16 : IndexType::U32);
+            out.indices_widened_u8 = k.widened_u8;
+            out.restart_widened = k.restart_widened;
+            counters_.restart_widened += k.restart_widened ? 1 : 0;
+            out.count = draw.num_vertices;
+            return;
+        }
+        // END heavenfall
         list.swap(indices);
     } else {
         list.resize(draw.num_vertices);

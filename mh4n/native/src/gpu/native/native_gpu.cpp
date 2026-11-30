@@ -2007,6 +2007,13 @@ private:
         vertex_caps.stride_alignment = caps.stride_alignment;
         vertex_caps.primitive_restart_always_on = caps.primitive_restart_always_on;
         loader_ = std::make_unique<vertex::VertexLoader>(vertex_caps);
+        // BEGIN heavenfall: an index list used as it is packed straight from guest memory (hf_index_source.h);
+        // MH4N_INDEX_SOURCE=0 (a measurement aid): through the 32-bit list, as before
+        loader_->SetIndicesFromSource([] {
+            const char* v = std::getenv("MH4N_INDEX_SOURCE");
+            return v == nullptr || *v != '0';
+        }());
+        // END heavenfall
 
         renderer_failed_ = false;
         // The PICA programs the code library carries compiled (tools/pica_native.py): the CPU path runs them instead of
