@@ -374,7 +374,9 @@ public class BuilderService extends Service {
         int code = process.waitFor();
         process = null;
         watch.interrupt();
-        say(log, "exit " + code);
+        // BEGIN heavenfall: B168, a builder ended by a signal says so (the number kept)
+        say(log, io.github.popzol.heavenfall.BuilderExit.describe(code));
+        // END heavenfall
         return code;
     }
 
