@@ -189,11 +189,12 @@ def drop_stamp(work: str) -> None:
         pass
 
 
-# The translation's steps (recompile(), then the geometry shaders) and the share of its time each takes, between what a
-# PC (98 s: 35 the first analysis, 2 where its code is, 3 the data pointers, 12 the second analysis, 46 the writing of
-# the C) and a Moto g06 of 4 GB, which swaps, measured (571 s: the code's place and the data pointers 149 of them): the
-# progress of the stage "recompile" goes through them (Stages.translated, translation_progress)
-TRANSLATION = (("first", 0.32), ("cover", 0.06), ("pointers", 0.06), ("second", 0.12), ("writing", 0.42),
+# The translation's steps (recompile(), then the geometry shaders) and the share of its time each takes, as a PC
+# measured it (171 s: 31 the first analysis, 5 where its code is, 2 the data pointers, 35 the second analysis, 97 the
+# writing of the C; the instructions are decoded again in the last two, as the analysis keeps none, and in about 220 MB
+# nothing swaps, where the translator that kept them all made a Moto g06 of 4 GB swap through the code's place and the
+# data pointers): the progress of the stage "recompile" goes through them (Stages.translated, translation_progress)
+TRANSLATION = (("first", 0.18), ("cover", 0.03), ("pointers", 0.01), ("second", 0.20), ("writing", 0.56),
                ("shaders", 0.02))
 
 
@@ -584,15 +585,16 @@ def memory_check(tuning: dict, meminfo: str = "/proc/meminfo") -> tuple[str | No
 
 def lean_recompile() -> None:
     """The translator's memory on a phone's few GB (the same C comes out). The translator itself lets go of what it no
-    longer reads (recompile.py: the first analysis's functions and its cover once the data pointers are found, the
-    decoder's cache after the second analysis, each function once its C is written; one copy of each C statement); here,
-    Python's collector of reference cycles is kept off while it runs."""
+    longer reads (recomp/analysis.py: each function's decoded instructions once it is analysed, decoded again when its
+    C is written; recompile.py: the first analysis's functions and its cover once the data pointers are found, each
+    function once its C is written): about 220 MB; here, Python's collector of reference cycles is kept off while it
+    runs."""
     import gc
     rc = build_game.recompile
 
-    # the collector walks every object the analysis keeps (a phone of 4 GB swaps much of the translator's memory out,
-    # and a collection reads it all back); the translation makes no cycles worth collecting (the same peak with it
-    # off, measured): off until the C is written, then one collection
+    # the collector walks every object the analysis keeps (when the translator kept every decoded instruction, a phone
+    # of 4 GB swapped much of its memory out, and a collection read it all back); the translation makes no cycles worth
+    # collecting (the same peak with it off, measured): off until the C is written, then one collection
     def collected(run):
         def wrapper(*a, **k):
             was = gc.isenabled()
