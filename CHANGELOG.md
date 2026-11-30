@@ -59,6 +59,7 @@
 - The build uses all the phone's cores, and a compiler that stops alone no longer slows the rest.
 - A build the phone stops, for example from the recent apps, goes on by itself when the app opens.
 - Before the first build, the app asks once to run without battery limits.
+- The build can keep every compiler running until the phone is critically hot (System, Game code).
 - On phones that close apps swiped from recents, a tip says to lock Heavenfall there.
 - When an install or a build fails, Share the log is right under the reason.
 - Share log carries the last three builds and knows the official app.
@@ -890,6 +891,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - El armado usa todos los núcleos del teléfono, y un compilador que se detiene solo ya no frena al resto.
 - Un armado que el teléfono detiene, por ejemplo desde las apps recientes, sigue solo al abrir la app.
 - Antes del primer armado, la app pide una vez funcionar sin límites de batería.
+- El armado puede mantener todos los compiladores hasta que el móvil esté críticamente caliente (Sistema, Código del juego).
 - En teléfonos que cierran las apps quitadas de recientes, un consejo dice fijar Heavenfall ahí.
 - Si una instalación o un armado falla, Compartir el registro está justo debajo del motivo.
 - Compartir registro lleva los tres últimos armados y reconoce la app oficial.
