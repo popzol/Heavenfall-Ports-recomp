@@ -135,6 +135,10 @@ struct GameState {
     enum Place { PLACE_UNKNOWN = -1, PLACE_OTHER, PLACE_TOWN, PLACE_QUEST };
     int place = PLACE_UNKNOWN;  // the area on top: a town (the villages and the Gathering Hall), a
                                 // quest, or another (the title, the creation, the Arena's equipment)
+    // BEGIN heavenfall: B236, whether Select kicks (Heavenfall's select_kick: Select kicks with START at Menu)
+    int start_option = -1;      // the game's Options > START: 0 Menu, 1 Kick (sGameControl's settings byte
+                                // 0x11, as FUN_002b02fc reads it); -1 not read
+    // END heavenfall
     int town_panel = -1;        // in a town: the touch screen's page (cLbMain+0x172d5): 2 the town map,
                                 // 18 Hunters for Hire, 5 Guild Cards, 8 Gestures, 11 Friends, 0 a page
                                 // inside those (docs/research/game-state.md); -1 not known

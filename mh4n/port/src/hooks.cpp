@@ -3158,6 +3158,10 @@ void UpdateGameState(RCtx* ctx) {
     GameState s;
     bool quest_rewards = false;
     s.frame = rd32(ctx, FRAMES_SUBMITTED);
+    {  // BEGIN heavenfall: B236, the game's Options > START (FUN_002b02fc: the settings bytes at sGameControl + 0x64)
+        const u32 control = rd32(ctx, GAME_CONTROL);
+        if (HeapPointer(control)) s.start_option = rd8(ctx, control + 0x64 + 0x11);
+    }  // END heavenfall
     const u32 areas = rd32(ctx, SAREA_INSTANCE);
     const u32 count = HeapPointer(areas) ? rd32(ctx, areas + AREA_COUNT) : 0;
     const u32 top = count >= 1 && count <= 8 ? rd32(ctx, areas + AREA_TABLE + 4 * (count - 1)) : 0;

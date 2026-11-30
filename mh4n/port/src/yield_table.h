@@ -99,6 +99,28 @@ inline const Entry* FindRow(const char* row) {
     return nullptr;
 }
 
+// B234: the app's own features that have no place with Heavenfall's code mod (not settings Heavenfall also has: they go,
+// with their rows). The Town actions: Heavenfall's single-screen mode draws the Guild Card and Hunters for Hire on the top
+// screen, which the actions' enlarged touch screen covered, and START's rows open Hunters for Hire as a menu; the touch
+// screen's corner (its button) still reaches Gestures, Friends and the Guild Card
+inline constexpr const char* kGoneRows[] = {"TownMenu"};
+inline bool Gone(const char* row) {
+    for (const char* g : kGoneRows)
+        if (std::strcmp(g, row) == 0) return true;
+    return false;
+}
+inline bool TownActions(bool yield_on) { return !yield_on; }
+
+// B236: with Heavenfall's single-screen mode Select is the kick in a quest (Heavenfall's select_kick, with the game's
+// Options > START at Menu, its default), and the app's touch controls had no kick: the hunt's SELECT is shown by default
+// there and wears the kick's icon while it kicks. `kick_row`: the place of Mod Settings' row Kick (SELECT) for the
+// character in play (1 on, 0 off, -1 none read: on, its default); `start_option`: the game's START option (0 Menu, 1 Kick,
+// -1 not read: Menu). The two-screen variant keeps Select as a second START and shows the game's own kick button
+inline bool SelectShownByDefault(bool yield_on, bool one_screen) { return yield_on && one_screen; }
+inline bool SelectKicks(bool heavenfall_one_screen, bool in_quest, bool menu, int kick_row, int start_option) {
+    return heavenfall_one_screen && in_quest && !menu && kick_row != 0 && start_option != 1;
+}
+
 // The value the hooks take for `key`: the neutral one while the app yields, else the one given
 inline std::string Apply(const std::string& key, const std::string& value) {
     if (!On()) return value;

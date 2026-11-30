@@ -6,7 +6,8 @@
 //   <mod>/mod_settings_rows.json   the rows (Heavenfall's core/interface/mod_settings/app_rows.py): groups, rows, values
 //                                  in English and Spanish, where the save zone keeps each choice, the mailbox's address
 //   <extdata>/<id>/user/hfmodreq   the app's requests, 132 bytes: each row changed, its value and the serial it was
-//                                  asked at (the game applies each to every character once: the zone's byte 36)
+//                                  asked at (the game applies each to every character once: the zone's byte the
+//                                  rows file names, `mark`: 36 in version 1, 9 in version 2)
 //   <extdata>/<id>/user/hfmodset   the last character played: its 48-byte save zone, 60 bytes
 //
 // The page shows the zone (the character in play, else hfmodset's) with the requests it has not seen yet over it; a save
@@ -37,14 +38,19 @@ inline constexpr const char* kRowsFile = "mod_settings_rows.json";
 inline constexpr const char* kRequestFile = "hfmodreq";
 inline constexpr const char* kSnapshotFile = "hfmodset";
 inline constexpr const char* kRowsFormat = "heavenfall.mod_settings_rows";
-inline constexpr int kRowsVersion = 1;
+// heavenfall: version 2 (Heavenfall's wide options and B235): a wide option's `high` half, the zone's mark in byte 9, the
+// mailbox's `screens` byte after the app's part; version 1 sets are still read
+inline constexpr int kRowsVersionFirst = 1, kRowsVersion = 2;
 inline constexpr int kOptions = 52, kWheel = 6, kSlots = kOptions + kWheel;  // a slot: option n, or the wheel's field 52 + f
 inline constexpr int kZone = 48;
 inline constexpr int kMaxValues = 15;  // a choice's place + 1 fits half a byte
+inline constexpr int kMaxWideValues = 254;  // a wide option's place + 1 takes two halves (Heavenfall's MAX_WIDE_VALUES)
 // the game's mailbox (Heavenfall's mod_mailbox.h struct mod_mailbox)
 inline constexpr uint32_t kMailboxMagic = 0x424D4648u;  // "HFMB"
-inline constexpr int kMailboxVersion = 1, kMailboxSize = 176, kMailboxZoneAt = 8, kMailboxAskedAt = 56;
-inline constexpr int kMailboxTable = kMailboxSize - kMailboxAskedAt;  // the app's part: asked, serial, version, pad, codes, ats
+inline constexpr int kMailboxVersion = 1, kMailboxZoneAt = 8, kMailboxAskedAt = 56;
+// its size: 176 in a version 1 set, 180 in a version 2 set (the game's `screens` byte at 176, after the app's part)
+inline constexpr int kMailboxSizeV1 = 176, kMailboxSize = 180, kMailboxScreensAt = 176;
+inline constexpr int kMailboxTable = kMailboxScreensAt - kMailboxAskedAt;  // the app's part: asked, serial, version, pad, codes, ats
 // the app's files
 inline constexpr int kFileVersion = 1, kRequestSize = 132, kSnapshotSize = 60;
 inline constexpr size_t kRowsMax = 1u << 20;  // a rows file past this is not one
@@ -231,9 +237,11 @@ struct Text {
     std::string en, es;
     const std::string& in(bool spanish) const { return spanish && !es.empty() ? es : en; }
 };
-// Where a character keeps a choice: (zone[byte] >> shift) & mask is the code kept, codes[place] each value's
+// Where a character keeps a choice: (zone[byte] >> shift) & mask is the code kept, codes[place] each value's; a wide
+// option's code has its high four bits in another half (high_byte, high_shift; -1: none)
 struct Place {
     int byte = 0, shift = 0, mask = 0;
+    int high_byte = -1, high_shift = 0;
     std::vector<int> codes;
 };
 // An option's row, or one of the wheel's fields: what the page can change
@@ -263,6 +271,8 @@ struct Rows {
     std::string zone_magic;
     int zone_version = 0, mark = 36;
     uint32_t mailbox = 0;
+    int mailbox_size = kMailboxSizeV1;
+    int screens_at = -1, hire_menu_bit = 0;  // the game's `screens` byte (B235; -1: a version 1 set has none)
     std::vector<Node> rows;
     // every option row and wheel field, by slot (nullptr: none)
     std::array<const Item*, kSlots> by_slot{};
@@ -318,9 +328,20 @@ inline bool place(const Json* j, size_t values, Place* out) {
     const Json* codes = j->get("codes");
     if (!codes || codes->kind != Json::Array || codes->items.size() != values) return false;
     out->byte = static_cast<int>(byte), out->shift = static_cast<int>(shift), out->mask = static_cast<int>(mask);
+    long long top = mask;
+    if (const Json* high = j->get("high")) {  // a wide option (Heavenfall's mod_options.wide_options)
+        long long hb, hs;
+        if (mask != 15 || !whole(high->get("byte"), 0, kZone - 1, &hb) || !whole(high->get("shift"), 0, 4, &hs) ||
+            (hs != 0 && hs != 4))
+            return false;
+        out->high_byte = static_cast<int>(hb), out->high_shift = static_cast<int>(hs);
+        top = kMaxWideValues;
+    } else if (values > static_cast<size_t>(kMaxValues)) {
+        return false;
+    }
     for (const Json& c : codes->items) {
         long long code;
-        if (!whole(&c, 1, mask, &code)) return false;
+        if (!whole(&c, 1, top, &code)) return false;
         for (int seen : out->codes)
             if (seen == code) return false;
         out->codes.push_back(static_cast<int>(code));
@@ -333,7 +354,7 @@ inline bool item(const Json& j, int slot, Item* out) {
     const Json* id = j.get("id");
     if (!id || id->kind != Json::String || id->text.empty() || !text(j.get("name"), &out->name) ||
         !text(j.get("help"), &out->help, true) || !values || values->kind != Json::Array || values->items.empty() ||
-        values->items.size() > static_cast<size_t>(kMaxValues))
+        values->items.size() > static_cast<size_t>(kMaxWideValues))
         return false;
     for (const Json& v : values->items) {
         Text t;
@@ -407,12 +428,13 @@ inline Rows parse_rows(const std::string& text) {
     const Json* format = j.get("format");
     long long version, signature, address, size, magic, mbox_version, zone_at, asked_at, options, wheel, zsize, zversion, mark;
     if (!format || format->kind != Json::String || format->text != kRowsFormat ||
-        !detail::whole(j.get("version"), kRowsVersion, kRowsVersion, &version))
+        !detail::whole(j.get("version"), kRowsVersionFirst, kRowsVersion, &version))
         return fail("another format or version");
     if (!detail::whole(j.get("signature"), 0, 0xFFFFFFFFll, &signature)) return fail("no signature");
     const Json *mailbox = j.get("mailbox"), *zone = j.get("zone"), *rows = j.get("rows");
     if (!mailbox || !detail::whole(mailbox->get("address"), 0x100000, 0x0FFFFFFF, &address) ||
-        !detail::whole(mailbox->get("size"), kMailboxSize, kMailboxSize, &size) ||
+        !detail::whole(mailbox->get("size"), version == 1 ? kMailboxSizeV1 : kMailboxSize,
+                       version == 1 ? kMailboxSizeV1 : kMailboxSize, &size) ||
         !detail::whole(mailbox->get("magic"), kMailboxMagic, kMailboxMagic, &magic) ||
         !detail::whole(mailbox->get("version"), kMailboxVersion, kMailboxVersion, &mbox_version) ||
         !detail::whole(mailbox->get("zone_at"), kMailboxZoneAt, kMailboxZoneAt, &zone_at) ||
@@ -420,10 +442,17 @@ inline Rows parse_rows(const std::string& text) {
         !detail::whole(mailbox->get("options"), kOptions, kOptions, &options) ||
         !detail::whole(mailbox->get("wheel"), kWheel, kWheel, &wheel) || (address & 3) != 0)
         return fail("another mailbox");
+    long long screens_at = -1, hire_bit = 0;
+    if (version >= 2) {  // the game's `screens` byte, after the app's part (B235)
+        const Json* screens = mailbox->get("screens");
+        if (!detail::whole(mailbox->get("screens_at"), kMailboxScreensAt, kMailboxScreensAt, &screens_at) || !screens ||
+            !detail::whole(screens->get("hire_menu"), 1, 128, &hire_bit) || (hire_bit & (hire_bit - 1)) != 0)
+            return fail("another mailbox");
+    }
     const Json* zmagic = zone ? zone->get("magic") : nullptr;
     if (!zone || !detail::whole(zone->get("size"), kZone, kZone, &zsize) || !zmagic || zmagic->kind != Json::String ||
         zmagic->text.size() != 4 || !detail::whole(zone->get("version"), 1, 0xFFFF, &zversion) ||
-        !detail::whole(zone->get("mark"), 10, kZone - 1, &mark))
+        !detail::whole(zone->get("mark"), 6, kZone - 1, &mark))
         return fail("another save zone");
     if (!detail::text(j.get("title"), &r.title) || !detail::text(j.get("help"), &r.help, true) ||
         !detail::text(j.get("shown_from"), &r.shown_from, true) || !detail::text(j.get("shown_none"), &r.shown_none, true))
@@ -437,6 +466,8 @@ inline Rows parse_rows(const std::string& text) {
     }
     r.signature = static_cast<uint32_t>(signature), r.mailbox = static_cast<uint32_t>(address);
     r.zone_magic = zmagic->text, r.zone_version = static_cast<int>(zversion), r.mark = static_cast<int>(mark);
+    r.mailbox_size = static_cast<int>(size);
+    r.screens_at = static_cast<int>(screens_at), r.hire_menu_bit = static_cast<int>(hire_bit);
     r.ok = true;
     r.index();
     return r;
@@ -450,13 +481,18 @@ inline bool zone_ours(const Rows& r, const uint8_t* zone) {
 // The place the zone keeps for `item` (-1: no choice, or a zone that is not the mod's)
 inline int zone_place(const Rows& r, const Item& item, const uint8_t* zone) {
     if (!zone_ours(r, zone)) return -1;
-    const int code = (zone[item.zone.byte] >> item.zone.shift) & item.zone.mask;
+    int code = (zone[item.zone.byte] >> item.zone.shift) & item.zone.mask;
+    if (item.zone.high_byte >= 0) code |= ((zone[item.zone.high_byte] >> item.zone.high_shift) & 0xF) << 4;
     for (size_t p = 0; p < item.zone.codes.size(); p++)
         if (item.zone.codes[p] == code) return static_cast<int>(p);
     return -1;
 }
 // The newest serial of the app's requests the zone has had (0: none, or a zone that is not the mod's)
 inline int zone_mark(const Rows& r, const uint8_t* zone) { return zone_ours(r, zone) ? zone[r.mark] : 0; }
+
+// B235: the game state's `menu` with the mod's own screens: in a town Heavenfall's Hunters for Hire menu holds the hunter
+// still while the game's tests see no menu (the lobby's busy byte stays 0), so the app counts it as one there
+inline int menu_with_screens(int menu, bool in_town, bool hire_menu) { return in_town && hire_menu ? 1 : menu; }
 
 // ---------------------------------------------------------------- the requests
 struct Requests {
@@ -500,7 +536,7 @@ inline bool parse_requests(const uint8_t* b, size_t size, uint32_t signature, Re
     for (int i = 0; i < kOptions; i++) q.code[i] = b[12 + i], q.at[i] = b[64 + i];
     for (int f = 0; f < kWheel; f++) q.code[kOptions + f] = b[116 + f], q.at[kOptions + f] = b[122 + f];
     for (int s = 0; s < kSlots; s++)
-        if ((q.code[s] == 0) != (q.at[s] == 0) || q.code[s] > kMaxValues) return false;
+        if ((q.code[s] == 0) != (q.at[s] == 0) || q.code[s] > kMaxWideValues) return false;
     if (q.serial == 0) {
         for (int s = 0; s < kSlots; s++)
             if (q.code[s]) return false;
@@ -710,5 +746,7 @@ void live_set(const Requests& q);
 // The place option `id` has in the game for the character in play (acting_place, with the app's switches as the game
 // read them at its start); -1 with no character, no mailbox or no such option
 int live_acting_place(const std::string& id);
+// B235: Heavenfall's Hunters for Hire menu runs (the mailbox's `screens` byte, a version 2 set's; false without one)
+bool live_hire_menu();
 
 }  // namespace hfms

@@ -5,6 +5,7 @@
 // the mod's code applies the requests to the character's save zone (Heavenfall's mod_options.c mailbox_frame).
 #include "heavenfall_modset.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -27,6 +28,7 @@ std::mutex g_mutex;
 Live g_live;              // the panel's copy
 Requests g_asked;         // what the mailbox holds
 bool g_on = false;        // the mod and its rows: the frames read the mailbox
+std::atomic<bool> g_hire_menu{false};  // B235: Heavenfall's Hunters for Hire menu runs (the mailbox's `screens`)
 Rows g_rows;              // (its signature: a save made for other rows is not the mailbox's)
 hfopt::Options g_switches;  // the app's switches as the game read them at its start (live_acting_place)
 
@@ -67,6 +69,8 @@ void WriteSnapshot(const std::array<uint8_t, kZone>& zone) {
 struct Frames {
     mh4n::Runtime* runtime = nullptr;
     uint32_t address = 0;
+    int size = kMailboxSizeV1;               // the set's mailbox (its rows file's version)
+    int screens_at = -1, hire_bit = 0;       // its `screens` byte (B235; -1: none)
     std::array<uint8_t, kMailboxSize> last{};
     bool last_read = false;
     std::array<uint8_t, kZone> written{};  // hfmodset's zone (read at start, then each one written)
@@ -87,11 +91,14 @@ void Frame(mh4n::u32, mh4n::u64) {
         if (!g_on) return;
         want = mailbox_table(g_asked);
     }
-    if (!f.runtime->Memory().ReadBlock(box.data(), f.address, kMailboxSize)) return;
+    if (!f.runtime->Memory().ReadBlock(box.data(), f.address, static_cast<size_t>(f.size))) return;
     if (get32(box.data()) != kMailboxMagic || box[4] != kMailboxVersion) {
         f.last_read = false;  // (the mod's frame has not run yet, or the memory there is not the mailbox)
+        g_hire_menu.store(false);
         return;
     }
+    // B235: the mod's screens the town counts as a menu (one byte, the game's last frame: no second read needed)
+    g_hire_menu.store(f.screens_at >= 0 && (box[f.screens_at] & f.hire_bit) != 0);
     // the app's requests: written whole when the mailbox does not hold them (a save of the page, the first frames)
     if (std::memcmp(box.data() + kMailboxAskedAt, want.data(), kMailboxTable) != 0)
         f.runtime->Memory().WriteBlock(f.address + kMailboxAskedAt, want.data(), kMailboxTable);
@@ -129,6 +136,8 @@ void Start(mh4n::Runtime& rt) {
     const Requests asked = read_requests(rows.signature);
     g_frames.runtime = &rt;
     g_frames.address = rows.mailbox;
+    g_frames.size = rows.mailbox_size;
+    g_frames.screens_at = rows.screens_at, g_frames.hire_bit = rows.hire_menu_bit;
     g_frames.have_written = read_snapshot(g_frames.written.data());
     std::fprintf(stderr, "[Info] App: Heavenfall's Mod Settings: the mailbox at 0x%08x, requests up to %d\n",
                  static_cast<unsigned>(rows.mailbox), asked.serial);
@@ -154,6 +163,8 @@ void live_set(const Requests& q) {
     std::lock_guard lock(g_mutex);
     if (g_on && q.signature == g_rows.signature) g_asked = q;
 }
+
+bool live_hire_menu() { return g_hire_menu.load(); }
 
 int live_acting_place(const std::string& id) {
     std::lock_guard lock(g_mutex);

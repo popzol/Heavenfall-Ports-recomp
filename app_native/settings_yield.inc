@@ -7,11 +7,13 @@
 // runtime's own answer (android_main.cpp): the Cheats page and the sections' names ask it.
 bool heavenfall_yields() { return Port::Yield::On(); }
 
-// Rows[from..] that the table lists (a leader or a follower): left out, with the note lines under them
+// Rows[from..] that the table lists (a leader or a follower), or of the app's features that go with Heavenfall (Gone, B234):
+// left out, with the note lines under them
 void yield_drop(std::vector<Row>& rows, size_t from) {
     for (size_t i = from; i < rows.size();) {
         const Row& r = rows[i];
-        if (r.header || r.note || r.key.empty() || !Port::Yield::FindRow(r.key.c_str())) {
+        if (r.header || r.note || r.key.empty() ||
+            !(Port::Yield::FindRow(r.key.c_str()) || Port::Yield::Gone(r.key.c_str()))) {  // (B234: the app's rows that go)
             i++;
             continue;
         }
