@@ -189,11 +189,12 @@ def drop_stamp(work: str) -> None:
         pass
 
 
-# The translation's steps (recompile(), then the geometry shaders) and the share of its time each takes, between what a
-# PC (98 s: 35 the first analysis, 2 where its code is, 3 the data pointers, 12 the second analysis, 46 the writing of
-# the C) and a Moto g06 of 4 GB, which swaps, measured (571 s: the code's place and the data pointers 149 of them): the
-# progress of the stage "recompile" goes through them (Stages.translated, translation_progress)
-TRANSLATION = (("first", 0.32), ("cover", 0.06), ("pointers", 0.06), ("second", 0.12), ("writing", 0.42),
+# The translation's steps (recompile(), then the geometry shaders) and the share of its time each takes, as a PC
+# measured it (171 s: 31 the first analysis, 5 where its code is, 2 the data pointers, 35 the second analysis, 97 the
+# writing of the C; the instructions are decoded again in the last two, as the analysis keeps none, and in about 220 MB
+# nothing swaps, where the translator that kept them all made a Moto g06 of 4 GB swap through the code's place and the
+# data pointers): the progress of the stage "recompile" goes through them (Stages.translated, translation_progress)
+TRANSLATION = (("first", 0.18), ("cover", 0.03), ("pointers", 0.01), ("second", 0.20), ("writing", 0.56),
                ("shaders", 0.02))
 
 
