@@ -507,16 +507,22 @@ u8* GuestMemory::PhysicalPointer(u32 paddr, u32 size) const {
     u64 vaddr;
     if (paddr >= kVramPaddr && end <= static_cast<u64>(kVramPaddr) + kVramSize) {
         vaddr = static_cast<u64>(kVramVaddr) + (paddr - kVramPaddr);
-        area_vaddr = kVramVaddr, area_paddr = kVramPaddr, area_size = kVramSize;  // (heavenfall)
+        // BEGIN heavenfall
+        area_vaddr = kVramVaddr, area_paddr = kVramPaddr, area_size = kVramSize;
+        // END heavenfall
     } else if (paddr >= kDspRamPaddr && end <= static_cast<u64>(kDspRamPaddr) + kDspRamSize) {
         vaddr = static_cast<u64>(kDspRamVaddr) + (paddr - kDspRamPaddr);
-        area_vaddr = kDspRamVaddr, area_paddr = kDspRamPaddr, area_size = kDspRamSize;  // (heavenfall)
+        // BEGIN heavenfall
+        area_vaddr = kDspRamVaddr, area_paddr = kDspRamPaddr, area_size = kDspRamSize;
+        // END heavenfall
     } else if (paddr >= kFcramPaddr && end <= static_cast<u64>(kFcramPaddr) + kFcramSize) {
         if (linear_heap_area_ == 0) {
             return nullptr; // the loader has not set the linear heap yet
         }
         vaddr = static_cast<u64>(linear_heap_area_) + (paddr - kFcramPaddr);
-        area_vaddr = linear_heap_area_, area_paddr = kFcramPaddr, area_size = kFcramSize;  // (heavenfall)
+        // BEGIN heavenfall
+        area_vaddr = linear_heap_area_, area_paddr = kFcramPaddr, area_size = kFcramSize;
+        // END heavenfall
     } else {
         return nullptr;
     }

@@ -1963,6 +1963,13 @@ private:
             const char* v = std::getenv("MH4N_TEXTURE_KEEP_PIXELS");
             return v == nullptr || *v == '0';
         }();
+        // BEGIN heavenfall: the cache's lookups through its hash index (TextureCache::Config::index); MH4N_TEX_INDEX=0:
+        // the ordered map's search, as before
+        cache_config.index = [] {
+            const char* v = std::getenv("MH4N_TEX_INDEX");
+            return v == nullptr || *v != '0';
+        }();
+        // END heavenfall
         MH4N_LOG(Info, kLog, "textures: images up to {} MB (the device's memory {} MB), {}{}", TextureBudgetBytes() >> 20,
                  DeviceMemoryMb(), cache_config.release_pixels ? "decoded copies let go once uploaded" : "decoded copies kept",
                  !cache_config.spot_check ? ", no spot check" : cache_config.rolling_check ? "" : ", no rolling check");

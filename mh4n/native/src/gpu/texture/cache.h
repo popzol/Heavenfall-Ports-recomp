@@ -29,6 +29,9 @@
 #include <map>
 #include <tuple>
 #include <vector>
+// BEGIN heavenfall
+#include <unordered_map>
+// END heavenfall
 
 #include "gpu/texture/formats.h"
 #include "mh4n/gpu.h"
@@ -114,6 +117,11 @@ public:
         // The decoded copy is let go once the texture's image holds it (ReleasePixels; MH4N_TEXTURE_KEEP_PIXELS=1 keeps
         // it, as before). Kept, every texture an area ever drew stayed in memory twice, as pixels here and as an image.
         bool release_pixels = true;
+        // BEGIN heavenfall: the lookups by key through a hash table beside the ordered map (MH4N_TEX_INDEX=0, a
+        // measurement aid: the map's own search, as before). The map is kept for Notify's walk in address order; the
+        // renderer looks up every texture of every draw (thousands a frame among hundreds or thousands of entries).
+        bool index = true;
+        // END heavenfall
     };
 
     explicit TextureCache(gpu::Host& host) : host_(host) {}
@@ -138,6 +146,11 @@ public:
 
     // Whether the texture has been decoded before (changed since or not).
     bool Has(const CacheKey& key) const {
+        // BEGIN heavenfall: through the index
+        if (config_.index) {
+            return index_.count(key) != 0;
+        }
+        // END heavenfall
         return entries_.count(key) != 0;
     }
     // A texture decoded elsewhere (AsyncDecoder) from bytes whose XXH3 is `hash`: kept, as Get would have decoded it,
@@ -165,11 +178,19 @@ public:
 
     void Clear() {
         entries_.clear();
+        // BEGIN heavenfall
+        index_.clear();
+        // END heavenfall
         pixel_bytes_ = 0;
     }
     size_t size() const {
         return entries_.size();
     }
+    // BEGIN heavenfall: the keys the index holds (all the map's with Config::index, else none), for tests
+    size_t indexed() const {
+        return index_.size();
+    }
+    // END heavenfall
     // The decoded pixels the cache holds, in bytes.
     u64 pixel_bytes() const {
         return pixel_bytes_;
@@ -187,6 +208,21 @@ private:
     bool Decode(CachedTexture& texture, const u8* memory, std::size_t bytes);
     void SetPixels(CachedTexture& texture, std::vector<u8>&& rgba8);
     void Forget(std::map<CacheKey, CachedTexture>::iterator it);
+    // BEGIN heavenfall: the index (Config::index): every entry the map holds by its key, made and let go with it
+    using Entries = std::map<CacheKey, CachedTexture>;
+    struct KeyHash {
+        std::size_t operator()(const CacheKey& k) const noexcept {
+            u64 h = (u64{k.paddr} << 32) ^ (u64{k.width} << 16) ^ (u64{k.height} << 4) ^ static_cast<u64>(k.format);
+            h ^= h >> 33;
+            h *= 0xFF51AFD7ED558CCDull;
+            h ^= h >> 33;
+            return static_cast<std::size_t>(h);
+        }
+    };
+    Entries::iterator Find(const CacheKey& key);
+    Entries::iterator Emplace(const CacheKey& key, CachedTexture&& texture);
+    std::unordered_map<CacheKey, Entries::iterator, KeyHash> index_;
+    // END heavenfall
 
     gpu::Host& host_;
     Config config_;
