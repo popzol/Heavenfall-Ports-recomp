@@ -122,9 +122,18 @@ def test_a_branch_to_a_bad_target_is_a_trap(tmp_path):
     for data in (False, True):
         res, c = translate(tmp_path / str(data), data)
         assert f"rc_trap(ctx, 0x{BASE + 0x304:08x}u, 4)" in function_c(c, BASE + 0x300)
-    # (the second analysis meets a trap there, so only one analysis names the branch)
-    res, _ = translate(tmp_path / "one", data=False)
-    assert f"f_{BASE + 0x300:08x}: branch to bad target {BASE + 0x100000:#x} at {BASE + 0x304:#x}" in res["problems"]
+
+
+def test_every_function_with_a_trap_the_analysis_made_names_it(tmp_path):
+    # the break (Heavenfall's docs/bugs.md B243): the second analysis met the traps the first made and named none, and a
+    # function analysed before another made a trap in its code did not name it either; the report said 0 problems
+    for data in (False, True):
+        res, _ = translate(tmp_path / str(data), data)
+        problems = res["problems"]
+        assert f"f_{BASE + 0x300:08x}: branch to bad target {BASE + 0x100000:#x} at {BASE + 0x304:#x}" in problems
+        for entry in (BASE, BASE + 0x100):
+            assert f"f_{entry:08x}: unresolved jump table at {X:#x}" in problems
+        assert len(problems) == len(set(problems)) and res["report"]["problems"] == len(problems)
 
 
 def test_a_tunable_two_functions_share_reads_its_value_in_both(tmp_path):

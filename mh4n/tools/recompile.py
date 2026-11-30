@@ -99,6 +99,27 @@ def apply_tunables(f, tunables: dict[int, tuple[int, str]], index: dict[int, int
         applied.add(a)
 
 
+def made_traps(f) -> list[str]:
+    """The traps the analysis made in `f`'s instructions (decoded) that its own analysis did not name: made before it
+    was analysed again (the second analysis meets a trap), or by a function analysed after it (Heavenfall's
+    docs/bugs.md B243); each named as the analysis names it (Analyzer._step)."""
+    from recomp.insn import TRAP
+    out = []
+    for a in sorted(f.insns):
+        ins = f.insns[a]
+        if ins.kind != TRAP:
+            continue
+        if ins.trap_reason == "bad branch target":
+            p = f"branch to bad target {ins.target:#x} at {a:#x}"
+        elif ins.trap_reason == "unresolved jump table":
+            p = f"unresolved jump table at {a:#x}"
+        else:
+            continue
+        if p not in f.problems:
+            out.append(p)
+    return out
+
+
 def tunable_problems(tunables: dict[int, tuple[int, str]], applied: set[int]) -> list[str]:
     return [f"tunable 0x{a:08x} ({tunables[a][1]}): no instruction with immediate {tunables[a][0]}"
             for a in sorted(tunables) if a not in applied]
@@ -349,7 +370,7 @@ def recompile(img: Image, entries: dict[int, str], out: str, log=print,
             stats["extra_code_functions"] += img.in_extra(a)
             stats["pack_functions"] += any(s <= a < s + len(d) for s, d in img.regions)
             stats["open_jump_tables"] += len(f.open_jtabs)
-            problems += [f"{fname(a)}: {p}" for p in f.problems]
+            problems += [f"{fname(a)}: {p}" for p in f.problems + made_traps(f)]
             if not keep_functions:
                 funcs[a] = None
         for unit in units.plan([(a, len(t)) for a, t in texts.items()], unit_bytes):
