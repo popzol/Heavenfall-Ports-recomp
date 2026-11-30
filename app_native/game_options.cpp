@@ -20,7 +20,7 @@ std::string g_ini;                                      // <user>/mh4u.ini
 std::vector<std::pair<std::string, std::string>> g_queue;  // for the game's thread
 
 // The options SetOption takes while the game runs (hooks.h): everything else applies at the next start.
-const char* const kLive[] = {"fps", "refresh_rate", "steady", "dither", "antialiasing", "fov", "render_flags_set", "render_flags_clear", "kick",
+const char* const kLive[] = {"fps", "refresh_rate", "steady", "dither", "antialiasing", "fov", "render_flags_set", "render_flags_clear",
                              "target", "skip", "skip_panel", "skip_hint", "touch_overlay", "quest_overlay",
                              "target_overlay", "hud_edges", "bloom", "motion_blur", "depth_of_field", "radial_blur",
                              "haze", "skip_end", "skip_end_hold", "gather_all", "qol_hold_gather", "qol_flex_cancel",

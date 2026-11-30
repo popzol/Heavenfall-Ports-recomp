@@ -5,7 +5,7 @@
 #include <vector>
 
 // Queues `key = value` for the hooks (fps, widescreen, hud_edges, bloom, motion_blur, depth_of_field, radial_blur,
-// haze, kick, target, skip, ...). Returns false for a key the hooks can't change while the game runs: those are
+// haze, target, skip, ...). Returns false for a key the hooks can't change while the game runs: those are
 // saved and apply at the next start.
 bool game_option_set(const std::string& key, const std::string& value);
 // Queues `key = value` for the hooks without writing it to mh4u.ini (the layout editor while a HUD part is dragged: the

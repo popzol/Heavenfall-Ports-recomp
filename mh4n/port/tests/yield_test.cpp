@@ -7,6 +7,7 @@
 #include <cstring>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace Y = Port::Yield;
 
@@ -119,15 +120,56 @@ void extra_pad_is_always_on_with_heavenfall() {
     report("without Heavenfall the answer is the game's, the option off included (the break: a player without the mod "
            "would get an extra pad)",
            Y::ExtraPadConfig(0xFF, false) == 0xFF && Y::ExtraPadConfig(1, false) == 1 && !Y::ExtraPadForced(0xFF, false));
-    // ZL and ZR: with the extra pad forced they stay the app's own (the kick, target and skip buttons); the game would take
-    // them as L and R, which nobody asked for with its option off
-    report("a forced extra pad keeps ZL and ZR out of the game, a real one passes them",
-           !Y::TriggerToGame(true, true) && Y::TriggerToGame(true, false) && !Y::TriggerToGame(false, false));
+    // ZL: with the extra pad forced it stays the app's own (the target button) while the hunter is played; the game would
+    // take it as L there, which nobody asked for with its option off. In a menu or a window of the game's it reaches the
+    // game (Heavenfall's Layered Gear toggles its owned plate with ZL). ZR always reaches the game, as on a New 3DS: the app
+    // has no kick of its own any more, and Heavenfall's item wheel takes L + ZR (its trigger ZR)
+    report("a forced extra pad keeps ZL out of the game while the hunter is played, a real one passes it",
+           !Y::TriggerToGame(Y::Trigger::ZL, true, true, false) && Y::TriggerToGame(Y::Trigger::ZL, true, false, false) &&
+               !Y::TriggerToGame(Y::Trigger::ZL, false, false, false));
+    report("ZL reaches the game in the game's menus with the extra pad forced (the break: Layered Gear's owned plate never "
+           "took ZL on Android)",
+           Y::TriggerToGame(Y::Trigger::ZL, true, true, true) && !Y::TriggerToGame(Y::Trigger::ZL, false, true, true));
+    report("ZR reaches the game with the extra pad forced or not (the wheel's trigger ZR; the break: L + ZR did nothing)",
+           Y::TriggerToGame(Y::Trigger::ZR, true, true, false) && Y::TriggerToGame(Y::Trigger::ZR, true, false, false) &&
+               Y::TriggerToGame(Y::Trigger::ZR, true, true, true) && !Y::TriggerToGame(Y::Trigger::ZR, false, true, false));
+}
+
+// The app works only with Heavenfall: its rows that Heavenfall sets are gone from the panel, and each start writes their
+// keys' neutral values into the app's mh4u.ini (the break: a player who had turned one on kept it, unseen, in the file),
+// with the HUD map part's move (Heavenfall's HUD Layout places the minimap) and the supply box's wait (Heavenfall's No
+// Supply Box Delay decides), and takes out the app's old kick; every other line stays as it was
+void the_start_writes_the_neutral_values() {
+    const std::vector<std::string> in = {"# MH4U for Android: the port's options", "fps = 60", "damage_numbers = on",
+                                         "kick = ZR", "  fov = 1.4", "# a comment", "hud_map = 10 5 1.2 0",
+                                         "weapon_tree = off", "target = ZL"};
+    bool changed = false;
+    const std::vector<std::string> out = Y::NeutralIni(in, &changed);
+    std::set<std::string> lines(out.begin(), out.end());
+    bool ok = changed && lines.count("fps = 60") && lines.count("# a comment") && lines.count("target = ZL") &&
+              lines.count("damage_numbers = off") && lines.count("fov = 1") && lines.count("weapon_tree = off") &&
+              lines.count("hud_map = 0 0") && lines.count("supply_box_wait = on") && !lines.count("kick = ZR") &&
+              out.front() == in.front();
+    for (const Y::Entry& e : Y::kTable) {
+        if (!std::strcmp(e.key, "RightStick")) continue;  // (mh4u-app.ini's)
+        ok = ok && lines.count(std::string(e.key) + " = " + e.neutral) == 1;
+    }
+    report("each start writes every key Heavenfall sets at its neutral value and drops the kick", ok);
+    bool again = true;
+    const std::vector<std::string> twice = Y::NeutralIni(out, &again);
+    report("a file already neutral is left as it is", !again && twice == out);
+    report("the right stick is not an mh4u.ini key", !lines.count("RightStick = cstick"));
+    // the map part: its move and size go (Heavenfall's HUD Layout places the minimap), its hidden flag stays (the touch
+    // controls' Map button shows and hides the map with it)
+    bool hidden_changed = false;
+    const std::vector<std::string> hidden = Y::NeutralIni({"hud_map = 10 5 1.2 1"}, &hidden_changed);
+    report("a hidden map stays hidden, at its place", hidden_changed && hidden.front() == "hud_map = 0 0 1 1");
 }
 
 }  // namespace
 
 int main() {
+    the_start_writes_the_neutral_values();
     passes_through_without_the_mod();
     takes_the_neutral_value_with_the_mod();
     table_is_well_formed();

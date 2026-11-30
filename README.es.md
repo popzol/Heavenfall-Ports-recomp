@@ -68,7 +68,7 @@ cambiaste, cada uno con su vuelta atrás. La sección **Heavenfall**, la primera
 tamaño del HUD (100 a 60 %), Equipo superpuesto, la Gramola y los Trucos (los tres últimos cambian al siguiente arranque
 del juego), y una página por cada grupo de los Ajustes del mod del juego. Volver al juego, Reiniciar, Volver al inicio y
 Salir del juego están al pie de cada página. Los ajustes de la
-app que Heavenfall también tiene salen en gris y dicen dónde los pone Heavenfall; la página de códigos de trucos de la
+app que Heavenfall también tiene no están (deciden los de Heavenfall), y la página de códigos de trucos de la
 app se oculta mientras Heavenfall está instalado. En el juego, Sistema, Volver al inicio cierra el juego y abre la
 primera pantalla.
 

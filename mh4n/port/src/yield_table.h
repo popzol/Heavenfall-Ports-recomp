@@ -18,8 +18,11 @@
 #pragma once
 
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace Port::Yield {
 
@@ -123,9 +126,88 @@ inline bool ExtraPadForced(unsigned answer, bool yield_on) { return yield_on && 
 inline unsigned ExtraPadConfig(unsigned answer, bool yield_on) {
     return ExtraPadForced(answer, yield_on) ? kExtraPadDefaultLayout : answer;
 }
-// With the extra pad forced ZL and ZR stay the app's own (its kick, target and skip buttons): the game would take them as L and
-// R, which a player with the option off never had. A real extra pad (the option on) passes them.
-inline bool TriggerToGame(bool pressed, bool extra_pad_forced) { return pressed && !extra_pad_forced; }
+// With the extra pad forced ZL stays the app's own (its target button) while the hunter is played: the game would take it as
+// L there, which a player with the option off never had. While a menu or a window of the game's has the buttons (GameState
+// menu 1) ZL reaches the game, as on a New 3DS: Heavenfall's Layered Gear toggles its owned plate with it. ZR always
+// reaches the game (the default layout's R; with L held, Heavenfall's item wheel's trigger ZR): the app has no kick of its
+// own (Heavenfall's kick is SELECT, by the game's option START), and its Skip on ZR once a quest is complete still sees it
+// (SetHostTriggers). A real extra pad (the option on) passes both.
+enum class Trigger { ZL, ZR };
+inline bool TriggerToGame(Trigger trigger, bool pressed, bool extra_pad_forced, bool game_menu) {
+    return pressed && (trigger == Trigger::ZR || !extra_pad_forced || game_menu);
+}
+
+// The app works only with Heavenfall: the panel has none of the table's rows (settings_yield.inc), and each start writes
+// the keys Heavenfall sets into the app's mh4u.ini at their neutral values (first_run_fill), so a value a player had set
+// before stays off. Beyond the table's keys: the HUD map part's move and size (Heavenfall's HUD Layout places the minimap;
+// the app's editor no longer offers that part; its hidden flag, the touch controls' Map button's, stays) and the supply
+// box's wait (the app no longer cuts it: Heavenfall's No Supply Box Delay decides). The app's old kick key goes
+// (Heavenfall's kick is SELECT). The right stick is mh4u-app.ini's, not here.
+struct IniValue {
+    const char* key;
+    const char* value;
+};
+inline constexpr IniValue kIniExtra[] = {{"hud_map", "0 0"}, {"supply_box_wait", "on"}};
+inline constexpr const char* kIniDropped[] = {"kick"};
+
+// A line's key (before '='), "" for a comment, a blank line or a line without '='
+inline std::string IniKey(const std::string& line) {
+    const size_t a = line.find_first_not_of(" \t");
+    if (a == std::string::npos || line[a] == '#') return "";
+    const size_t eq = line.find('=');
+    if (eq == std::string::npos || eq < a) return "";
+    std::string k = line.substr(a, eq - a);
+    while (!k.empty() && (k.back() == ' ' || k.back() == '\t')) k.pop_back();
+    return k;
+}
+
+// `lines` (an mh4u.ini) with every key Heavenfall sets at its neutral value (added at the end when missing) and the dropped
+// keys taken out; `*changed` says whether anything differs
+inline std::vector<std::string> NeutralIni(const std::vector<std::string>& lines, bool* changed) {
+    std::vector<std::pair<std::string, std::string>> wanted;
+    for (const Entry& e : kTable)
+        if (std::strcmp(e.key, "RightStick") != 0) wanted.emplace_back(e.key, e.neutral);
+    for (const IniValue& v : kIniExtra) wanted.emplace_back(v.key, v.value);
+    std::vector<std::string> out;
+    std::vector<bool> seen(wanted.size(), false);
+    bool differs = false;
+    for (const std::string& line : lines) {
+        const std::string key = IniKey(line);
+        bool dropped = false;
+        for (const char* d : kIniDropped) dropped = dropped || key == d;
+        if (dropped) {
+            differs = true;
+            continue;
+        }
+        size_t w = 0;
+        while (w < wanted.size() && wanted[w].first != key) w++;
+        if (key.empty() || w == wanted.size()) {
+            out.push_back(line);
+            continue;
+        }
+        std::string neutral = wanted[w].first + " = " + wanted[w].second;
+        if (key == "hud_map") {  // (its fourth number, hidden, is the touch controls' Map button's: kept)
+            float dx = 0, dy = 0, k = 1;
+            int hide = 0;
+            const std::string value = line.substr(line.find('=') + 1);
+            if (std::sscanf(value.c_str(), "%f %f %f %d", &dx, &dy, &k, &hide) == 4 && hide != 0) neutral = "hud_map = 0 0 1 1";
+        }
+        if (seen[w]) {  // (a second line of the same key: the first one counts)
+            differs = true;
+            continue;
+        }
+        seen[w] = true;
+        differs = differs || line != neutral;
+        out.push_back(neutral);
+    }
+    for (size_t w = 0; w < wanted.size(); w++) {
+        if (seen[w]) continue;
+        out.push_back(wanted[w].first + " = " + wanted[w].second);
+        differs = true;
+    }
+    *changed = differs;
+    return out;
+}
 
 }  // namespace Port::Yield
 // END heavenfall

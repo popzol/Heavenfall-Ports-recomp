@@ -83,6 +83,17 @@ inline std::string variant(const Options& o) {
     return o.hud_size == kHudDefault ? std::string() : kHudPrefix + std::to_string(o.hud_size);
 }
 
+// The HUD size (percent) the mod of a variant draws its HUD at: a HUD size's variant's, else 100 (the default set and
+// TwoScreens: the game's own). The hooks' item bar touch zone takes it from the game's start (Port::Hooks::SetModHudSize)
+inline int variant_hud_size(const std::string& variant_name) {
+    const std::string prefix = kHudPrefix;
+    if (variant_name.compare(0, prefix.size(), prefix) != 0) return kHudDefault;
+    const std::string digits = variant_name.substr(prefix.size());
+    if (digits.empty() || digits.size() > 3 || digits.find_first_not_of("0123456789") != std::string::npos) return kHudDefault;
+    const int percent = std::stoi(digits);
+    return valid_hud(percent) ? percent : kHudDefault;
+}
+
 // What installed.json says its set's variant is ("" when it has none: the default's); installed.json is the Java side's record
 inline std::string installed_variant(const std::string& installed_json) {
     const std::string key = "\"variant\"";

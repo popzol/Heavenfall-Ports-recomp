@@ -4,42 +4,46 @@
 
 ## Heavenfall for Android
 
-### Not released yet
+### 1.1.0
 
-- Heavenfall's options are a section of their own, the first one in the options.
-- The Heavenfall section is in groups, and each Mod Settings group has a page of its own.
-- Mods & Cheats is called Mods while Heavenfall is installed.
+- Options open from the first screen's own button, without starting the game.
 - The options open on the section you left them on.
 - Back to the game, Restart, Back to Home and Exit game are always at the foot of the options.
+- In the game's options, System, Back to Home closes the game and opens the first screen.
+- Play works again after Exit game.
+- Search options finds a setting by its name, in English or Spanish.
+- Changed by you lists the settings you changed, each with a way back to its default.
+- Heavenfall's options are a section of their own, the first one in the options.
+- It has Single Screen Mode, HUD size (100 to 60 %), Layered Gear, the Jukebox and Cheats.
+- Layered Gear, the Jukebox and Cheats change at the game's next start, with nothing to build.
+- It also switches Unlock by rank, the Exchange, quality of life, MH XX's songs and Skip the prologue.
+- The Heavenfall section is in groups, and each Mod Settings group has a page of its own.
+- Those pages have the game's Mod Settings rows; a change there reaches every character.
+- Single Screen Mode and HUD size use another version of the mod, set up by "Apply your Heavenfall options".
+- Mods & Cheats is called Mods while Heavenfall is installed.
+- The app's settings that Heavenfall also has are gone from the options; Heavenfall's own decide.
+- The app's cheat codes page is hidden while Heavenfall is installed.
+- With Heavenfall, the right stick is the game's C-stick, so the Radial Menu and Better Camera work.
+- The app's kick on ZR is gone, so Heavenfall's Radial Menu works on ZR.
+- The touch controls' Kick button is a ZR button.
+- In the game's menus, ZL reaches the game, so Layered Gear's Owned filter works.
+- The supply box waits or not as Heavenfall's No Supply Box Delay says.
+- The touch layout editor no longer places the map: Heavenfall's HUD Layout does.
+- With Heavenfall's Hide Item Bar (L) on, the touch controls have no item bar.
+- Under a smaller Heavenfall HUD, the item bar's touch area fits the bar from the start.
+- A tap on the monster's icon targets it, as on the 3DS touch screen.
+- The Effects help says Heavenfall's Honing Glow goes with the effects.
+- On wide phone screens, the locked-on monster's icon stays beside the item bar.
+- On Adreno phones with older GPU drivers, the game runs faster (6 to 10 % on a Galaxy A52s).
 - The FPS counter is on the first page of Graphics & Audio.
+- The Lock-on ring has a switch of its own (Controls).
 - More is in three groups: Your save, Game and mod, and App.
 - More has Import save, Export save, Save folder, and DLC and event quests.
 - Import save keeps the save you had; More, Undo the import, brings it back.
 - Saves of the European game can be imported.
 - An entry of More that cannot be used now says why.
-- Options left More: the first screen has its own button.
 - More and the options share one language setting.
 - In the options, Build the game code and Game folder open the first screen's own.
-- When an install or a build fails, Share the log is right under the reason.
-
-### 1.1.0
-
-- Options open from the first screen and from More, without starting the game.
-- In the game's options, System, Back to Home closes the game and opens the first screen.
-- Play works again after Exit game.
-- Search options finds a setting by its name, in English or Spanish.
-- Changed by you lists the settings you changed, each with a way back to its default.
-- A Heavenfall page has Single Screen Mode, HUD size (100 to 60 %), Layered Gear, the Jukebox and Cheats.
-- Layered Gear, the Jukebox and Cheats change at the game's next start, with nothing to build.
-- It also switches Unlock by rank, the Exchange, quality of life, MH XX's songs and Skip the prologue.
-- Its Mod Settings page has the game's Mod Settings rows; a change there reaches every character.
-- Single Screen Mode and HUD size use another version of the mod, set up by "Apply your Heavenfall options".
-- The app's settings that Heavenfall also has are greyed and say where Heavenfall sets them.
-- With Heavenfall, the right stick is the game's C-stick, so the Radial Menu and Better Camera work.
-- On wide phone screens, the locked-on monster's icon stays beside the item bar.
-- On Adreno phones with older GPU drivers, the game runs faster (6 to 10 % on a Galaxy A52s).
-- The app's cheat codes page is hidden while Heavenfall is installed.
-- The Lock-on ring has a switch of its own (Controls).
 - "Skip this update" keeps what you have; the first screen says first what an update costs.
 - A skipped update comes back with a newer one, or with More, Check for updates.
 - Controls, Controller can open Android's Bluetooth page and lists the controllers connected.
@@ -50,6 +54,7 @@
 - A build the phone stops, for example from the recent apps, goes on by itself when the app opens.
 - Before the first build, the app asks once to run without battery limits.
 - On phones that close apps swiped from recents, a tip says to lock Heavenfall there.
+- When an install or a build fails, Share the log is right under the reason.
 - Share log carries the last three builds and knows the official app.
 
 ### 1.0.1
@@ -808,42 +813,46 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ## Heavenfall para Android
 
-### Sin publicar todavía
+### 1.1.0
 
-- Las opciones de Heavenfall son una sección propia, la primera de las opciones.
-- La sección Heavenfall va por grupos, y cada grupo de Ajustes del mod tiene su propia página.
-- Mods y trucos se llama Mods mientras Heavenfall está instalado.
+- Opciones se abre con su propio botón de la primera pantalla, sin arrancar el juego.
 - Las opciones se abren en la sección donde las dejaste.
 - Volver al juego, Reiniciar, Volver al inicio y Salir del juego están siempre al pie de las opciones.
+- En las opciones del juego, Sistema, Volver al inicio cierra el juego y abre la primera pantalla.
+- Jugar vuelve a funcionar después de Salir del juego.
+- Buscar opciones encuentra un ajuste por su nombre, en inglés o en español.
+- Cambiado por ti lista los ajustes que cambiaste, cada uno con su vuelta al valor de fábrica.
+- Las opciones de Heavenfall son una sección propia, la primera de las opciones.
+- Tiene el Modo de pantalla única, el tamaño del HUD (100 a 60 %), Equipo superpuesto, la Gramola y los Trucos.
+- Equipo superpuesto, la Gramola y los Trucos cambian al siguiente arranque del juego, sin armar nada.
+- También activa o desactiva el desbloqueo por rango, el Intercambio, la comodidad, la música de MH XX y Saltar el prólogo.
+- La sección Heavenfall va por grupos, y cada grupo de Ajustes del mod tiene su propia página.
+- Esas páginas tienen las filas de Ajustes del mod del juego; un cambio ahí llega a todos los personajes.
+- El Modo de pantalla única y el tamaño del HUD usan otra versión del mod, que prepara "Aplicar tus opciones de Heavenfall".
+- Mods y trucos se llama Mods mientras Heavenfall está instalado.
+- Los ajustes de la app que Heavenfall también tiene ya no están en las opciones; deciden los de Heavenfall.
+- La página de códigos de trucos de la app se oculta mientras Heavenfall está instalado.
+- Con Heavenfall, la palanca derecha es la palanca C del juego: funcionan la rueda de objetos y Better Camera.
+- La patada de la app en ZR ya no está, así que el Menú radial de Heavenfall funciona en ZR.
+- El botón Patada de los controles táctiles es un botón ZR.
+- En los menús del juego, ZL llega al juego, así que funciona el filtro Míos de Equipo superpuesto.
+- La caja de suministros espera o no según Suministro sin espera de Heavenfall.
+- El editor de los controles táctiles ya no coloca el mapa: lo hace Diseño del HUD de Heavenfall.
+- Con Ocultar barra (L) de Heavenfall activado, los controles táctiles no tienen barra de objetos.
+- Con un HUD de Heavenfall más pequeño, la zona táctil de la barra de objetos se ajusta desde el principio.
+- Tocar el icono del monstruo lo fija, como en la pantalla táctil de la 3DS.
+- La ayuda de Efectos dice que el Brillo de perfeccionamiento de Heavenfall se va con los efectos.
+- En pantallas de móvil anchas, el icono del monstruo fijado queda junto a la barra de objetos.
+- En móviles Adreno con drivers de GPU antiguos, el juego va más rápido (de un 6 a un 10 % en un Galaxy A52s).
 - El contador de FPS está en la primera página de Gráficos y sonido.
+- El anillo de fijar objetivo tiene su propio interruptor (Controles).
 - Más va en tres grupos: Tu partida, Juego y mod, y App.
 - Más tiene Importar partida, Exportar partida, Carpeta de la partida, y DLC y misiones de evento.
 - Importar partida guarda la partida que tenías; Más, Deshacer la importación, la devuelve.
 - Se pueden importar partidas del juego europeo.
 - Una entrada de Más que no se puede usar ahora dice por qué.
-- Opciones salió de Más: la primera pantalla tiene su propio botón.
 - Más y las opciones comparten un solo ajuste de idioma.
 - En las opciones, Crear el código del juego y Carpeta del juego abren los de la primera pantalla.
-- Si una instalación o un armado falla, Compartir el registro está justo debajo del motivo.
-
-### 1.1.0
-
-- Opciones se abre desde la primera pantalla y desde Más, sin arrancar el juego.
-- En las opciones del juego, Sistema, Volver al inicio cierra el juego y abre la primera pantalla.
-- Jugar vuelve a funcionar después de Salir del juego.
-- Buscar opciones encuentra un ajuste por su nombre, en inglés o en español.
-- Cambiado por ti lista los ajustes que cambiaste, cada uno con su vuelta al valor de fábrica.
-- Una página Heavenfall tiene el Modo de pantalla única, el tamaño del HUD (100 a 60 %), Equipo superpuesto, la Gramola y los Trucos.
-- Equipo superpuesto, la Gramola y los Trucos cambian al siguiente arranque del juego, sin armar nada.
-- También activa o desactiva el desbloqueo por rango, el Intercambio, la comodidad, la música de MH XX y Saltar el prólogo.
-- Su página Mod Settings tiene las filas de Mod Settings del juego; un cambio ahí llega a todos los personajes.
-- El Modo de pantalla única y el tamaño del HUD usan otra versión del mod, que prepara "Aplicar tus opciones de Heavenfall".
-- Los ajustes de la app que Heavenfall también tiene salen en gris y dicen dónde los pone Heavenfall.
-- Con Heavenfall, la palanca derecha es la palanca C del juego: funcionan la rueda de objetos y Better Camera.
-- En pantallas de móvil anchas, el icono del monstruo fijado queda junto a la barra de objetos.
-- En móviles Adreno con drivers de GPU antiguos, el juego va más rápido (de un 6 a un 10 % en un Galaxy A52s).
-- La página de códigos de trucos de la app se oculta mientras Heavenfall está instalado.
-- El anillo de fijar objetivo tiene su propio interruptor (Controles).
 - "Saltar esta actualización" deja lo que tienes; la primera pantalla dice antes lo que cuesta una actualización.
 - Una actualización saltada vuelve con una más nueva, o con Más, Buscar actualizaciones.
 - Controles, Mando, abre la página de Bluetooth de Android y lista los mandos conectados.
@@ -854,6 +863,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Un armado que el teléfono detiene, por ejemplo desde las apps recientes, sigue solo al abrir la app.
 - Antes del primer armado, la app pide una vez funcionar sin límites de batería.
 - En teléfonos que cierran las apps quitadas de recientes, un consejo dice fijar Heavenfall ahí.
+- Si una instalación o un armado falla, Compartir el registro está justo debajo del motivo.
 - Compartir registro lleva los tres últimos armados y reconoce la app oficial.
 
 ### 1.0.1

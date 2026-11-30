@@ -11,6 +11,7 @@
 #include <mutex>
 #include <thread>
 
+#include "heavenfall_options.h"
 #include "hooks.h"
 #include "mh4n/registry.h"
 #include "mh4n/runtime.h"
@@ -27,6 +28,7 @@ Live g_live;              // the panel's copy
 Requests g_asked;         // what the mailbox holds
 bool g_on = false;        // the mod and its rows: the frames read the mailbox
 Rows g_rows;              // (its signature: a save made for other rows is not the mailbox's)
+hfopt::Options g_switches;  // the app's switches as the game read them at its start (live_acting_place)
 
 // hfmodset's writer: off the game's thread (a file beside the save), the newest zone only
 std::mutex g_write_mutex;
@@ -134,6 +136,7 @@ void Start(mh4n::Runtime& rt) {
         std::lock_guard lock(g_mutex);
         g_rows = std::move(rows);
         g_asked = asked;
+        g_switches = hfopt::read(hfopt::options_path());
         g_on = true;
     }
     rt.OnFrame(Frame);
@@ -150,6 +153,17 @@ Live live_snapshot() {
 void live_set(const Requests& q) {
     std::lock_guard lock(g_mutex);
     if (g_on && q.signature == g_rows.signature) g_asked = q;
+}
+
+int live_acting_place(const std::string& id) {
+    std::lock_guard lock(g_mutex);
+    if (!g_on || !g_live.character) return -1;
+    const hfopt::Options& o = g_switches;
+    return acting_place(g_rows, id, g_live.zone.data(), [&o](const std::string& key) {
+        return key == "cheats" ? o.cheats : key == "quality_of_life" ? o.quality_of_life
+                                          : key == "layered_gear"   ? o.layered_gear
+                                                                    : false;
+    });
 }
 
 }  // namespace hfms

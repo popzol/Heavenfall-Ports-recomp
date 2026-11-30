@@ -37,7 +37,7 @@ void SetShownWidth(float fraction);
 /// Changes one of the options above while the game runs (the runner's --set, for tests: one
 /// player of a session at another frame rate once everyone is in, say; the app's in-game
 /// menu). Only options that the hooks read as the game runs can change: fps, refresh_rate,
-/// dither, render_flags_set, render_flags_clear, kick, target, skip, skip_panel, skip_hint,
+/// dither, render_flags_set, render_flags_clear, target, skip, skip_panel, skip_hint,
 /// touch_overlay, quest_overlay, target_overlay (these redo the screen layout at once),
 /// hud_edges, single_screen, the screen filters (bloom, motion_blur, depth_of_field, radial_blur, haze) and
 /// the trace_* options. Call it on the emulation thread. Returns false for any other key.
@@ -83,14 +83,14 @@ void AddCameraTurn(float yaw_degrees, float pitch_degrees);
 bool CameraTurnActive();
 // BEGIN heavenfall (B187)
 /// Whether the game's Circle Pad Pro option is off but Heavenfall made the game start its extra pad anyway (the C-stick); the app
-/// then keeps ZL and ZR out of the game (yield_table.h TriggerToGame).
+/// then keeps ZL out of the game while the hunter is played (yield_table.h TriggerToGame).
 bool ExtraPadForced();
 // END heavenfall
 /// A turn not taken yet is dropped (the mouse stopped being the camera).
 void ClearCameraTurn();
 
-/// The app's ZL and ZR held (a controller's triggers, the touch controls' kick and target buttons), for the port's
-/// own buttons (kick, target, skip, skip_end): the game reads ZL and ZR only from the Circle Pad Pro, with its option
+/// The app's ZL and ZR held (a controller's triggers, the touch controls' ZR and target buttons), for the port's
+/// own buttons (target, skip, skip_end): the game reads ZL and ZR only from the Circle Pad Pro, with its option
 /// on, and without it these are how the port's buttons see them. The game's own use of them is unchanged. Any thread.
 void SetHostTriggers(bool zl, bool zr);
 
@@ -116,6 +116,9 @@ void HoldItemBarOpen(bool open);
 /// touch screen's panel does with a tap (one monster: on and off; two: the first, the second, off). In a hunt, at the
 /// next frame. Any thread.
 void TapTargetCamera();
+/// heavenfall: the HUD size Heavenfall's installed variant draws at (0.6 to 1; 1 or 0: the game's own), before the game
+/// starts: the HUD parts' boxes (the item bar's touch zone among them) start at it, as a drawn target face would tell
+void SetModHudSize(float size);
 
 /// The parts of the hunting HUD the player can move (the app's layout editor; hud_<key> = dx dy in mh4u.ini, top-screen
 /// pixels to the right and down): the clock, the health and stamina bars, the sharpness, the name plates, the area's

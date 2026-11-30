@@ -14,7 +14,7 @@
 //   InvertX, InvertY = on|off      the camera's turn the other way, across or up and down
 //   R3          = lockon|L|ZL|ZR|off  the right stick's click: the lock-on (the touch controls', [Controls] LockOn), the
 //                                  camera behind the hunter or to the target (L), the target camera (ZL, the port's
-//                                  target button), the kick (ZR), nothing
+//                                  target button), ZR, nothing
 //   Deadzone    = 0..30            the sticks' dead zone, % of their reach (10)
 //   Combo1Pad .. Combo15Pad = None|L3|R3|Select|Guide|Misc|Paddle1..Paddle4|Touchpad|A|B|X|Y|L|R|ZL|ZR|Start|Up|Down|
 //                            Left|Right|Raw<i>

@@ -183,7 +183,7 @@ const TouchButton TOUCH_BUTTONS[] = {
     {"guard", "Guard / dash (R)", true, 0},         {"guard_slide", "Keep guarding while sliding", false, 0},
     {"slide_both", "Slide between buttons: both pressed", true, 0},  // (1.0.1: touch.cpp slide_group)
     {"sheathe", "Sheathe (Y)", true, 0},
-    {"zr", "Kick (ZR)", true, 0},                   {"zl", "Target (ZL)", true, 0},
+    {"zr", "ZR", true, 0},                          {"zl", "Target (ZL)", true, 0},
     {"l", "Camera (L)", true, 0},                   {"lock_on", "Lock-on button", true, 0},
     {"map_button", "Map button", true, 0},  // (1.0.2: shows and hides the map on the main screen)
     {"weapon_tree", "Weapon tree button", true, 0},  // (1.0.2: the Smithy's, after the Lock-on button's as in the MHGU port)
@@ -210,7 +210,7 @@ struct Draft {
     // mh4u.ini (game_options.h), as the file has them
     std::string fps, steady, widescreen, hud_edges, bloom, motion_blur, depth_of_field, radial_blur, haze, dither, antialiasing, fov;
     std::string hud_size;  // (1.0.2: mh4u.ini hud_size, the HUD's size in percent, 60 to 100)
-    std::string kick, target, skip, skip_end, skip_end_hold;
+    std::string target, skip, skip_end, skip_end_hold;  // (no kick: Heavenfall's is SELECT, by the game's START)
     std::string gather_all;  // (Gameplay, Gathering: a gather gives all the point had left, mh4n gather.cpp, 1.0.1)
     std::string net_sync;    // (Multiplayer: wait for a player who stalls, mh4n netsync_native.h, 1.0.2)
     std::string qol_gather, qol_flex, qol_sharpen, qol_rewards;  // (the Cheats page's comforts: hooks.cpp Qol*)
@@ -358,7 +358,7 @@ Draft defaults() {
     d.dither = render_scale_used(d.scale, d.adreno_fix) > 1 ? "off" : "on";  // (a grid above 1x)
     d.antialiasing = "on", d.fov = "1";
     d.steady = "off";
-    d.kick = "ZR", d.target = "ZL", d.skip = "ZR", d.skip_end = "ZL+ZR", d.skip_end_hold = "1.0";
+    d.target = "ZL", d.skip = "ZR", d.skip_end = "ZL+ZR", d.skip_end_hold = "1.0";
     d.gather_all = "off";
     d.net_sync = "off";
     d.qol_gather = d.qol_flex = d.qol_sharpen = d.qol_rewards = "off";
@@ -427,7 +427,8 @@ struct Row;
 void control_profile_row(std::vector<Row>& r);  // (the Controls tab's link to the control profiles: further down)
 void button_images_row(std::vector<Row>& r);    // (...and to the buttons' pictures)
 void keyboard_mouse_rows(std::vector<Row>& r);   // (S14: the keyboard and the mouse, further down)
-void yield_mark(std::vector<Row>& rows, size_t from);  // heavenfall: grey the rows Heavenfall's code mod sets (settings_yield.inc)
+void yield_drop(std::vector<Row>& rows, size_t from);  // heavenfall: leave out the rows Heavenfall sets (settings_yield.inc)
+void drop_empty_headers(std::vector<Row>& rows);       // heavenfall: and a header left with no row
 struct Row {
     std::string id, title, value;
     std::string key, help;  // its option's name (the explanation: HELP), or an explanation of its own
@@ -614,12 +615,12 @@ bool menu_page(const char* id, const char* title, const char* parent, int order,
 }
 bool menu_entry(const char* page, int order, std::function<void(std::vector<Row>&)> rows, std::function<void()> reset = {},
                 std::function<bool()> shown = {}) {
-    // BEGIN heavenfall: the rows Heavenfall's code mod sets are greyed (settings_yield.inc)
+    // BEGIN heavenfall: the rows Heavenfall sets are left out: the app works only with it (settings_yield.inc)
     menu_entries().push_back({page, order,
                               [inner = std::move(rows)](std::vector<Row>& r) {
                                   const size_t from = r.size();
                                   inner(r);
-                                  yield_mark(r, from);
+                                  yield_drop(r, from);
                               },
                               std::move(reset), std::move(shown)});
     // END heavenfall
@@ -1001,7 +1002,6 @@ Draft load() {
     d.haze = game_option_get("haze", f.haze);
     d.antialiasing = game_option_get("antialiasing", f.antialiasing);
     d.fov = game_option_get("fov", f.fov);
-    d.kick = game_option_get("kick", f.kick);
     d.target = game_option_get("target", f.target);
     d.skip = game_option_get("skip", f.skip);
     d.skip_end = game_option_get("skip_end", f.skip_end);
@@ -1230,7 +1230,7 @@ bool save() {
         {"bloom", &Draft::bloom},   {"motion_blur", &Draft::motion_blur}, {"depth_of_field", &Draft::depth_of_field},
         {"radial_blur", &Draft::radial_blur}, {"haze", &Draft::haze},     {"dither", &Draft::dither},
         {"antialiasing", &Draft::antialiasing}, {"fov", &Draft::fov},
-        {"kick", &Draft::kick},     {"target", &Draft::target},           {"skip", &Draft::skip},
+        {"target", &Draft::target},           {"skip", &Draft::skip},
         {"skip_end", &Draft::skip_end}, {"skip_end_hold", &Draft::skip_end_hold},
         {"gather_all", &Draft::gather_all},
         {"net_sync", &Draft::net_sync},
@@ -1751,10 +1751,11 @@ void effects_row(std::vector<Row>& r) {
     add_switch(r, "effects", en_es("Effects", "Efectos"), &s.draft.effects, "effects");
     r.back().help = en_es(
         "The game's particle effects: hits, sparks, fire, breath, dust, rain, the glow of a charged attack. Off: faster where "
-        "there are many of them on a weak phone, but the effects that warn of a monster's attack go too. It applies at once.",
+        "there are many of them on a weak phone, but the effects that warn of a monster's attack go too, and so does "
+        "Heavenfall's Honing Glow. It applies at once.",
         "Los efectos de partículas del juego: golpes, chispas, fuego, alientos, polvo, lluvia, el brillo de un ataque "
         "cargado. Apagados: más rápido donde hay muchos, en un teléfono débil, pero también desaparecen los efectos que "
-        "avisan del ataque de un monstruo. Se aplica al momento.");
+        "avisan del ataque de un monstruo, y el Brillo de perfeccionamiento de Heavenfall. Se aplica al momento.");
 }
 void reset_effects() { s.draft.effects = defaults().effects; }
 // The gfx group's places (MENU.md 3.2): Effects on Graphics & Audio, Clear shader cache on Advanced (an action: the mark
@@ -3714,7 +3715,7 @@ void reset_controls_pad_40() {
 }
 MENU_ENTRY("controls/pad", 40, rows_controls_pad_40, reset_controls_pad_40);
 void rows_controls_pad_80(std::vector<Row>& r) {
-    add_choice(r, "pad.r3", "Right stick click", s.draft.r3, {tr("Lock-on"), tr("Camera (L)"), tr("Target (ZL)"), tr("Kick (ZR)"), tr("Off")},
+    add_choice(r, "pad.r3", "Right stick click", s.draft.r3, {tr("Lock-on"), tr("Camera (L)"), tr("Target (ZL)"), "ZR", tr("Off")},
                [](int v) { s.draft.r3 = v; }, "R3");
     add_choice(r, "pad.town", "Town actions button", s.draft.town, {"SELECT", tr("Left stick click"), tr("Right stick click"), tr("Off")},
                [](int v) { s.draft.town = v; }, "TownMenu");
@@ -4187,13 +4188,12 @@ MENU_ENTRY("graphics/advanced", 55, rows_graphics_advanced_70, reset_graphics_ad
 // ---- Gameplay
 void rows_gameplay_10(std::vector<Row>& r) {
     Draft& c = s.draft;
-    add_button(r, "kick", "Kick button", &c.kick, "kick", BUTTON_KEYS, (int)std::size(BUTTON_KEYS));
     add_button(r, "target", "Target camera button", &c.target, "target", BUTTON_KEYS, (int)std::size(BUTTON_KEYS));
     add_button(r, "skip", "Skip button", &c.skip, "skip", BUTTON_KEYS, (int)std::size(BUTTON_KEYS));
 }
 void reset_gameplay_10() {
     Draft f = defaults();
-    s.draft.kick = f.kick, s.draft.target = f.target, s.draft.skip = f.skip;
+    s.draft.target = f.target, s.draft.skip = f.skip;
 }
 MENU_ENTRY("gameplay", 10, rows_gameplay_10, reset_gameplay_10);
 // 1.0.1, the owner's idea: one gather at a gathering point, or one carve, gives everything it had left at once (mh4n
@@ -4387,7 +4387,7 @@ std::string hf_installed_variant() {
     if (!read_at || now - read_at > 2000) variant = hfopt::installed_variant_now(), read_at = now;
     return variant;
 }
-void hf_grey(Row& r) {  // (as yield_mark's: a row that has no effect now)
+void hf_grey(Row& r) {  // (a greyed row: one that has no effect now)
     r.enabled = false, r.cold = false;
     r.toggle = -1, r.number = false, r.menu = false, r.arrow = false;
     r.adjust = nullptr, r.activate = nullptr, r.slide = nullptr;
@@ -4874,11 +4874,17 @@ bool entry_shown(const MenuEntry& e) {
     if (g_options_only && optlogic::hidden_entry(e.page, e.order)) return false;  // (Home's Options: what needs the game)
     return !e.shown || e.shown();
 }
+// (heavenfall) Whether an entry has rows left: one whose rows were all Heavenfall's has none (settings_yield.inc)
+bool entry_has_rows(const MenuEntry& e) {
+    std::vector<Row> r;
+    e.rows(r);
+    return !r.empty();
+}
 // A page with something on it: an entry that shows, or a page under it that has (its row: none on an empty one)
 bool page_live(const std::string& id) {
     if (g_options_only && optlogic::hidden_page(id)) return false;
     for (const MenuEntry& e : menu_entries())
-        if (id == e.page && entry_shown(e)) return true;
+        if (id == e.page && entry_shown(e) && entry_has_rows(e)) return true;
     for (const MenuPage& p : menu_pages())
         if (id == p.parent && (!p.shown || p.shown()) && page_live(p.id)) return true;
     return false;
@@ -4927,6 +4933,7 @@ std::vector<Row> page_rows(const std::string& id) {
     }
     if (g_options_only)  // (Home's Options: the rows that need the game or restart the app)
         r.erase(std::remove_if(r.begin(), r.end(), [](const Row& row) { return optlogic::hidden_row(row.id); }), r.end());
+    drop_empty_headers(r);  // (heavenfall: a header whose rows were all Heavenfall's)
     return r;
 }
 #include "settings_find.inc"  // (Search options, Changed by you, and what Home's Options leaves out)
@@ -5484,7 +5491,7 @@ std::vector<Row> rows_for_view(bool* open) {
                 row.value = tr(on ? "On" : "Off");
                 row.toggle = on;
                 r.push_back(std::move(row));
-                yield_mark(r, r.size() - 1);  // heavenfall: the weapon tree's button yields to Heavenfall's Smithy View
+                yield_drop(r, r.size() - 1);  // heavenfall: the weapon tree's button is Heavenfall's Smithy View's
             }
         }
         header(r, "tc.head", tr("Combined buttons"));
@@ -5788,8 +5795,8 @@ const Help HELP[] = {
      "La cámara gira al revés al mover la palanca derecha a la izquierda o a la derecha."},
     {"InvertY", "The camera turns the other way when the right stick goes up or down.",
      "La cámara gira al revés al mover la palanca derecha arriba o abajo."},
-    {"R3", "What clicking the right stick does. Lock-on: the camera keeps turning to the monster (with Lock-on on, above). Camera (L): the camera behind the hunter, or to the monster with the target camera on. Target (ZL): the port's target button (Gameplay tab). Kick (ZR): the kick.",
-     "Qué hace apretar la palanca derecha. Fijar objetivo: la cámara sigue girando hacia el monstruo (con Fijar objetivo activado, arriba). Cámara (L): la cámara detrás del cazador, o hacia el monstruo con la cámara de objetivo activada. Objetivo (ZL): el botón de objetivo del port (pestaña Juego). Patada (ZR): la patada."},
+    {"R3", "What clicking the right stick does. Lock-on: the camera keeps turning to the monster (with Lock-on on, above). Camera (L): the camera behind the hunter, or to the monster with the target camera on. Target (ZL): the port's target button (Gameplay tab). ZR: the game's ZR (with L held, Heavenfall's item wheel when its trigger is ZR).",
+     "Qué hace apretar la palanca derecha. Fijar objetivo: la cámara sigue girando hacia el monstruo (con Fijar objetivo activado, arriba). Cámara (L): la cámara detrás del cazador, o hacia el monstruo con la cámara de objetivo activada. Objetivo (ZL): el botón de objetivo del port (pestaña Juego). ZR: el ZR del juego (con L, la rueda de objetos de Heavenfall cuando su activación es ZR)."},
     {"TownMenu", "The controller's button for the town's actions that only the touch screen had: Guild Cards, Gestures, Friends and Hunters for Hire. In a town, while the hunter walks, it opens their list (the D-pad or the stick moves, A chooses, B closes). SELECT's own use in a town (the touch screen's Customize Panels) is left out while it is SELECT.",
      "El botón del mando para las acciones del pueblo que solo tenía la pantalla táctil: Tarjetas del Gremio, Gestos, Amigos y Cazadores de alquiler. En un pueblo, mientras el cazador camina, abre su lista (la cruceta o la palanca mueven, A elige, B cierra). Mientras sea SELECT, su uso propio en el pueblo (Personalizar paneles de la pantalla táctil) queda fuera."},
     {"Deadzone", "How far a stick has to move before it counts. More if your controller's sticks drift; less to feel the smallest movement.",
@@ -5835,8 +5842,6 @@ const Help HELP[] = {
      "Las pestañas L y R sobre el pad de menú, que pasan las páginas de los menús. Desactivado: el pad de menú sin ellas."},
     {"show_menu_dpad", "While a menu of the game's is open, a small pad under your right thumb moves its cursor, with L and R above it to turn the pages (and a small SELECT below it while SELECT in hunts is off). The movement stick moves the cursor too, in the menus that read it. If the pad covers a combined button, move it with Customize controls and HUD. Off: no pad in the menus; a drag on the screen moves their cursor, and the movement stick in the menus that read it.",
      "Mientras hay un menú del juego abierto, un pad chico bajo el pulgar derecho mueve su cursor, con L y R encima para pasar las páginas (y un SELECT chico debajo mientras SELECT en cacerías está desactivado). La palanca de movimiento también mueve el cursor, en los menús que la leen. Si el pad tapa un botón combinado, muévelo con Personalizar controles y HUD. Desactivado: no hay pad en los menús; arrastrar el dedo por la pantalla mueve su cursor, y la palanca de movimiento en los menús que la leen."},
-    {"kick", "A button for the kick, which on a 3DS only the touch screen's panel does. The touch controls' kick button is ZR.",
-     "Un botón para la patada, que en la 3DS solo hace el panel de la pantalla táctil. El botón de patada de los controles táctiles es ZR."},
     {"target", "A button for the target camera panel: a press puts the camera on the monster, or goes through the large monsters and then off. L then turns the camera to it.",
      "Un botón para el panel de la cámara de objetivo: una pulsación fija la cámara en el monstruo, o pasa por los monstruos grandes y después se apaga. Luego L gira la cámara hacia él."},
     {"skip", "Once a quest is complete, this button taps the touch screen's Skip, which skips the scene of the monster's end.",

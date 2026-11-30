@@ -584,6 +584,20 @@ inline bool shows(const std::vector<std::string>& needs, On on) {
     return true;
 }
 
+// The place option `id` has in the game for the character of `zone`: its choice, else its row's default (a zone that is
+// not the mod's: the default); the first value, the game's own, while a switch its row needs is off (`on` answers by key);
+// -1 when the rows have no such option
+template <typename On>
+inline int acting_place(const Rows& r, const std::string& id, const uint8_t* zone, On on) {
+    for (const Item* item : r.by_slot) {
+        if (!item || item->id != id || item->slot >= kOptions) continue;
+        if (!shows(item->needs, on)) return 0;
+        const int p = zone_place(r, *item, zone);
+        return p >= 0 ? p : item->def;
+    }
+    return -1;
+}
+
 // ---------------------------------------------------------------- the files
 inline bool read_bytes(const std::string& path, std::vector<uint8_t>* out, size_t most) {
     std::FILE* f = std::fopen(path.c_str(), "rb");
@@ -693,5 +707,8 @@ struct Live {
 Live live_snapshot();
 // The requests the mailbox holds from now on (a save of the page, written in hfmodreq too)
 void live_set(const Requests& q);
+// The place option `id` has in the game for the character in play (acting_place, with the app's switches as the game
+// read them at its start); -1 with no character, no mailbox or no such option
+int live_acting_place(const std::string& id);
 
 }  // namespace hfms

@@ -41,7 +41,7 @@ constexpr const char* kSingleScreenDefault = "on";
 void first_run_write(const std::string& ini_path, const FirstRunDevice& device);
 
 // Every later start: a key the settings panel shows with the app's default (settings_panel.cpp defaults) but that the hooks
-// read otherwise when it is missing (fps: the game's own 30; widescreen, kick and target: off) is added to the app's own
+// read otherwise when it is missing (fps: the game's own 30; widescreen and target: off) is added to the app's own
 // mh4u.ini with the app's default, so that the panel shows what runs. Only a file the app wrote (its first line says so):
 // the PC port's mh4u.ini or a test's is left as it is, and a key that is there is never changed.
 void first_run_fill(const std::string& ini_path);

@@ -752,6 +752,8 @@ int main(int argc, char* argv[]) {
                                            [](const mh4n::mods::Mod& m) { return m.code && !content_mod_is_launcher(m.name); });
             menus_on_top = hfopt::menus_on_top(other, heavenfall_mod, hfopt::installed_variant_now());
             if (heavenfall_mod) Logf("Heavenfall's variant: \"%s\", menus on the top screen: %d", hfopt::installed_variant_now().c_str(), menus_on_top);
+            // (the HUD size it draws at: the item bar's touch zone fits a smaller bar from the start)
+            if (heavenfall_mod) Port::Hooks::SetModHudSize(hfopt::variant_hud_size(hfopt::installed_variant_now()) / 100.0f);
         }
         Port::Yield::SetOn(heavenfall_mod);                   // heavenfall: before the options are read (Hooks Install)
         // BEGIN heavenfall: Mod Settings in the app (heavenfall_modset.h): the launcher's mod folder holds the rows file,
@@ -1194,12 +1196,14 @@ int main(int argc, char* argv[]) {
         in.cstick_y = ui_cstick ? ui.cstick_y : pad.cstick_y;
         in.zl = pad.zl || ui.zl;
         in.zr = pad.zr || ui.zr;
-        // (the port's kick, target and skip buttons see ZL and ZR even with the game's Circle Pad Pro option off)
+        // (the port's target and skip buttons see ZL and ZR even with the game's Circle Pad Pro option off)
         Port::Hooks::SetHostTriggers(in.zl, in.zr);
         // BEGIN heavenfall (B187): with the game's Circle Pad Pro option off and Heavenfall on, the game starts its extra pad for the
-        // C-stick (yield_table.h); ZL and ZR stay the port's own, as they were with the extra pad off
-        in.zl = Port::Yield::TriggerToGame(in.zl, Port::Hooks::ExtraPadForced());
-        in.zr = Port::Yield::TriggerToGame(in.zr, Port::Hooks::ExtraPadForced());
+        // C-stick (yield_table.h); ZL stays the port's own (its target button) while the hunter is played and reaches the game in
+        // its menus (Heavenfall's Layered Gear's owned plate), ZR reaches the game (Heavenfall's wheel)
+        const bool game_menu = Port::Hooks::CurrentGameState().menu == 1;
+        in.zl = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZL, in.zl, Port::Hooks::ExtraPadForced(), game_menu);
+        in.zr = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZR, in.zr, Port::Hooks::ExtraPadForced(), game_menu);
         // END heavenfall
         const float yaw = ui.cam_yaw + pad.cam_yaw, pitch = ui.cam_pitch + pad.cam_pitch;
         if (yaw != 0 || pitch != 0) {

@@ -36,13 +36,11 @@ quest_overlay = map
 # the touch screen's scale, on 12 at 100 30 = 12% of the window's height, placed as above; off
 target_overlay = on
 
-# buttons for the kick and the target camera, touch-screen panels on a 3DS
+# a button for the target camera, a touch-screen panel on a 3DS
 # (A B X Y L R ZL ZR START UP DOWN LEFT RIGHT; ZL and ZR are a controller's triggers)
-kick = ZR
 target = ZL
 # a button for the touch screen's Skip, which replaces the kick button once a quest is
-# complete and skips the scene of the monster's end (the kick does nothing then, so ZR suits
-# both); buttons held together for skip_end_hold seconds to end the wait before the return,
+# complete and skips the scene of the monster's end; buttons held together for skip_end_hold seconds to end the wait before the return,
 # the carving time, as if it had run out (online, once every player with the port has held
 # them; the screen says who hasn't); skip_hint: lines on the screen say which keys do what
 # (on, flash or off)
