@@ -73,6 +73,9 @@
 #include "gpu/native/scaled_screens.h"
 #include "gpu/native/provider_select.h"
 #include "gpu/native/vertex_input.h"
+// BEGIN heavenfall: B248
+#include "gpu/native/hf_screen_pingpong.h"
+// END heavenfall
 #include "gpu/pica/command_processor.h"
 #include "gpu/shader/vertex_shader.h"
 #include "gpu/texture/async_decode.h"
@@ -5592,6 +5595,11 @@ private:
         if (!enabled || AbOff() || s.draw == nullptr || s.scale != t.scale || t.depth || t.shadow || !ReplacesColour(s, false)) {
             return std::nullopt;
         }
+        // BEGIN heavenfall: B248, the top screen's target at 1x samples its twin instead (hf_screen_pingpong.h)
+        if (!hf::PingPongAllowed(t.screen != nullptr, t.scale, hf::ScreenPingPong1xAsBefore())) {
+            return std::nullopt;
+        }
+        // END heavenfall
         return CoveredBox(s, t);
     }
 
