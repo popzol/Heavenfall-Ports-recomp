@@ -16,7 +16,13 @@
 
 namespace Port::HudFace {
 
-constexpr float FACE_SCALE = 0.6f;         // the face's size against the touch screen's, at the HUD size 1
+// The layout object hashes (the CRC-32 of the name, hooks.cpp LayoutNameHash) of the mod's copy of ui601 on the top screen
+// that the target part is made of: the face's group and the lock mark's, which target_face.c puts at the same place.
+constexpr unsigned PANEL00 = 0x42A3E03Du;  // ui601_panel00
+constexpr unsigned TARGET00 = 0xFEF62AB1u; // ui601_target00
+constexpr unsigned TARGET_GROUPS[] = {PANEL00, TARGET00};
+
+constexpr float FACE_SCALE = 0.6f;        // the face's size against the touch screen's, at the HUD size 1
 constexpr float FACE_RIGHT_GAP = 144.0f;   // its right edge from the screen's right edge, at the HUD size 1
 constexpr float ITEM_ICON_Y = -87.0f;      // the layout y of the selected item's icon, at the HUD size 1
 constexpr float FACE_ART = 40.0f * 1.2f;   // the face's side before the scale
@@ -66,12 +72,14 @@ inline float EdgeMove(int side, float rows) {
     return rows > 2 * HALF_WIDTH ? static_cast<float>(side) * (rows - 2 * HALF_WIDTH) / 2.0f : 0.0f;
 }
 
-/// The side of the picture the target part keeps to: with the mod's face drawn (`mod_size` its HUD size, ModScale; 0 none
-/// seen), the right one, the item bar's, since the mod's anchor for the face is the bottom right and a face left in the
-/// HUD's 400 pixels sits as far from the bar as the picture is wider (B202); the old single-screen mod's, at the top right,
-/// stays where the game puts it (0).
+/// The side of the picture the target part (TARGET_GROUPS: the face and the lock mark over it, one place for both) keeps
+/// to: 0, where the game and the mod put it in the HUD's 400 pixels, with the mod's face drawn (`mod_size` its HUD size,
+/// ModScale; 0 none seen) or not (the old single-screen mod's, at the top right). B202 sent the mod's face to the item
+/// bar's side (1) and moved the face's group alone, so on a wide picture the lock mark was left behind in the 400 (B285);
+/// the user chose the mark's place for both (2026-12-01). The one line to change to bring both beside the bar again.
 inline int FaceSide(float mod_size) {
-    return mod_size != 0.0f ? 1 : 0;
+    (void)mod_size;
+    return 0;
 }
 
 }  // namespace Port::HudFace
