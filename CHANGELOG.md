@@ -38,6 +38,7 @@
 - The Effects help says Heavenfall's Honing Glow goes with the effects.
 - On wide phone screens, the locked-on monster's icon stays beside the item bar.
 - On 20:9 phones, the monsters' health bars no longer go under the FPS counter.
+- At the lowest 3D resolution, loading a save no longer shows the picture in coloured blocks.
 - On Adreno phones with older GPU drivers, the game runs faster (6 to 10 % on a Galaxy A52s).
 - Less work for the phone each frame: the game's 3D models are copied once, not every frame.
 - The FPS counter is on the first page of Graphics & Audio.
@@ -870,6 +871,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - La ayuda de Efectos dice que el Brillo de perfeccionamiento de Heavenfall se va con los efectos.
 - En pantallas de móvil anchas, el icono del monstruo fijado queda junto a la barra de objetos.
 - En los móviles 20:9, las barras de vida de los monstruos ya no quedan bajo el contador de FPS.
+- Con la resolución 3D más baja, cargar una partida ya no muestra la imagen en bloques de colores.
 - En móviles Adreno con drivers de GPU antiguos, el juego va más rápido (de un 6 a un 10 % en un Galaxy A52s).
 - Menos trabajo para el móvil en cada fotograma: los modelos 3D del juego se copian una vez, no siempre.
 - El contador de FPS está en la primera página de Gráficos y sonido.
