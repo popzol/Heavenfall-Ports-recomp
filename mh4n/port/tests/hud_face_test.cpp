@@ -133,27 +133,52 @@ void test_the_left_parts_follow_the_mods_hud_size() {
            "layout draws; the game's own size is not for at least one (the bars reached 80 pixels too far)", shrunk && stale);
 }
 
-// B202: the picture the game draws is 536 pixels wide on a 2400 x 1080 phone (wide_render) and the HUD's 400 pixels sit in
-// its middle; hud_edges moves the item bar to the picture's right edge. The mod's face keeps to the item bar (its anchor
-// is the bottom right, core/interface/hud/code_patch.py FACE_ANCHOR), so it takes the same move.
+// B284 (after B202): the picture the game draws is 536 pixels wide on a 2400 x 1080 phone (wide_render) and the HUD's 400
+// pixels sit in its middle; hud_edges moves a part to its side of the picture. The mod puts the face (the group
+// ui601_panel00) and the lock mark over it (ui601_target00) at the same place (core/interface/hud/target_face.c), so the
+// two must take the same move: B202 moved the face alone to the item bar's side and left the mark in the 400, 298 pixels
+// apart on the phone. Both stay in the HUD's 400 pixels, at the mark's place (the user's choice, 2026-12-01).
 constexpr float WIDE_ROWS = 536.0f, NARROW_ROWS = 400.0f;
 
-float gap_to_item_bar(float f, float rows) {
-    const Box face = Port::HudFace::FaceBox(Port::HudFace::GroupX(f), Port::HudFace::GroupY(f), f);
-    const Box bar = Port::HudFace::ScaledToward(STATIC_ITEM_BAR, 400, 240, f);
-    const float face_move = Port::HudFace::EdgeMove(Port::HudFace::FaceSide(f), rows);
-    const float bar_move = Port::HudFace::EdgeMove(1, rows);  // (HUD_SIDE of the item bar)
-    return (bar.x0 + bar_move) - (face.x1 + face_move);
+/// The CRC-32 without its final inversion: the layout name hash (hooks.cpp LayoutNameHash, makeNameKey 0x005ed628).
+unsigned name_hash(const std::string& name) {
+    unsigned crc = 0xFFFFFFFFu;
+    for (const char c : name) {
+        crc ^= static_cast<unsigned char>(c);
+        for (int b = 0; b < 8; ++b) {
+            crc = crc & 1 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+        }
+    }
+    return crc;
 }
 
-void test_the_face_keeps_to_the_item_bar_on_a_wide_picture() {
+bool is_target_group(unsigned hash) {
+    for (const unsigned group : Port::HudFace::TARGET_GROUPS) {
+        if (group == hash) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void test_the_lock_mark_moves_with_the_face() {
+    report("target part: the face's group (ui601_panel00) and the lock mark's (ui601_target00) are both in it, so what moves "
+           "the one moves the other (the face went to the item bar's side and the mark stayed in the 400)",
+           is_target_group(name_hash("ui601_panel00")) && is_target_group(name_hash("ui601_target00")) &&
+               Port::HudFace::PANEL00 == name_hash("ui601_panel00") &&
+               Port::HudFace::TARGET00 == name_hash("ui601_target00") && !is_target_group(name_hash("ui601_panel01")));
+}
+
+void test_the_face_stays_where_its_lock_mark_is_on_a_wide_picture() {
+    // the face takes the lock mark's place: the HUD's 400 pixels, whatever the HUD size of the mod and the picture's width
     bool ok = true;
     for (const FaceCase& c : FACES) {
-        ok = ok && near(gap_to_item_bar(c.f, WIDE_ROWS), gap_to_item_bar(c.f, NARROW_ROWS), 0.01f) &&
-             gap_to_item_bar(c.f, WIDE_ROWS) < 40.0f;
+        for (const float rows : {WIDE_ROWS, 533.0f, 480.0f, NARROW_ROWS}) {
+            ok = ok && Port::HudFace::EdgeMove(Port::HudFace::FaceSide(c.f), rows) == 0.0f;
+        }
     }
-    report("face: on a 536-pixel picture with the HUD at the edges the face stays beside the item bar, as on the console's "
-           "400 (it stayed 68 pixels in, 300 on a 2400-pixel phone, far left of the bar)", ok);
+    report("face: on a wide picture with the HUD at the edges the face stays where its lock mark is, in the HUD's 400 pixels "
+           "(it went 68 pixels, 298 on a 2400-pixel phone, away from the mark)", ok);
 }
 
 void test_the_old_single_screen_target_stays_in_the_middle() {
@@ -178,7 +203,8 @@ int main() {
     test_the_face_is_left_of_the_item_bar();
     test_the_item_bar_follows_the_mods_hud_size();
     test_the_left_parts_follow_the_mods_hud_size();
-    test_the_face_keeps_to_the_item_bar_on_a_wide_picture();
+    test_the_lock_mark_moves_with_the_face();
+    test_the_face_stays_where_its_lock_mark_is_on_a_wide_picture();
     test_the_old_single_screen_target_stays_in_the_middle();
     test_no_edge_move_without_a_wide_picture();
     return failed;

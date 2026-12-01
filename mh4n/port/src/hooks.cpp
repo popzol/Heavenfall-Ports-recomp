@@ -1142,7 +1142,7 @@ constexpr u32 LAYOUT_TOUCH_SCREEN = 7;          //   (7 the touch screen's: view
 //            moved in the layout editor, the map left the hunter's arrow, the monsters and the ivy (ui293a06_l_tsuta)
 //            behind (4u-native #65, an expedition). 4273292C, once in this part, is ui222_point, the expedition's
 //            points log at the left: it stays where the game puts it
-//   target   the target camera on the top screen (the single-screen mod's, 42A3E03D)
+//   target   the target camera on the top screen (the single-screen mod's, 42A3E03D), and Heavenfall's lock mark over its face (FEF62AB1)
 //   items    the item bar: the item selection (1833E2C8), its name (3C598C15), the selected item's count (D329C787,
 //            drawn while the item has one: found on the phone with trace_layout, the box from the screenshots) and,
 //            with a bow or a bowgun, the coating or the ammo above it (18AFCC8C)
@@ -1162,13 +1162,13 @@ constexpr int HUD_CLOCK = 0, HUD_BARS = 1, HUD_SHARPNESS = 2, HUD_PARTY = 3, HUD
 // as before they were parts (at the right edge they would be under the touch controls' right thumb)
 constexpr int HUD_SIDE[HUD_PART_COUNT] = {-1, -1, -1, -1, 0, 0, 1};
 // The HUD size of the mod that draws the target camera's face (NoteTargetFace tells it from where the face is drawn), 0 until
-// a face has been drawn: Heavenfall's face keeps to the item bar (its anchor is the bottom right), so it takes the item bar's
-// side; the old single-screen mod's, at the top right, stays where the game puts it (B202)
+// a face has been drawn. The face and its lock mark are one part, at one side (HudFace::FaceSide: B202 gave the face the item
+// bar's side and left the mark in the 400, B284)
 float mod_hud_size = 0.0f;
 // heavenfall: the HUD size of Heavenfall's installed variant (SetModHudSize, at the game's start; 0: the game's own), which
 // mod_hud_size starts from, so the item bar's touch zone fits a smaller bar before any target face is drawn
 float mod_hud_size_installed = 0.0f;
-/// The side of a wider picture the part keeps to (HUD_SIDE, but the mod's face goes with the item bar).
+/// The side of a wider picture the part keeps to (HUD_SIDE; the target part: HudFace::FaceSide).
 int HudSide(int part) {
     return part == HUD_TARGET ? HudFace::FaceSide(mod_hud_size) : HUD_SIDE[part];
 }
@@ -1194,7 +1194,10 @@ constexpr HudObject HUD_OBJECTS[] = {
     {0x174E41A5, HUD_PARTY, 0, 0, 0, 0},
     {0x892AD406, HUD_PARTY, 0, 0, 0, 0},
     {0, HUD_MAP, 300, 44, 366, 120},  // (the area objects: MapObjectHashes)
-    {0x42A3E03D, HUD_TARGET, 361, 13, 388, 38},  // (where the old single-screen mod drew it: the mod's face is boxed by NoteTargetFace)
+    {HudFace::PANEL00, HUD_TARGET, 361, 13, 388, 38},  // (where the old single-screen mod drew it: the mod's face is boxed by NoteTargetFace)
+    // the mod's lock mark over its face (ui601_target00, at the face's place: target_face.c): in the part, so it goes with
+    // the face (the player's offset, size and Hide, the side) and not left behind in the 400 (B284); no box of its own
+    {HudFace::TARGET00, HUD_TARGET, 0, 0, 0, 0},
     {0x1833E2C8, HUD_ITEMS, 296, 193, 347, 224},
     {0x3C598C15, HUD_ITEMS, 273, 223, 377, 238},
     {0x18AFCC8C, HUD_ITEMS, 269, 179, 389, 192},
@@ -1227,6 +1230,17 @@ constexpr HudObject HUD_OBJECTS[] = {
 constexpr int HUD_OBJECT_COUNT = static_cast<int>(std::size(HUD_OBJECTS));
 constexpr int HUD_MAP_AREA = 15;  // (HUD_OBJECTS' index of the area objects)
 constexpr int HUD_MAP_WHOLE = HUD_OBJECT_COUNT - 1;  // (and of the whole map's)
+constexpr bool TargetGroupsAreTargetObjects() {
+    for (const unsigned group : HudFace::TARGET_GROUPS) {
+        bool found = false;
+        for (const HudObject& o : HUD_OBJECTS) {
+            found = found || (o.hash == group && o.part == HUD_TARGET);
+        }
+        if (!found) return false;
+    }
+    return true;
+}
+static_assert(TargetGroupsAreTargetObjects(), "hud_face.h's TARGET_GROUPS are the target part's objects (B284)");
 static_assert(HUD_OBJECTS[HUD_MAP_AREA].hash == 0 && HUD_OBJECTS[HUD_MAP_AREA].part == HUD_MAP);
 static_assert(HUD_OBJECTS[HUD_MAP_WHOLE].hash == 0 && HUD_OBJECTS[HUD_MAP_WHOLE].part == HUD_MAP);
 
