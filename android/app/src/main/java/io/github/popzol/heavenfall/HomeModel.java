@@ -23,8 +23,11 @@ import java.util.Set;
 public final class HomeModel {
     public enum Storage { NO_PERMISSION, NO_FOLDER, READY }
 
-    /** The game dump, the 1.3.0 update or the MH XX dump as the app found it. */
-    public enum Source { MISSING, ENCRYPTED, WRONG_REGION, WRONG_VERSION, GOOD }
+    /**
+     * The game dump, the 1.3.0 update or the MH XX dump as the app found it. MH4G: the game is Monster Hunter 4G, which
+     * Heavenfall takes on an emulator only (a game's answer only; said as WRONG_VERSION of the other two).
+     */
+    public enum Source { MISSING, ENCRYPTED, WRONG_REGION, WRONG_VERSION, MH4G, GOOD }
 
     /**
      * The code library on the phone: none, not known to be the one the last build left (no record of it, or another
@@ -408,7 +411,8 @@ public final class HomeModel {
     // ---- the setup ----
 
     private static Text problemText(String kind, String subject, Source s) {
-        return new Text("hf_" + kind + "_" + subject + "_" + s.name().toLowerCase(java.util.Locale.ROOT).replace("wrong_", ""));
+        Source said = s == Source.MH4G && !"game".equals(subject) ? Source.WRONG_VERSION : s;   // MH4G: a game's only
+        return new Text("hf_" + kind + "_" + subject + "_" + said.name().toLowerCase(java.util.Locale.ROOT).replace("wrong_", ""));
     }
 
     private static Block sourceBlock(String subject, Source s) {

@@ -230,6 +230,13 @@ void hf_identify(int fd, HfIdentity *id) {
         if (rc == TITLE_OK && dump_romfs_hash(hf_read, NULL, &f, id->revision) == TITLE_OK) id->has_revision = 1;
         return;
     }
+    if (rc == TITLE_E_GAME && title == DUMP_ID_MH4G) {   /* Monster Hunter 4G: a game the screens name (emulator only), */
+        id->rc = TITLE_OK;                               /* never one a set is built from (its region is no set's) */
+        id->kind = HF_KIND_GAME;
+        id->region = REGION_JPN;
+        id->title_id = title;
+        return;
+    }
     id->rc = rc;
     id->kind = HF_KIND_NONE;
     if (rc != TITLE_E_GAME) return;                      /* not a container of a game at all, or unreadable */

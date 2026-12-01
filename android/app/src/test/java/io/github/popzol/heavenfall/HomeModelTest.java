@@ -118,7 +118,7 @@ public class HomeModelTest {
     @Test
     public void gameDumpProblems() {
         String[][] cases = {{"MISSING", "game_missing"}, {"ENCRYPTED", "game_encrypted"}, {"WRONG_REGION", "game_region"},
-                {"WRONG_VERSION", "game_version"}};
+                {"WRONG_VERSION", "game_version"}, {"MH4G", "game_mh4g"}};
         for (String[] c : cases) {
             HomeModel.Input in = good();
             in.installed = null;

@@ -91,6 +91,11 @@ public class DumpScanTest {
         assertEquals(Source.WRONG_REGION, scan("a.3ds").game);
         known.put("a.3ds", game(Identity.Region.OTHER, false));
         assertEquals(Source.WRONG_VERSION, scan("a.3ds").game);
+        known.put("a.3ds", game(Identity.Region.JPN, false));
+        assertEquals("Monster Hunter 4G is named, emulator only", Source.MH4G, scan("a.3ds").game);
+        known.put("b.3ds", game(Identity.Region.EUR, false));
+        assertEquals("the European game's advice first: it is the nearer one", Source.WRONG_REGION,
+                scan("a.3ds", "b.3ds").game);
     }
 
     /** The update: encrypted, another region, another version; an unknown version (a bare NCCH) is not refused. */

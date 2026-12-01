@@ -12,12 +12,13 @@ public final class SourceCheck {
     }
 
     /**
-     * The base game: MH4U's of {@code wantedRegion} ("usa"), decrypted. The European game is WRONG_REGION; MH XX, an
-     * update or any other file is WRONG_VERSION.
+     * The base game: MH4U's of {@code wantedRegion} ("usa"), decrypted. The European game is WRONG_REGION; the Japanese
+     * one, Monster Hunter 4G, MH4G (emulator only); MH XX, an update or any other file is WRONG_VERSION.
      */
     public static Source game(Identity id, String wantedRegion) {
         if (id == null) return Source.MISSING;
         if (id.kind != Identity.Kind.GAME) return Source.WRONG_VERSION;
+        if ("jpn".equals(id.region)) return Source.MH4G;
         if (id.encrypted) return Source.ENCRYPTED;
         return id.region.equals(wantedRegion) ? Source.GOOD : Source.WRONG_REGION;
     }

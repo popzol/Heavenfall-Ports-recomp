@@ -20,7 +20,9 @@ public class NativeIdentitiesTest {
         assertEquals(DumpIdentifier.Identity.Kind.GAME, of(Identity.Kind.GAME, "usa", false, 0).kind);
         assertEquals(DumpIdentifier.Identity.Region.USA, of(Identity.Kind.GAME, "usa", false, 0).region);
         assertEquals(DumpIdentifier.Identity.Region.EUR, of(Identity.Kind.GAME, "eur", false, 0).region);
-        assertEquals(DumpIdentifier.Identity.Region.OTHER, of(Identity.Kind.GAME, "jpn", false, 0).region);
+        // the Japanese game is Monster Hunter 4G (the native layer names it), which the checklist says is emulator only
+        assertEquals(DumpIdentifier.Identity.Region.JPN, of(Identity.Kind.GAME, "jpn", false, 0).region);
+        assertEquals(DumpIdentifier.Identity.Region.OTHER, of(Identity.Kind.GAME, "unknown", false, 0).region);
         assertEquals(DumpIdentifier.Identity.Kind.XX, of(Identity.Kind.XX, "jpn", false, 0).kind);
         assertTrue(of(Identity.Kind.GAME, "usa", true, 0).encrypted);
         assertFalse(of(Identity.Kind.GAME, "usa", false, 0).encrypted);

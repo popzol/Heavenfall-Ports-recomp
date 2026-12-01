@@ -12,7 +12,7 @@ to the mod's first). Run it again only when the writer's format changes; the fix
 
 Files written to the fixtures folder: the dumps, named made_up_<name>.<cxi or cia>.bin (the repository's .gitignore
 drops *.cxi and *.cia, which a made-up dump must not be dropped as; the name also says it is made up): made_up_game.cxi.bin,
-made_up_game_eur.cxi.bin, made_up_update.cia.bin, made_up_update.cxi.bin, made_up_update_eur.cia.bin,
+made_up_game_eur.cxi.bin, made_up_mh4g.cxi.bin, made_up_update.cia.bin, made_up_update.cxi.bin, made_up_update_eur.cia.bin,
 made_up_update_other.cia.bin, made_up_update_locked.cia.bin, made_up_xx.cxi.bin; then junk.bin, the sets (android.hfpatch
 with the shared file shared.hfpack,
 android_xx.hfpatch, format3.hfpatch, set_newer.hfpatch, set_cut.hfpatch, bad_path.hfpatch) and expected.txt:
@@ -102,6 +102,7 @@ def main() -> None:
     make_update(fixtures / "made_up_update_locked.cia.bin", encrypted=True)
     make_update(fixtures / "made_up_update_other.cia.bin", code=blz_compress(UPDATE_PREFIX, UPDATE_TAIL[:-3] + b"abc"))
     make_game(fixtures / "made_up_game_eur.cxi.bin", titles.MH4U_EUR)
+    make_game(fixtures / "made_up_mh4g.cxi.bin", titles.MH4G_JPN)    # Monster Hunter 4G: named, never built
     xx = make_xx(fixtures / "made_up_xx.cxi.bin")
     (fixtures / "junk.bin").write_bytes(b"this is not a game container\n" * 200)
 

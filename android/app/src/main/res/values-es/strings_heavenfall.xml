@@ -71,6 +71,8 @@
     <string name="hf_advice_game_region">Heavenfall necesita el Monster Hunter 4 Ultimate americano.</string>
     <string name="hf_problem_game_version">Esto no es Monster Hunter 4 Ultimate</string>
     <string name="hf_advice_game_version">Elige el Monster Hunter 4 Ultimate americano.</string>
+    <string name="hf_problem_game_mh4g">Monster Hunter 4G solo funciona con Heavenfall en un emulador</string>
+    <string name="hf_advice_game_mh4g">Esta app necesita el Monster Hunter 4 Ultimate americano. Para Monster Hunter 4G, usa el programa de Windows o la web de Heavenfall.</string>
 
     <string name="hf_problem_update_missing">No se encontró la actualización 1.3.0</string>
     <string name="hf_advice_update_missing">Copia en la carpeta la actualización 1.3.0 del juego (.cia, descifrada).</string>

@@ -53,6 +53,7 @@ public final class DumpScan {
         switch (kind) {
             case GAME:
                 if (id.region == DumpIdentifier.Identity.Region.EUR) return HomeModel.Source.WRONG_REGION;
+                if (id.region == DumpIdentifier.Identity.Region.JPN) return HomeModel.Source.MH4G;   // emulator only
                 if (id.region != DumpIdentifier.Identity.Region.USA) return HomeModel.Source.WRONG_VERSION;
                 return id.encrypted ? HomeModel.Source.ENCRYPTED : HomeModel.Source.GOOD;
             case UPDATE:
@@ -77,7 +78,8 @@ public final class DumpScan {
             case ENCRYPTED: return 1;
             case WRONG_VERSION: return 2;
             case WRONG_REGION: return 3;
-            default: return 4;
+            case MH4G: return 4;
+            default: return 5;
         }
     }
 

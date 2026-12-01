@@ -302,7 +302,10 @@ static void test_identify(void) {
     CHECK(id.kind == HF_KIND_GAME && id.region == REGION_EUR);
     id = identify("made_up_xx.cxi.bin");
     CHECK(id.kind == HF_KIND_XX && id.region == REGION_JPN && !id.encrypted && id.has_revision);
-    end("identify: the American game, the European game and MH XX are told apart (a wrong region could pass as the right one)");
+    id = identify("made_up_mh4g.cxi.bin");
+    CHECK(id.rc == TITLE_OK && id.kind == HF_KIND_GAME && id.region == REGION_JPN && id.title_id == DUMP_ID_MH4G);
+    end("identify: the American game, the European game, Monster Hunter 4G and MH XX are told apart (a wrong region could "
+        "pass as the right one, and MH4G would be no game at all)");
 
     begin();
     id = identify("made_up_update.cia.bin");

@@ -81,8 +81,8 @@ static int check_ncch(const uint8_t *header, uint64_t *title_id, int *region) {
     int r;
     if (memcmp(header + 0x100, "NCCH", 4)) return TITLE_E_FORMAT;
     id = le64(header + 0x108);
+    if (title_id) *title_id = id;   /* another game's too: the launcher names MH4G (find.c) */
     if (!known_game(id, &r)) return TITLE_E_GAME;
-    if (title_id) *title_id = id;
     if (!(header[0x18F] & NO_CRYPTO)) return TITLE_E_ENCRYPTED;
     if (region) *region = r;
     return TITLE_OK;
@@ -93,9 +93,8 @@ int dump_identify(TitleRead read, void *ctx, void *handle, uint64_t *title_id, u
     uint64_t at, cia_title = 0;
     int region, rc = locate(read, ctx, handle, &at, &cia_title);
     if (rc == TITLE_E_ENCRYPTED) {
-        if (!known_game(cia_title, &region)) return TITLE_E_GAME;
         if (title_id) *title_id = cia_title;
-        return rc;
+        return known_game(cia_title, &region) ? rc : TITLE_E_GAME;
     }
     if (rc) return rc;
     if (read(ctx, handle, at, header, sizeof header)) return TITLE_E_IO;

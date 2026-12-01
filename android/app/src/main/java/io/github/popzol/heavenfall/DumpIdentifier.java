@@ -14,8 +14,11 @@ public interface DumpIdentifier {
     final class Identity {
         public enum Kind { NOT_A_DUMP, GAME, UPDATE, XX }
 
-        /** USA is the American game; EUR the European one; OTHER any other game of the family (MH4G, MH XX's region). */
-        public enum Region { USA, EUR, OTHER }
+        /**
+         * USA is the American game; EUR the European one; JPN the Japanese one, Monster Hunter 4G (and MH XX's region);
+         * OTHER any other.
+         */
+        public enum Region { USA, EUR, JPN, OTHER }
 
         public static final Identity NOT_A_DUMP = new Identity(Kind.NOT_A_DUMP, Region.OTHER, false, -1);
 

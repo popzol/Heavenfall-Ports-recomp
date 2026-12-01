@@ -25,7 +25,8 @@ public final class NativeIdentities {
             default: return DumpIdentifier.Identity.NOT_A_DUMP;
         }
         DumpIdentifier.Identity.Region region = "usa".equals(id.region) ? DumpIdentifier.Identity.Region.USA
-                : "eur".equals(id.region) ? DumpIdentifier.Identity.Region.EUR : DumpIdentifier.Identity.Region.OTHER;
+                : "eur".equals(id.region) ? DumpIdentifier.Identity.Region.EUR
+                : "jpn".equals(id.region) ? DumpIdentifier.Identity.Region.JPN : DumpIdentifier.Identity.Region.OTHER;
         boolean update = kind == DumpIdentifier.Identity.Kind.UPDATE;
         int version = update ? updateTitleVersion.getAsInt() : -1;
         // (an update's native revision is its NCCH header's ExeFS hash: the code it holds, B191)

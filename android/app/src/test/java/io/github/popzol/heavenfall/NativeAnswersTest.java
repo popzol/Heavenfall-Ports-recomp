@@ -99,6 +99,7 @@ public class NativeAnswersTest {
         assertEquals(Source.MISSING, SourceCheck.game(null, "usa"));
         assertEquals(Source.GOOD, SourceCheck.game(Identity.of(Identity.Kind.GAME, "usa", false, SHA_A), "usa"));
         assertEquals(Source.WRONG_REGION, SourceCheck.game(Identity.of(Identity.Kind.GAME, "eur", false, SHA_A), "usa"));
+        assertEquals(Source.MH4G, SourceCheck.game(Identity.of(Identity.Kind.GAME, "jpn", false, SHA_A), "usa"));
         assertEquals(Source.ENCRYPTED, SourceCheck.game(Identity.of(Identity.Kind.GAME, "usa", true, ""), "usa"));
         assertEquals(Source.WRONG_VERSION, SourceCheck.game(Identity.of(Identity.Kind.XX, "jpn", false, SHA_A), "usa"));
         assertEquals(Source.WRONG_VERSION, SourceCheck.game(Identity.of(Identity.Kind.UPDATE, "usa", false, SHA_A), "usa"));

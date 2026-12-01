@@ -56,6 +56,7 @@
 - With a controller connected, the chat button hides with the touch controls; the gear stays.
 - The first screen, More and the guide work with a controller.
 - The guide takes the 1.1 update decrypted by a PC program, whatever version its file says.
+- Given Monster Hunter 4G, the guide says it works with Heavenfall on an emulator only.
 - The game's code builds in 300 MB of memory instead of 1.6 GB, so 3 GB phones can build it.
 - The build uses all the phone's cores, and a compiler that stops alone no longer slows the rest.
 - A build the phone stops, for example from the recent apps, goes on by itself when the app opens.
@@ -889,6 +890,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Con un mando conectado, el botón del chat se oculta con los controles táctiles; la rueda dentada queda.
 - La primera pantalla, Más y la guía se manejan con un mando.
 - La guía acepta la actualización 1.1 descifrada con un programa de PC, diga su archivo la versión que diga.
+- Con Monster Hunter 4G, la guía dice que solo funciona con Heavenfall en un emulador.
 - El código del juego se arma con 300 MB de memoria en vez de 1,6 GB: los móviles de 3 GB pueden armarlo.
 - El armado usa todos los núcleos del teléfono, y un compilador que se detiene solo ya no frena al resto.
 - Un armado que el teléfono detiene, por ejemplo desde las apps recientes, sigue solo al abrir la app.

@@ -13,6 +13,7 @@
 #define DUMP_ID_EUR 0x0004000000126100ull   /* the base game, EUR */
 #define DUMP_ID_USA 0x0004000000126300ull   /* the base game, USA */
 #define DUMP_ID_XX 0x0004000000197100ull    /* MH XX (JPN): the second game of an XX set (docs/install/launcher.md) */
+#define DUMP_ID_MH4G 0x000400000011D700ull  /* Monster Hunter 4G (JPN): emulator only, never read; the launcher names it */
 #define DUMP_ID_UPDATE_EUR 0x0004000E00126100ull   /* MH4U's update, EUR: a format 4 set's code (patchset.h) */
 #define DUMP_ID_UPDATE_USA 0x0004000E00126300ull   /* MH4U's update, USA (v1.3.0: the recompiled game's) */
 #define DUMP_IDENTIFY_BYTES 0x200u
@@ -46,9 +47,9 @@ typedef struct {
 } Dump;
 
 /* Cheap check of a file (reads its first bytes and, for a CIA, its TMD): where the NCCH starts and its title id.
- * TITLE_OK, TITLE_E_FORMAT (not a game container), TITLE_E_GAME (not a base MH4U of either region nor MH XX),
- * TITLE_E_ENCRYPTED (one of them, not decrypted: `title_id` is set) or TITLE_E_IO. `title_id`/`ncch_offset` may be
- * NULL. */
+ * TITLE_OK, TITLE_E_FORMAT (not a game container), TITLE_E_GAME (not a base MH4U of either region nor MH XX: its
+ * title id is set all the same), TITLE_E_ENCRYPTED (one of them, not decrypted: `title_id` is set) or TITLE_E_IO.
+ * `title_id`/`ncch_offset` may be NULL. */
 int dump_identify(TitleRead read, void *ctx, void *handle, uint64_t *title_id, uint64_t *ncch_offset);
 
 /* The RomFS superblock hash of a decrypted game dump_identify takes (its NCCH header at DUMP_ROMFS_HASH): which

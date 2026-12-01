@@ -20,6 +20,7 @@ The dumps are named `made_up_<name>.cxi.bin` or `.cia.bin`: made-up bytes, and a
 | File | What it is |
 |---|---|
 | `made_up_game.cxi.bin`, `made_up_game_eur.cxi.bin` | the American and the European base game |
+| `made_up_mh4g.cxi.bin` | Monster Hunter 4G (MH4U's Japanese release: named, never built) |
 | `made_up_update.cia.bin`, `made_up_update.cxi.bin` | the American update, as a decrypted CIA and as a bare NCCH |
 | `made_up_update_eur.cia.bin`, `made_up_update_other.cia.bin`, `made_up_update_locked.cia.bin` | the European update, another revision of the American one, an encrypted one |
 | `made_up_xx.cxi.bin` | MH XX |
