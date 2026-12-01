@@ -133,7 +133,7 @@ void test_the_left_parts_follow_the_mods_hud_size() {
            "layout draws; the game's own size is not for at least one (the bars reached 80 pixels too far)", shrunk && stale);
 }
 
-// B284 (after B202): the picture the game draws is 536 pixels wide on a 2400 x 1080 phone (wide_render) and the HUD's 400
+// B285 (after B202): the picture the game draws is 536 pixels wide on a 2400 x 1080 phone (wide_render) and the HUD's 400
 // pixels sit in its middle; hud_edges moves a part to its side of the picture. The mod puts the face (the group
 // ui601_panel00) and the lock mark over it (ui601_target00) at the same place (core/interface/hud/target_face.c), so the
 // two must take the same move: B202 moved the face alone to the item bar's side and left the mark in the 400, 298 pixels

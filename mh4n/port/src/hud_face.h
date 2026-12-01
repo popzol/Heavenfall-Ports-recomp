@@ -75,7 +75,7 @@ inline float EdgeMove(int side, float rows) {
 /// The side of the picture the target part (TARGET_GROUPS: the face and the lock mark over it, one place for both) keeps
 /// to: 0, where the game and the mod put it in the HUD's 400 pixels, with the mod's face drawn (`mod_size` its HUD size,
 /// ModScale; 0 none seen) or not (the old single-screen mod's, at the top right). B202 sent the mod's face to the item
-/// bar's side (1) and moved the face's group alone, so on a wide picture the lock mark was left behind in the 400 (B284);
+/// bar's side (1) and moved the face's group alone, so on a wide picture the lock mark was left behind in the 400 (B285);
 /// the user chose the mark's place for both (2026-12-01). The one line to change to bring both beside the bar again.
 inline int FaceSide(float mod_size) {
     (void)mod_size;

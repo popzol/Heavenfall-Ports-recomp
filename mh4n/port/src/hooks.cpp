@@ -1163,7 +1163,7 @@ constexpr int HUD_CLOCK = 0, HUD_BARS = 1, HUD_SHARPNESS = 2, HUD_PARTY = 3, HUD
 constexpr int HUD_SIDE[HUD_PART_COUNT] = {-1, -1, -1, -1, 0, 0, 1};
 // The HUD size of the mod that draws the target camera's face (NoteTargetFace tells it from where the face is drawn), 0 until
 // a face has been drawn. The face and its lock mark are one part, at one side (HudFace::FaceSide: B202 gave the face the item
-// bar's side and left the mark in the 400, B284)
+// bar's side and left the mark in the 400, B285)
 float mod_hud_size = 0.0f;
 // heavenfall: the HUD size of Heavenfall's installed variant (SetModHudSize, at the game's start; 0: the game's own), which
 // mod_hud_size starts from, so the item bar's touch zone fits a smaller bar before any target face is drawn
@@ -1196,7 +1196,7 @@ constexpr HudObject HUD_OBJECTS[] = {
     {0, HUD_MAP, 300, 44, 366, 120},  // (the area objects: MapObjectHashes)
     {HudFace::PANEL00, HUD_TARGET, 361, 13, 388, 38},  // (where the old single-screen mod drew it: the mod's face is boxed by NoteTargetFace)
     // the mod's lock mark over its face (ui601_target00, at the face's place: target_face.c): in the part, so it goes with
-    // the face (the player's offset, size and Hide, the side) and not left behind in the 400 (B284); no box of its own
+    // the face (the player's offset, size and Hide, the side) and not left behind in the 400 (B285); no box of its own
     {HudFace::TARGET00, HUD_TARGET, 0, 0, 0, 0},
     {0x1833E2C8, HUD_ITEMS, 296, 193, 347, 224},
     {0x3C598C15, HUD_ITEMS, 273, 223, 377, 238},
@@ -1240,7 +1240,7 @@ constexpr bool TargetGroupsAreTargetObjects() {
     }
     return true;
 }
-static_assert(TargetGroupsAreTargetObjects(), "hud_face.h's TARGET_GROUPS are the target part's objects (B284)");
+static_assert(TargetGroupsAreTargetObjects(), "hud_face.h's TARGET_GROUPS are the target part's objects (B285)");
 static_assert(HUD_OBJECTS[HUD_MAP_AREA].hash == 0 && HUD_OBJECTS[HUD_MAP_AREA].part == HUD_MAP);
 static_assert(HUD_OBJECTS[HUD_MAP_WHOLE].hash == 0 && HUD_OBJECTS[HUD_MAP_WHOLE].part == HUD_MAP);
 
