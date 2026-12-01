@@ -4,6 +4,10 @@
 
 ## Heavenfall for Android
 
+### Unreleased
+
+- The target camera's crosshair and the monster's icon stay together with the HUD at the screen's edges.
+
 ### 1.1.0
 
 - Options open from the first screen's own button, without starting the game.
@@ -837,6 +841,10 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 ## Español
 
 ## Heavenfall para Android
+
+### Sin publicar
+
+- La diana de la cámara de objetivo y el icono del monstruo van juntos con el HUD en los bordes de la pantalla.
 
 ### 1.1.0
 
