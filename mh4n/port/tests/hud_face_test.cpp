@@ -169,16 +169,25 @@ void test_the_lock_mark_moves_with_the_face() {
                Port::HudFace::TARGET00 == name_hash("ui601_target00") && !is_target_group(name_hash("ui601_panel01")));
 }
 
+// The picture's width in rows (the top screen's 240 lines tall) for every Widescreen choice the apps offer: Android's Off
+// (400) and 16:9 (1920 x 1080: a player's report of 2026-12-02, the icon 60 phone pixels right of the crosshair at HUD 70),
+// its Match on phones of 18:9, 19.5:9, 20:9 (the test phone's 2400 x 1080: 533.3; B202's capture: 536) and 21:9, and the
+// PC app's 21:9 and 32:9
+constexpr float PICTURE_ROWS[] = {NARROW_ROWS, 240.0f * 16 / 9, 240.0f * 18 / 9, 240.0f * 19.5f / 9, 240.0f * 20 / 9,
+                                  WIDE_ROWS, 240.0f * 21 / 9, 240.0f * 32 / 9};
+// The mod's HUD sizes (FACES') and main's 50 % step: face_params(0.5) puts the group at (-144.8, -129.3)
+constexpr float HUD_SIZES[] = {1.0f, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f};
+
 void test_the_face_stays_where_its_lock_mark_is_on_a_wide_picture() {
     // the face takes the lock mark's place: the HUD's 400 pixels, whatever the HUD size of the mod and the picture's width
-    bool ok = true;
-    for (const FaceCase& c : FACES) {
-        for (const float rows : {WIDE_ROWS, 533.0f, 480.0f, NARROW_ROWS}) {
-            ok = ok && Port::HudFace::EdgeMove(Port::HudFace::FaceSide(c.f), rows) == 0.0f;
+    bool ok = near(Port::HudFace::ModScale(-144.8f, -129.3f), 0.5f, 0.002f);
+    for (const float f : HUD_SIZES) {
+        for (const float rows : PICTURE_ROWS) {
+            ok = ok && Port::HudFace::EdgeMove(Port::HudFace::FaceSide(f), rows) == 0.0f;
         }
     }
-    report("face: on a wide picture with the HUD at the edges the face stays where its lock mark is, in the HUD's 400 pixels "
-           "(it went 68 pixels, 298 on a 2400-pixel phone, away from the mark)", ok);
+    report("face: at every aspect ratio and HUD size with the HUD at the edges the face stays where its lock mark is, in the "
+           "HUD's 400 pixels (it went 68 pixels, 298 on a 2400-pixel phone, away from the mark; 13.3, 60 at 16:9 on 1080)", ok);
 }
 
 void test_the_old_single_screen_target_stays_in_the_middle() {

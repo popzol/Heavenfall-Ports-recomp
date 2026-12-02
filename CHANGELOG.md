@@ -6,7 +6,7 @@
 
 ### 1.1.1
 
-- The target camera's crosshair and the monster's icon stay together with the HUD at the screen's edges.
+- The target camera's crosshair and the monster's icon stay together at every aspect ratio and HUD size.
 - Bluetooth controllers whose right stick did nothing now turn the camera.
 - Every update keeps one copy of your save data, named after the version it replaced.
 
@@ -846,7 +846,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ### 1.1.1
 
-- La diana de la cámara de objetivo y el icono del monstruo van juntos con el HUD en los bordes de la pantalla.
+- La diana de la cámara de objetivo y el icono del monstruo van juntos con cualquier relación de aspecto y tamaño del HUD.
 - Los mandos Bluetooth cuyo stick derecho no hacía nada ahora mueven la cámara.
 - Cada actualización guarda una copia de tus datos de guardado, con el nombre de la versión que sustituye.
 
