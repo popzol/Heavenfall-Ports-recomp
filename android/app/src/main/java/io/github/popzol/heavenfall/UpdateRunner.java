@@ -59,6 +59,8 @@ public final class UpdateRunner {
         public final Tuning tuning;
         public final Log log;
         public final Conditions conditions;
+        /** Keeps the save before the update writes anything (see {@link SaveBackup}). */
+        public final SaveBackup saveBackup;
 
         public Parts(ReleaseClient client, Downloader downloader, AppInstaller appInstaller, ModApplier applier,
                      LibraryBuilder builder, Editions editions, Tuning tuning, Log log) {
@@ -67,6 +69,12 @@ public final class UpdateRunner {
 
         public Parts(ReleaseClient client, Downloader downloader, AppInstaller appInstaller, ModApplier applier,
                      LibraryBuilder builder, Editions editions, Tuning tuning, Log log, Conditions conditions) {
+            this(client, downloader, appInstaller, applier, builder, editions, tuning, log, conditions, null);
+        }
+
+        public Parts(ReleaseClient client, Downloader downloader, AppInstaller appInstaller, ModApplier applier,
+                     LibraryBuilder builder, Editions editions, Tuning tuning, Log log, Conditions conditions,
+                     SaveBackup saveBackup) {
             this.client = client;
             this.downloader = downloader;
             this.appInstaller = appInstaller;
@@ -75,6 +83,7 @@ public final class UpdateRunner {
             this.editions = editions;
             this.tuning = tuning;
             this.conditions = conditions == null ? UNKNOWN_CONDITIONS : conditions;
+            this.saveBackup = saveBackup == null ? SaveBackup.NONE : saveBackup;
             this.log = log == null ? new Log() {
                 @Override
                 public void line(String line) {
@@ -114,6 +123,8 @@ public final class UpdateRunner {
         UpdatePlan plan;
         /** Work is left for the new app after the app's install (the bar says so while the install waits). */
         boolean moreAfterInstall;
+        /** The save was kept for this job (see {@link #saveKept}). */
+        boolean savedUp;
         int index;
         JobProgress last = JobProgress.IDLE;
         Text lastState;
@@ -164,6 +175,7 @@ public final class UpdateRunner {
             for (index = 0; index < plan.steps().size(); index++) {
                 UpdatePlan.Step step = plan.steps().get(index);
                 control.check();
+                if (step.kind == UpdatePlan.StepKind.APPLY || step.kind == UpdatePlan.StepKind.APP_INSTALL) saveKept();
                 Text label = new Text(step.kind.labelKey());
                 switch (step.kind) {
                     case APP:
@@ -212,6 +224,20 @@ public final class UpdateRunner {
                 }
             }
             done();
+        }
+
+        /**
+         * Keeps the save before the first step that writes the app or the mod (once per job): named after the mod and the
+         * app being replaced. A job that goes on after the app's install (its note is there) made its copy before that
+         * install, of the same save: it makes no second one, so the copy keeps the old app's name.
+         */
+        void saveKept() throws UpdateException {
+            if (savedUp) return;
+            if (!paths.resumeFile.exists()) {
+                parts.saveBackup.beforeUpdate(installed != null ? installed.modVersion : "none", request.appVersion);
+                parts.log.line("update job: the save kept before the update");
+            }
+            savedUp = true;
         }
 
         /**

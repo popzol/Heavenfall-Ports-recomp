@@ -1,0 +1,132 @@
+package io.github.popzol.heavenfall;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * The copy of the save an update keeps (a {@link SaveBackup}), in {@code save_backups/update/}: one folder named
+ * {@code <date>_mod-<version>_app-<version>} (the versions the update replaces), the save as the import's copies keep
+ * it ({@code <title>/data}, {@code <title>/extdata}, ...), and {@link #MARKER}, written last, which says the copy is
+ * whole and which folder it marks.
+ *
+ * <p>At most one such copy stays. {@link #POINTER} names the folder the last update made; the next update makes its own
+ * copy first and removes that one afterwards, and only when it is still that folder with its marker intact (a folder
+ * the player renamed or moved, or whose marker is gone, is theirs and stays). A copy that cannot be made leaves the
+ * previous one as it was and the update stops. Nothing else is read or removed: not the import's copies
+ * ({@code save_backups/<date>-import}), not a folder the player put in here.
+ */
+public final class UpdateBackups implements SaveBackup {
+    /** The marker's file name; its first line is {@link #MAGIC} and one of the others {@code folder=<the folder's name>}. */
+    public static final String MARKER = ".heavenfall-update-backup";
+    public static final String MAGIC = "heavenfall-update-backup 1";
+    /** The file that names the folder of the last copy. */
+    public static final String POINTER = "latest.txt";
+    private static final String PARTIAL = ".partial";
+
+    /** The phone's side: copies the save the game uses into a folder. */
+    public interface Source {
+        /** Copies the save into {@code folder}; false (and nothing written) when there is no save to keep. */
+        boolean copyInto(File folder) throws IOException;
+    }
+
+    private final File dir;
+    private final Source source;
+
+    public UpdateBackups(File dir, Source source) {
+        this.dir = dir;
+        this.source = source;
+    }
+
+    @Override
+    public void beforeUpdate(String modVersion, String appVersion) throws UpdateException {
+        try {
+            make(modVersion, appVersion, System.currentTimeMillis());
+        } catch (IOException | RuntimeException e) {
+            throw new UpdateException(UpdateFailure.BACKUP_FAILED, String.valueOf(e.getMessage()), e);
+        }
+    }
+
+    /**
+     * Makes the copy and removes the previous one; the new folder, or null when there is no save. An IOException leaves
+     * the previous copy as it was and no half copy.
+     */
+    public File make(String modVersion, String appVersion, long timeMs) throws IOException {
+        File previous = expected();
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) throw new IOException("no folder " + dir);
+        File partial = new File(dir, PARTIAL);
+        deleteTree(partial);   // (only this name: a cut copy of our own)
+        if (!partial.mkdirs()) throw new IOException("no folder " + partial);
+        boolean any;
+        try {
+            any = source.copyInto(partial);
+        } catch (IOException | RuntimeException e) {
+            deleteTree(partial);
+            throw e;
+        }
+        if (!any) {
+            deleteTree(partial);
+            return null;
+        }
+        String base = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date(timeMs))
+                + "_mod-" + clean(modVersion) + "_app-" + clean(appVersion);
+        String name = base;
+        for (int n = 2; new File(dir, name).exists(); n++) name = base + "-" + n;
+        File made = new File(dir, name);
+        try {
+            Records.write(new File(partial, MARKER), MAGIC + "\nfolder=" + name + "\nmod=" + modVersion + "\napp="
+                    + appVersion + "\ntime=" + timeMs + "\n");
+            if (!partial.renameTo(made)) throw new IOException("couldn't name " + made);
+            try {
+                Records.write(new File(dir, POINTER), name);
+            } catch (IOException e) {
+                deleteTree(made);
+                throw e;
+            }
+        } catch (IOException e) {
+            deleteTree(partial);
+            throw e;
+        }
+        if (previous != null && !previous.equals(made)) deleteTree(previous);
+        return made;
+    }
+
+    /** The folder of the last copy when it is still there under its name with its marker intact, else null. */
+    public File expected() {
+        String text = Records.read(new File(dir, POINTER));
+        if (text == null) return null;
+        String name = text.trim();
+        if (name.isEmpty() || name.startsWith(".") || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) return null;
+        File folder = new File(dir, name);
+        try {
+            if (!folder.isDirectory() || Files.isSymbolicLink(folder.toPath())
+                    || !dir.getCanonicalFile().equals(folder.getCanonicalFile().getParentFile())) return null;
+        } catch (IOException e) {
+            return null;
+        }
+        String marker = Records.read(new File(folder, MARKER));
+        if (marker == null) return null;
+        String[] lines = marker.split("\n");
+        boolean magic = lines.length > 0 && lines[0].trim().equals(MAGIC), named = false;
+        for (String line : lines) named |= line.trim().equals("folder=" + name);
+        return magic && named ? folder : null;
+    }
+
+    /** A version as a part of a folder's name: no separators, nothing the file system reads as a path. */
+    static String clean(String version) {
+        String v = version == null ? "" : version.replaceAll("[^A-Za-z0-9._-]+", "_");
+        return v.isEmpty() ? "unknown" : v;
+    }
+
+    /** Removes a folder with what is in it; a link is removed itself, never followed. */
+    static void deleteTree(File file) {
+        if (!Files.isSymbolicLink(file.toPath())) {
+            File[] children = file.listFiles();
+            if (children != null) for (File child : children) deleteTree(child);
+        }
+        file.delete();
+    }
+}

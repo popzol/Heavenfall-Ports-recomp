@@ -317,6 +317,19 @@ public final class HeavenfallScreens {
     }
 
     /**
+     * The folder of the copy an update keeps of the save ({@code save_backups/update}, beside the import's copies; see
+     * {@link io.github.popzol.heavenfall.UpdateBackups}).
+     */
+    public static File updateBackupsFolder(Context c) {
+        return new File(SaveFolder.backups(c), "update");
+    }
+
+    /** Copies the save the game uses (the chosen save folder's, or the app's own) into {@code keep}; false when there is none. */
+    public static boolean copySaveForUpdate(Context c, File keep) throws java.io.IOException {
+        return SaveFolder.copySaveInto(SaveFolder.active(c), keep);
+    }
+
+    /**
      * Undo the import: the copy is staged as an import of its own and the app starts again, which applies it (the save
      * it replaces kept first). Null when it was staged (the app restarts), else what went wrong, for the player.
      */
