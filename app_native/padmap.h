@@ -43,3 +43,10 @@ enum class PadRead { Mapped, Known, Unknown };
 PadRead padmap_read(SDL_JoystickID id);
 bool padmap_open_bluetooth();
 // END heavenfall
+
+// BEGIN heavenfall (B305): a joystick SDL made no gamepad map for (it lists no A, B, X, Y keys, or its axes are all it
+// has) is read as SDL would have read it, by its axes' order and Android's gamepad keys; true when a map was added (the
+// gamepad appears at once). Not the player's own map: nothing is kept, it is made again at each start. Only joysticks of
+// two axes or more: a TV remote's or a keypad's are not controllers.
+bool padmap_auto(SDL_JoystickID id);
+// END heavenfall

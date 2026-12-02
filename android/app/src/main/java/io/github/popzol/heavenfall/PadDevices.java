@@ -18,6 +18,25 @@ public final class PadDevices {
     private PadDevices() {
     }
 
+    private static final String[] AXIS_NAMES = {"X", "Y", "PRESSURE", "SIZE", "TOUCH_MAJOR", "TOUCH_MINOR", "TOOL_MAJOR",
+            "TOOL_MINOR", "ORIENTATION", "VSCROLL", "HSCROLL", "Z", "RX", "RY", "RZ", "HAT_X", "HAT_Y", "LTRIGGER", "RTRIGGER",
+            "THROTTLE", "RUDDER", "WHEEL", "GAS", "BRAKE", "DISTANCE", "TILT", "SCROLL", "RELATIVE_X", "RELATIVE_Y"};
+
+    /** MotionEvent.AXIS_* as the input report names it: "Z", "RZ", "HAT_X", "GENERIC_3" (32 .. 47), else the number. */
+    public static String axisName(int axis) {
+        if (axis >= 0 && axis < AXIS_NAMES.length) return AXIS_NAMES[axis];
+        if (axis >= 32 && axis <= 47) return "GENERIC_" + (axis - 31);
+        return Integer.toString(axis);
+    }
+
+    /** A device's joystick axes, in the order given, as the report's line says them ("X Y Z RZ HAT_X HAT_Y"); "none" without. */
+    public static String axisList(int[] axes) {
+        if (axes == null || axes.length == 0) return "none";
+        StringBuilder b = new StringBuilder();
+        for (int axis : axes) b.append(b.length() > 0 ? " " : "").append(axisName(axis));
+        return b.toString();
+    }
+
     public static boolean isController(int sources, boolean virtual, boolean external, String name) {
         if (virtual || !external) return false;
         if ((sources & SOURCE_GAMEPAD) != SOURCE_GAMEPAD && (sources & SOURCE_JOYSTICK) != SOURCE_JOYSTICK) return false;

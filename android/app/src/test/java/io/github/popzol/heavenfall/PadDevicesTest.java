@@ -46,6 +46,18 @@ public class PadDevicesTest {
     }
 
     @Test
+    public void theInputReportNamesTheAxesByAndroidsNumbers() {
+        // Catches a wrong number in the table (B305: a generic pad's right stick on Z / RZ and not RX / RY is told from the
+        // input report's line alone): the numbers are MotionEvent's AXIS_X 0, AXIS_Z 11, AXIS_RX 12, AXIS_RZ 14, AXIS_HAT_X 15,
+        // AXIS_LTRIGGER 17, AXIS_GAS 22, AXIS_BRAKE 23, AXIS_GENERIC_1 32.
+        assertEquals("X Y Z RZ HAT_X HAT_Y", PadDevices.axisList(new int[] {0, 1, 11, 14, 15, 16}));
+        assertEquals("X Y RX RY LTRIGGER RTRIGGER", PadDevices.axisList(new int[] {0, 1, 12, 13, 17, 18}));
+        assertEquals("GAS BRAKE GENERIC_1 GENERIC_16 99", PadDevices.axisList(new int[] {22, 23, 32, 47, 99}));
+        assertEquals("none", PadDevices.axisList(new int[0]));
+        assertEquals("none", PadDevices.axisList(null));
+    }
+
+    @Test
     public void namesTheGameDoesNotCountAreLeftOut() throws Exception {
         // Catches this list drifting from the one in padmap.cpp (what the Map a controller page leaves out).
         for (String name : new String[] {"qwerty", "Virtual-Pad", "uinput-fpc", "gpio-keys", "Keypad", "Consumer Control"}) {

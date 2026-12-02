@@ -110,4 +110,25 @@ public class PadWiringTest {
         assertTrue(read(JAVA + "io/github/popzol/heavenfall/app/Actions.java").contains("static void openControllerOptions(Activity a)"));
         assertTrue(read(JAVA + "io/github/popzol/heavenfall/app/HomeActivity.java").contains("PadDevices.homeLine(ConnectedPads.names())"));
     }
+
+    @Test
+    public void everyReadOfTheRightStickAndTheTriggersGoesThroughTheControllersLayout() throws Exception {
+        // Catches B305: a generic pad whose right stick is on Z / RZ, which SDL's map calls the triggers, turned no camera and
+        // pressed ZL and ZR. The right stick and the triggers are read through right_stick / trigger_axis (the pair the pad
+        // showed to be the stick, pad_layout.h) and nowhere straight from SDL; a joystick SDL has no map for gets one by its
+        // axes (Android only).
+        String controls = read("app_native/controls.cpp");
+        assertTrue(controls.contains("#include \"pad_layout.h\""));
+        assertTrue(controls.contains("right = add(right, right_stick(pad));"));
+        assertFalse("the right stick read straight from SDL",
+                Pattern.compile("stick\\(pad, SDL_GAMEPAD_AXIS_RIGHTX").matcher(controls).find());
+        Matcher direct = Pattern.compile("SDL_GetGamepadAxis\\([^;]*TRIGGER").matcher(controls);
+        int found = 0;
+        while (direct.find()) found++;
+        assertTrue("only trigger_axis reads a trigger from SDL (one line)", found == 1);
+        assertTrue(controls.contains("if (pad) layout_feed(*p);"));
+        assertTrue(controls.contains("bind_axes(g_pads.back());"));
+        assertTrue(Pattern.compile("#ifdef __ANDROID__[^#]*padmap_auto\\(id\\)").matcher(controls).find());
+        assertTrue(read("app_native/padmap.h").contains("bool padmap_auto(SDL_JoystickID id);"));
+    }
 }

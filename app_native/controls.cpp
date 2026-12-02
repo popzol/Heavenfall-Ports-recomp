@@ -29,6 +29,7 @@
 #include "town.h"
 #include "weapon_tree_ui.h"
 #include "yield_table.h"  // heavenfall: Heavenfall's mod takes the right stick as the C-stick (B187)
+#include "pad_layout.h"  // heavenfall (B305): which axes of a generic controller are its right stick
 #include "padmap.h"
 #include "settings_panel.h"
 #include "touch.h"
@@ -82,6 +83,11 @@ struct Pad {
     Uint64 opened_ms = 0;
     bool real = false;
     bool zl = false, zr = false;  // the triggers past kTrigger, as their last motion said
+    // BEGIN heavenfall (B305): the joystick axes its map gives the right stick and the triggers (-1: not an axis), and what
+    // they have done (pad_layout.h): a map made from the axes' order alone may have the two pairs the wrong way round
+    int rx = -1, ry = -1, lt = -1, rt = -1;
+    padlayout::Watch layout;
+    // END heavenfall
 };
 std::vector<Pad> g_pads;
 SDL_JoystickID g_active = 0;     // the controller the game reads: the one a button was last pressed on
@@ -297,6 +303,55 @@ Pad* find_pad(SDL_JoystickID id) {
     return nullptr;
 }
 
+// BEGIN heavenfall (B305): the right stick of a controller whose map has it on the axes the triggers' place. SDL makes the map
+// of a controller it has no entry for from the order of its axes (left stick, right stick, triggers), which is right for an
+// Xbox layout and wrong for the many generic pads with the right stick on Z / RZ and the triggers (or nothing) on RX / RY
+// (pad_layout.h). The axes behind the map's right stick and triggers are found in its bindings; once they have shown which
+// pair is which, the right stick is read from the pair that is one, the triggers from the other.
+void bind_axes(Pad& p) {
+    p.rx = p.ry = p.lt = p.rt = -1;
+    p.layout = padlayout::Watch{};
+    int n = 0;
+    SDL_GamepadBinding** b = SDL_GetGamepadBindings(p.pad, &n);
+    for (int k = 0; b && k < n; k++) {
+        if (!b[k] || b[k]->input_type != SDL_GAMEPAD_BINDTYPE_AXIS || b[k]->output_type != SDL_GAMEPAD_BINDTYPE_AXIS) continue;
+        const int axis = b[k]->input.axis.axis;
+        switch (b[k]->output.axis.axis) {
+        case SDL_GAMEPAD_AXIS_RIGHTX: p.rx = axis; break;
+        case SDL_GAMEPAD_AXIS_RIGHTY: p.ry = axis; break;
+        case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: p.lt = axis; break;
+        case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: p.rt = axis; break;
+        default: break;
+        }
+    }
+    SDL_free(b);
+}
+
+// Each frame, for the controller in use: the four axes' readings, until they show which pair is the right stick
+void layout_feed(Pad& p) {
+    if (p.layout.swapped || p.rx < 0 || p.ry < 0 || p.lt < 0 || p.rt < 0) return;
+    SDL_Joystick* j = SDL_GetGamepadJoystick(p.pad);
+    if (!j) return;
+    p.layout.feed(SDL_GetJoystickAxis(j, p.rx), SDL_GetJoystickAxis(j, p.ry), SDL_GetJoystickAxis(j, p.lt),
+                  SDL_GetJoystickAxis(j, p.rt));
+    if (p.layout.swapped)
+        std::fprintf(stderr, "[Info] Controls: %s: its right stick is on the axes the map calls the triggers (axes %d, %d; the map "
+                             "had them on %d, %d): read that way from now on%s\n",
+                     SDL_GetGamepadName(p.pad) ? SDL_GetGamepadName(p.pad) : "?", p.lt, p.rt, p.rx, p.ry,
+                     p.layout.triggers_on_q ? ", with the triggers on the others" : ", it has no analog triggers");
+}
+
+// A trigger, 0 .. 32767, as the controller's layout has it
+int trigger_axis(SDL_Gamepad* g, bool left) {
+    const Pad* p = find_pad(SDL_GetGamepadID(g));
+    if (p && p->layout.swapped) {
+        SDL_Joystick* j = SDL_GetGamepadJoystick(g);
+        return p->layout.triggers_on_q && j ? padlayout::trigger_of(SDL_GetJoystickAxis(j, left ? p->rx : p->ry)) : 0;
+    }
+    return SDL_GetGamepadAxis(g, left ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+}
+// END heavenfall
+
 void log_pad(SDL_JoystickID id, const char* what) {
     const char* name = SDL_GetGamepadNameForID(id);
     std::fprintf(stderr, "[Info] Controls: %s: %s (%04x:%04x)%s\n", what, name ? name : "?", SDL_GetGamepadVendorForID(id),
@@ -332,6 +387,7 @@ void open_pad(SDL_JoystickID id) {
     p.pad = g, p.id = id, p.opened_ms = SDL_GetTicks();
     p.real = name_is_pad(SDL_GetGamepadName(g)) || padmap_custom(id);
     g_pads.push_back(p);
+    bind_axes(g_pads.back());  // heavenfall (B305)
     if (!g_active) g_active = id;
     log_pad(id, g_active == id ? "controller in use" : "controller open too (a button pressed on it makes it the one in use)");
     std::fprintf(stderr, "[Info] Controls: %s %s\n", SDL_GetGamepadName(g) ? SDL_GetGamepadName(g) : "?",
@@ -365,6 +421,11 @@ void joystick_seen(SDL_JoystickID id) {
                      SDL_GetJoystickVendorForID(id), SDL_GetJoystickProductForID(id), SDL_IsGamepad(id) ? "a gamepad" : "no gamepad map");
     }
     if (SDL_IsGamepad(id)) return;
+#ifdef __ANDROID__
+    // heavenfall (B305): a controller of two axes or more that SDL made no map for (Android listed no A, B, X, Y keys among
+    // its own) is read as SDL reads the others, by its axes' order: its sticks work, its right stick is the C-stick
+    if (name_is_pad(SDL_GetJoystickNameForID(id)) && padmap_auto(id)) return;
+#endif
     static std::vector<SDL_JoystickID> told;
     if (std::find(told.begin(), told.end(), id) != told.end()) return;
     told.push_back(id);
@@ -449,13 +510,13 @@ u32 pad_held(SDL_Gamepad* p) {
         const SDL_GamepadButton cb = combo_pad_button(v);
         if (cb != SDL_GAMEPAD_BUTTON_INVALID && SDL_GetGamepadButton(p, cb)) b |= touch_combo_buttons(k);
         if (v == COMBO_ZL || v == COMBO_ZR)
-            if (SDL_GetGamepadAxis(p, v == COMBO_ZL ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kTriggerHalf)
+            if (trigger_axis(p, v == COMBO_ZL) > kTriggerHalf)  // heavenfall (B305): the controller's own layout
                 b |= touch_combo_buttons(k);
         if (v >= kComboPadRaw && v < kComboPadRaw + kComboPadRaws && joy && SDL_GetJoystickButton(joy, v - kComboPadRaw))
             b |= touch_combo_buttons(k);
     }
-    if (!trigger_taken(true) && SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > kTrigger) b |= ZL_BIT;
-    if (!trigger_taken(false) && SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kTrigger) b |= ZR_BIT;
+    if (!trigger_taken(true) && trigger_axis(p, true) > kTrigger) b |= ZL_BIT;
+    if (!trigger_taken(false) && trigger_axis(p, false) > kTrigger) b |= ZR_BIT;
     return b;
 }
 
@@ -606,12 +667,22 @@ struct Vec {
     float x = 0, y = 0;
 };
 // SDL's axes (y down) as a stick with y up, past the dead zone and scaled from its edge, at most 1 long
-Vec stick(SDL_Gamepad* p, SDL_GamepadAxis ax, SDL_GamepadAxis ay) {
-    Vec v{SDL_GetGamepadAxis(p, ax) / 32767.0f, -SDL_GetGamepadAxis(p, ay) / 32767.0f};
+Vec shaped(float x, float y) {  // (heavenfall, B305: a stick's two readings, of 32767, shaped)
+    Vec v{x / 32767.0f, -y / 32767.0f};
     const float m = std::hypot(v.x, v.y);
     if (m <= g_set.deadzone || m <= 0) return {};
     const float k = std::min(1.0f, (m - g_set.deadzone) / std::max(.01f, 1.0f - g_set.deadzone)) / m;
     return {v.x * k, v.y * k};
+}
+Vec stick(SDL_Gamepad* p, SDL_GamepadAxis ax, SDL_GamepadAxis ay) {
+    return shaped(SDL_GetGamepadAxis(p, ax), SDL_GetGamepadAxis(p, ay));
+}
+// heavenfall (B305): the right stick where the controller's layout has it (bind_axes)
+Vec right_stick(SDL_Gamepad* g) {
+    const Pad* p = find_pad(SDL_GetGamepadID(g));
+    SDL_Joystick* j = p && p->layout.swapped ? SDL_GetGamepadJoystick(g) : nullptr;
+    if (j) return shaped(SDL_GetJoystickAxis(j, p->lt), SDL_GetJoystickAxis(j, p->rt));
+    return stick(g, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY);
 }
 
 Vec add(Vec a, Vec b) {
@@ -1071,6 +1142,7 @@ bool controls_event(const SDL_Event& e) {
     case SDL_EVENT_GAMEPAD_REMAPPED:  // (the player mapped it, or forgot the map: padmap.cpp)
         if (Pad* p = find_pad(e.gdevice.which)) {
             p->real = name_is_pad(SDL_GetGamepadName(p->pad)) || padmap_custom(p->id);
+            bind_axes(*p);  // heavenfall (B305)
             log_pad(p->id, "controller's map changed");
             if (any_button(p->pad)) g_remapped = p->id, imgui_pad();
         }
@@ -1141,19 +1213,33 @@ bool controls_event(const SDL_Event& e) {
         if (g_debug && std::abs(e.gaxis.value) > 4000)
             std::fprintf(stderr, "[Info] Controls: %u %s %d\n", (unsigned)e.gaxis.which,
                          SDL_GetGamepadStringForAxis(static_cast<SDL_GamepadAxis>(e.gaxis.axis)), e.gaxis.value);
+        // BEGIN heavenfall (B305): a controller whose map has its sticks and triggers the wrong way round (pad_layout.h): the
+        // motion of the axes the map calls the right stick is its triggers', and the triggers' the right stick's
+        int axis = e.gaxis.axis, value = e.gaxis.value;
+        if (p && p->layout.swapped) {
+            if (axis == SDL_GAMEPAD_AXIS_RIGHTX || axis == SDL_GAMEPAD_AXIS_RIGHTY) {
+                value = padlayout::trigger_of(value);
+                axis = p->layout.triggers_on_q ? (axis == SDL_GAMEPAD_AXIS_RIGHTX ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
+                                               : SDL_GAMEPAD_AXIS_INVALID;
+            } else if (axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
+                value = std::clamp(value * 2 - 32768, -32768, 32767);
+                axis = axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_RIGHTY;
+            }
+        }
+        // END heavenfall
         // (a stick pushed well over on another controller makes it the one in use too: one picked up and moved first)
-        if (p && p->id != g_active && p->id != padmap_joystick() && e.gaxis.axis <= SDL_GAMEPAD_AXIS_RIGHTY &&
-            std::abs(e.gaxis.value) > kTakeOver && SDL_GetTicks() - p->opened_ms >= kOpenGraceMs) {
+        if (p && p->id != g_active && p->id != padmap_joystick() && axis >= 0 && axis <= SDL_GAMEPAD_AXIS_RIGHTY &&
+            std::abs(value) > kTakeOver && SDL_GetTicks() - p->opened_ms >= kOpenGraceMs) {
             g_active = p->id;
             log_pad(p->id, "controller in use (a stick pushed on it)");
             imgui_pad();
         }
         if (!p || p->id != g_active) return false;
-        if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
-            const bool left = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
+        if (axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
+            const bool left = axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
             bool& was = left ? p->zl : p->zr;
             const bool taken = !ui_settings_open() && trigger_taken(left);  // (a combined button's: past half, its buttons)
-            const bool now = e.gaxis.value > (taken ? kTriggerHalf : kTrigger);
+            const bool now = value > (taken ? kTriggerHalf : kTrigger);
             if (now && !was) pressed(taken ? trigger_combo_bits(left) : left ? ZL_BIT : ZR_BIT);
             was = now;
         }
@@ -1240,8 +1326,8 @@ PadSnap snap_of(const Pad& p) {
     if (SDL_Joystick* j = SDL_GetGamepadJoystick(p.pad))
         for (int i = 0; i < kComboPadRaws && i < SDL_GetNumJoystickButtons(j); i++)
             if (SDL_GetJoystickButton(j, i)) s.raw |= 1ull << i;
-    s.zl = SDL_GetGamepadAxis(p.pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > kTriggerHalf;
-    s.zr = SDL_GetGamepadAxis(p.pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kTriggerHalf;
+    s.zl = trigger_axis(p.pad, true) > kTriggerHalf;
+    s.zr = trigger_axis(p.pad, false) > kTriggerHalf;
     return s;
 }
 void pad_capture_poll() {
@@ -1291,6 +1377,7 @@ ControlsInput controls_input(std::uint32_t game_frame) {
     g_last_ms = now;
     Pad* p = find_pad(g_active);
     SDL_Gamepad* pad = p && p->id != padmap_joystick() ? p->pad : nullptr;
+    if (pad) layout_feed(*p);  // heavenfall (B305)
 #ifndef __ANDROID__
     {  // (a menu, a window or a talk of the game's: the movement keys are the D-pad)
         const Port::Hooks::GameState g = Port::Hooks::CurrentGameState();
@@ -1379,7 +1466,7 @@ ControlsInput controls_input(std::uint32_t game_frame) {
     Vec right = keys_stick(BIND_CAM_UP, BIND_CAM_DOWN, BIND_CAM_LEFT, BIND_CAM_RIGHT, false);
     if (pad) {
         left = add(left, stick(pad, SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY));
-        right = add(right, stick(pad, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY));
+        right = add(right, right_stick(pad));  // heavenfall (B305)
     }
     out.circle_x = units(left.x), out.circle_y = units(left.y);
     // the right stick: the port's camera turn while the game's camera takes it (a smooth turn by the tilt, with or

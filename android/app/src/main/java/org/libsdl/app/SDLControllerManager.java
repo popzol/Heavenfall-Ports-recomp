@@ -297,11 +297,16 @@ public class SDLControllerManager
         StringBuilder k = new StringBuilder();
         String[] kn = {"A", "B", "X", "Y", "d-pad"};
         for (int i = 0; i < has.length; i++) if (has[i]) k.append(k.length() > 0 ? " " : "").append(kn[i]);
+        // (B305: the axes' numbers, which tell a right stick on Z / RZ from one on RX / RY: the map SDL makes goes by their order)
+        java.util.List<InputDevice.MotionRange> ranges = dev.getMotionRanges();
+        int[] axes = new int[ranges.size()];
+        for (int i = 0; i < axes.length; i++) axes[i] = ranges.get(i).getAxis();
         return String.format(java.util.Locale.ROOT,
-                "[input] device %d: \"%s\" %04x:%04x, %s%s, sources %s (0x%x), keyboard type %d, a gamepad's keys: %s, axes %d: %s\n",
+                "[input] device %d: \"%s\" %04x:%04x, %s%s, sources %s (0x%x), keyboard type %d, a gamepad's keys: %s, axes %d (%s): %s\n",
                 id, dev.getName(), dev.getVendorId(), dev.getProductId(), ext ? "external" : "built in",
                 dev.isVirtual() ? ", virtual" : "", sourceNames(dev.getSources()), dev.getSources(),
-                dev.getKeyboardType(), k.length() > 0 ? k : "none", dev.getMotionRanges().size(),
+                dev.getKeyboardType(), k.length() > 0 ? k : "none", axes.length,
+                io.github.popzol.heavenfall.PadDevices.axisList(axes),
                 isDeviceSDLJoystick(id) ? "read as a controller" : "not read as a controller");
     }
 

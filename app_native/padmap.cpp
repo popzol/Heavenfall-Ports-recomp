@@ -13,6 +13,8 @@
 // but a controller reports that only from its first movement, and what rests where has to be known to tell a press.
 #include "padmap.h"
 
+#include "pad_layout.h"  // heavenfall (B305)
+
 #ifdef __ANDROID__
 #include <jni.h>
 #endif
@@ -392,5 +394,23 @@ bool padmap_open_bluetooth() {
 #else
     return false;  // (the PC pairs controllers in the system)
 #endif
+}
+// END heavenfall
+
+// BEGIN heavenfall (B305): the map of a joystick SDL made none for
+bool padmap_auto(SDL_JoystickID id) {
+    if (SDL_IsGamepad(id) || padmap_custom(id)) return false;
+    SDL_Joystick* j = SDL_OpenJoystick(id);
+    if (!j) return false;
+    const int naxes = SDL_GetNumJoystickAxes(j);
+    const std::string guid = guid_of(SDL_GetJoystickGUID(j));
+    const char* name = SDL_GetJoystickName(j);
+    const std::string line = padlayout::auto_mapping(guid, name ? name : "", naxes, SDL_GetPlatform());
+    SDL_CloseJoystick(j);
+    if (naxes < 2) return false;
+    const int r = SDL_AddGamepadMapping(line.c_str());
+    std::fprintf(stderr, "[padmap] %s: no map of SDL's: made by its %d axes: %s (%s)\n", name ? name : "?", naxes, line.c_str(),
+                 r < 0 ? SDL_GetError() : "in use");
+    return r >= 0;
 }
 // END heavenfall
