@@ -165,6 +165,8 @@
     <string name="hf_fail_self_no_answer">No se confirmó a tiempo la instalación de la app nueva</string>
     <string name="hf_fail_self_not_left">La app siguió abierta y su actualización no se instaló</string>
     <string name="hf_fail_self_failed">No se pudo instalar la app nueva</string>
+    <string name="hf_fail_backup_failed">No se pudo hacer la copia de seguridad de la partida, así que la actualización no empezó</string>
+    <string name="hf_advice_backup_failed">Libera espacio en el móvil e inténtalo de nuevo. No se cambió nada.</string>
     <string name="hf_fail_apply_failed">No se pudo crear el mod</string>
     <string name="hf_fail_build_space">No hay espacio libre suficiente para construir el código del juego</string>
     <string name="hf_fail_build_memory">El móvil se quedó sin memoria al construir el código del juego</string>

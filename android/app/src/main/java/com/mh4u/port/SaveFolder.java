@@ -304,14 +304,26 @@ final class SaveFolder {
         String stamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
         File keep = new File(backups(c), stamp + "-" + what);
         for (int n = 2; keep.exists(); n++) keep = new File(backups(c), stamp + "-" + what + "-" + n);
+        copySaveInto(root, keep);
+        Log.i(TAG, "save folder: the save of " + root + " kept in " + keep);
+        return keep;
+    }
+
+    /**
+     * heavenfall: the copy backup() makes, into a folder the caller names (an update keeps its own, see
+     * io.github.popzol.heavenfall.UpdateBackups): per title the save folder, its format record and the extdata (the app's
+     * and the mod's files in it, the sidecars hfxuNa/b and hfxcNa/b among them). False when root holds none of them.
+     */
+    static boolean copySaveInto(File root, File keep) throws IOException {
+        boolean any = false;
         for (String t : TITLES) {
             if (!dataDir(root, t).isDirectory()) continue;
             copyTree(dataDir(root, t), new File(keep, t + "/data"));
             if (metaFile(root, t).isFile()) copyChecked(metaFile(root, t), new File(keep, t + "/00000001.metadata"));
             if (extDir(root, t).isDirectory()) copyTree(extDir(root, t), new File(keep, t + "/extdata"));
+            any = true;
         }
-        Log.i(TAG, "save folder: the save of " + root + " kept in " + keep);
-        return keep;
+        return any;
     }
 
     // ---- the start gate (as MHGU's; a save that went to this device can't happen here: the runtime opens none)

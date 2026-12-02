@@ -51,6 +51,15 @@ public class UpdateRunnerTest {
     private File libFile;
     private UpdateRunner.Conditions conditions;
     private long buildMsLeft = -1;
+    /** The save's backup: what it was told, and the phone's calls made before it (its place among the steps); it may fail. */
+    private UpdateException backupFails;
+    private final List<String> backups = new ArrayList<>();
+    private final List<List<String>> callsBeforeBackup = new ArrayList<>();
+    private final SaveBackup saveBackup = (modVersion, appVersion) -> {
+        backups.add(modVersion + " " + appVersion);
+        callsBeforeBackup.add(new ArrayList<>(calls));
+        if (backupFails != null) throw backupFails;
+    };
 
     @Before
     public void start() throws IOException {
@@ -200,7 +209,7 @@ public class UpdateRunnerTest {
         };
         UpdateRunner.Parts parts = new UpdateRunner.Parts(new ReleaseClient(server.map()), new Downloader(server.map(),
                 d -> Long.MAX_VALUE), installer, applierOverride != null ? applierOverride : applier, builder, editions,
-                Support.tuning(), null, conditions);
+                Support.tuning(), null, conditions, saveBackup);
         return new UpdateRunner(parts, seen::add);
     }
 
@@ -596,6 +605,84 @@ public class UpdateRunnerTest {
         assertEquals("the app, the set, the shared file, applying and the install; no build", java.util.Collections.singleton(5),
                 stepCounts());
         assertTrue("no build in the time left: " + longestMsLeft(), longestMsLeft() < Support.tuning().buildSeconds * 1000L);
+    }
+
+    // ---- the save's backup (before anything of the update is written)
+
+    /** The backup is made once, before the first thing the update writes, naming the versions being replaced. */
+    @Test
+    public void theSaveIsBackedUpOnceBeforeTheModIsApplied() throws Exception {
+        publishMod("v0.3", false);
+        writeInstalled("v0.2", false, true);
+        JobProgress end = run(request("1.0.0", false));
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertEquals(java.util.Arrays.asList("v0.2 1.0.0"), backups);
+        assertEquals("nothing was applied yet", java.util.Arrays.asList(new ArrayList<String>()), callsBeforeBackup);
+        assertEquals(java.util.Arrays.asList("apply " + beta.setName("usa", false) + " +shared"), calls);
+    }
+
+    /** With nothing recorded the version is "none": the save is kept all the same. */
+    @Test
+    public void aFreshInstallBacksUpUnderNoVersion() throws Exception {
+        publishMod("v0.3", false);
+        JobProgress end = run(request("1.0.0", false));
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertEquals(java.util.Arrays.asList("none 1.0.0"), backups);
+    }
+
+    /** A copy that cannot be made stops the update before the mod is touched, with its own reason, and it can be run again. */
+    @Test
+    public void aFailedBackupStopsTheUpdateBeforeAnythingIsApplied() throws Exception {
+        publishMod("v0.3", false);
+        writeInstalled("v0.2", false, true);
+        String before = new String(Files.readAllBytes(paths.installedFile.toPath()), StandardCharsets.UTF_8);
+        backupFails = new UpdateException(UpdateFailure.BACKUP_FAILED, "no space left");
+        JobProgress end = run(request("1.0.0", false));
+        assertEquals(JobProgress.Phase.FAILED, end.phase);
+        assertEquals("hf_fail_backup_failed", end.failureReason.key);
+        assertEquals("hf_advice_backup_failed", end.failureAdvice.key);
+        assertTrue("the mod was never applied: " + calls, calls.isEmpty());
+        assertFalse(paths.staging.exists());
+        assertEquals("the record is as it was", before,
+                new String(Files.readAllBytes(paths.installedFile.toPath()), StandardCharsets.UTF_8));
+        backupFails = null;
+        seen.clear();
+        JobProgress again = run(request("1.0.0", false));
+        assertEquals(why(again), JobProgress.Phase.DONE, again.phase);
+        assertEquals(2, backups.size());
+    }
+
+    /** Nothing to update, nothing backed up. */
+    @Test
+    public void aJobWithNothingToUpdateMakesNoBackup() throws Exception {
+        publishMod("v0.3", false);
+        publishApp("v1.0.0");
+        writeInstalled("v0.3", false, true);
+        JobProgress end = run(request("1.0.0", false));
+        assertEquals(JobProgress.Phase.DONE, end.phase);
+        assertTrue(backups.isEmpty());
+    }
+
+    /** The app's own update is backed up before its install, and the new app, going on, does not make a second one. */
+    @Test
+    public void theAppsUpdateIsBackedUpBeforeItsInstallAndNotAgainWhenItGoesOn() throws Exception {
+        apkLibraryId = "";
+        publishApp("v1.1.0");
+        writeInstalled("v0.2", false, false);
+        publishMod("v0.2", false);
+        JobProgress end = run(request("1.0.0", false));
+        assertEquals(why(end), JobProgress.Phase.RESTARTING, end.phase);
+        assertEquals(java.util.Arrays.asList("v0.2 1.0.0"), backups);
+        assertEquals(java.util.Arrays.asList(new ArrayList<String>()), callsBeforeBackup);
+        Resume note = Resume.tryParse(new String(Files.readAllBytes(paths.resumeFile.toPath()), StandardCharsets.UTF_8));
+        UpdateRequest saved = JobState.savedRequest(paths.places, gameFolder);
+        assertNotNull(saved);
+        publishMod("v0.3", false);
+        calls.clear();
+        JobProgress done = runner().run(saved.resumed(note, "1.1.0"), new Control());
+        assertEquals(why(done), JobProgress.Phase.DONE, done.phase);
+        assertEquals("the new app did apply the mod", "apply " + beta.setName("usa", false) + " +shared", calls.get(0));
+        assertEquals("the copy of the old app's save stays the one: " + backups, 1, backups.size());
     }
 
     /** A note whose install never happened (the app is still the old one) is forgotten, not resumed. */

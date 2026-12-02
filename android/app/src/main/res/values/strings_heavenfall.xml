@@ -165,6 +165,8 @@
     <string name="hf_fail_self_no_answer">The install of the new app was not confirmed in time</string>
     <string name="hf_fail_self_not_left">The app stayed open, so its update was not installed</string>
     <string name="hf_fail_self_failed">The new app could not be installed</string>
+    <string name="hf_fail_backup_failed">The save could not be backed up, so the update did not start</string>
+    <string name="hf_advice_backup_failed">Free some space on the phone and try again. Nothing was changed.</string>
     <string name="hf_fail_apply_failed">The mod could not be made</string>
     <string name="hf_fail_build_space">There is not enough free space to build the game\'s code</string>
     <string name="hf_fail_build_memory">The phone ran out of memory while building the game\'s code</string>

@@ -14,6 +14,8 @@ import android.util.Log;
 
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import com.mh4u.port.HeavenfallScreens;
+
 import io.github.popzol.heavenfall.Control;
 import io.github.popzol.heavenfall.Downloader;
 import io.github.popzol.heavenfall.HomeModel;
@@ -22,6 +24,7 @@ import io.github.popzol.heavenfall.JobState;
 import io.github.popzol.heavenfall.ModApplier;
 import io.github.popzol.heavenfall.ReleaseClient;
 import io.github.popzol.heavenfall.Resume;
+import io.github.popzol.heavenfall.UpdateBackups;
 import io.github.popzol.heavenfall.UpdateException;
 import io.github.popzol.heavenfall.UpdateFailure;
 import io.github.popzol.heavenfall.UpdateRequest;
@@ -277,7 +280,9 @@ public final class UpdateService extends Service {
             UrlMap map = Networks.urlMap(app);
             UpdateRunner.Parts parts = new UpdateRunner.Parts(new ReleaseClient(map), new Downloader(map),
                     new SelfUpdate(app, Config.tuning(app)), applier, new PhoneLibraryBuilder(app, Config.tuning(app)),
-                    Config.editions(app), Config.tuning(app), line -> Log.w(TAG, line), new PhoneConditions(app));   // (warnings: Share log keeps only those, and says how each job ended)
+                    Config.editions(app), Config.tuning(app), line -> Log.w(TAG, line), new PhoneConditions(app),
+                    new UpdateBackups(HeavenfallScreens.updateBackupsFolder(app),
+                            keep -> HeavenfallScreens.copySaveForUpdate(app, keep)));   // (warnings: Share log keeps only those, and says how each job ended)
             end = new UpdateRunner(parts, p -> {
                 publish(p);
                 note(p);
