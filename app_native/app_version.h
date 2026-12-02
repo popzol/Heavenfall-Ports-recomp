@@ -1,7 +1,7 @@
 #pragma once
 // The app's version, the one in heavenfall/VERSION (android/app/build.gradle's versionName; the Gradle build stops when
 // the two differ): change them together
-#define MH4U_APP_VERSION "1.1.0"
+#define MH4U_APP_VERSION "1.1.1"
 // The app's name, as the credits, the settings' files and the chat say it
 #ifdef _WIN32
 #define MH4U_APP_NAME "MH4U for PC"
