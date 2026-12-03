@@ -116,5 +116,6 @@
     X(HF_EXTRAS_CARD, HF_EXTRAS_ITEMS, 0x769e8u, 0x4u, 32u, 0x9cu, 24u, HF_EXTRAS_SET, 0u, 0u, 0u, 0x0u, 0x0u) /* item sets */ \
     X(HF_EXTRAS_CARD, HF_EXTRAS_ZONE, 0x78878u, 0x388u, 1u, 0x0u, 1u, HF_EXTRAS_NONZERO, 0u, 0u, 0u, 0x0u, 0x40u) /* card tail */ \
     X(HF_EXTRAS_CARD, HF_EXTRAS_BOOK, 0x11e8u, 0x30u, 100u, 0x1200u, 1u, 0, 0u, 4560u, 4608u, 0x0u, 0x3c8u) /* book looks */ \
+    X(HF_EXTRAS_USER, HF_EXTRAS_ZONE, 0x13798u, 0x40u, 1u, 0x0u, 1u, HF_EXTRAS_VALID, 0u, 0u, 4u, 0x32444f4du, 0x404u) /* settings card */ \
 
 #endif /* HEAVENFALL_SAVE_EXTRAS_TABLES_H */
