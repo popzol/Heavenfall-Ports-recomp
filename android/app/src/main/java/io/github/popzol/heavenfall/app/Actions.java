@@ -54,6 +54,71 @@ final class Actions {
         }
     }
 
+    /** When Home handed the APK to Android's installer (0: it did not, or the return was logged). */
+    private static volatile long byHandAt;
+
+    /**
+     * Home's Install the new version (B367, after the phone refused the app's silent install, or on a brand that never
+     * allows it): writes the job's resume note (the new app goes on with the job from it, as after the silent install)
+     * and hands the downloaded APK to Android's own installer, with Home on the screen: {@code ACTION_VIEW} of the APK
+     * through {@link ApkProvider}. The checks of the silent path run first (this app, newer, the same signers). The APK
+     * is read off the main thread. When the player cancels in Android's installer Home is shown again with the button
+     * ({@link #backFromTheInstaller}); when the app is replaced, {@code PackageReplacedReceiver} goes on with the job.
+     */
+    static void installByHand(Activity a, String runningVersion) {
+        Context app = a.getApplicationContext();
+        new Thread(() -> {
+            io.github.popzol.heavenfall.JobPaths.Places places = Locations.places(app);
+            java.io.File apk = new java.io.File(places.downloads, Config.editions(app).app().apk);
+            String problem = null;
+            try {
+                SelfUpdate.verify(app, apk);
+                if (!io.github.popzol.heavenfall.ByHandInstall.prepare(places, apk, runningVersion)) {
+                    problem = "nothing is pending (the APK or the kept note is gone, or the app is already the new one)";
+                }
+            } catch (io.github.popzol.heavenfall.UpdateException e) {
+                problem = "the APK is not usable: " + e.getMessage();
+            } catch (java.io.IOException | RuntimeException e) {
+                problem = "the resume note could not be written: " + e;
+            }
+            String stop = problem;
+            a.runOnUiThread(() -> {
+                if (a.isFinishing() || a.isDestroyed()) return;
+                if (stop != null) {
+                    android.util.Log.w(UpdateService.TAG, "app install by hand: not started, " + stop);
+                    Toast.makeText(a, Texts.resolve(a, "hf_fail_self_unreadable") + " " + Texts.resolve(a, "hf_advice_download_again"),
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(ApkProvider.uri(a, apk.getName()), ApkProvider.MIME)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                    android.util.Log.w(UpdateService.TAG, "app install by hand: the APK goes to Android's installer ("
+                            + apk.length() + " bytes; " + SelfUpdate.phoneFacts(a) + ")");
+                    byHandAt = System.currentTimeMillis();
+                    a.startActivity(view);
+                } catch (RuntimeException e) {
+                    byHandAt = 0;
+                    android.util.Log.w(UpdateService.TAG, "app install by hand: Android's installer did not open: " + e);
+                    Toast.makeText(a, Texts.resolve(a, "hf_fail_self_failed") + " " + Texts.resolve(a, "hf_advice_resume"),
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "heavenfall-install-by-hand").start();
+    }
+
+    /**
+     * Home is on the screen again after {@link #installByHand}: the app was not replaced (the player cancelled in
+     * Android's installer, or it did not install), so the log says so; Home shows the button again by itself.
+     */
+    static void backFromTheInstaller(String runningVersion) {
+        long at = byHandAt;
+        if (at == 0) return;
+        byHandAt = 0;
+        android.util.Log.w(UpdateService.TAG, "app install by hand: back on Home after " + (System.currentTimeMillis() - at) / 1000
+                + " s, the app was not replaced (still " + runningVersion + "): the button is offered again");
+    }
+
     /** Resume's Discard: asks first (the unfinished update is deleted, the installed game stays); {@code go} on yes. */
     static void askDiscard(Activity a, Runnable go) {
         HeavenfallScreens.notice(a, Texts.resolve(a, ScreenTexts.DISCARD_TITLE), Texts.resolve(a, ScreenTexts.DISCARD_TEXT),

@@ -497,16 +497,45 @@ final class Diag {
         if (Build.VERSION.SDK_INT < 30) return out;
         ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
         List<ApplicationExitInfo> list = am.getHistoricalProcessExitReasons(c.getPackageName(), 0, max);
+        // heavenfall (B367): the app's own ends (Home's Options, the game's screen, a restart) are named as its own
+        List<io.github.popzol.heavenfall.OwnEnds.End> own = io.github.popzol.heavenfall.OwnEnds.parse(
+                readAll(ownEndsFile(c), 16 << 10));
         for (ApplicationExitInfo e : list) {
             int r = e.getReason();
             String desc = e.getDescription();
-            out.add("[diag] exit: " + stamp(e.getTimestamp()) + ", " + e.getProcessName() + ": " + (r >= 0 && r < REASONS.length ? REASONS[r] : "reason " + r)
+            String mine = io.github.popzol.heavenfall.OwnEnds.why(own, e.getProcessName(), e.getTimestamp(), r, e.getStatus());
+            out.add("[diag] exit: " + stamp(e.getTimestamp()) + ", " + e.getProcessName() + ": "
+                    + (mine != null ? io.github.popzol.heavenfall.ProcessExit.reasonText(r, e.getStatus(), mine)
+                            : r >= 0 && r < REASONS.length ? REASONS[r] : "reason " + r)
                     + ", status " + e.getStatus() + ", importance " + e.getImportance() + ", memory " + (e.getPss() >> 10) + " MB (resident "
                     + (e.getRss() >> 10) + " MB)" + (desc != null && !desc.isEmpty() ? ", \"" + mask(desc) + "\"" : ""));
         }
         if (list.isEmpty()) out.add("[diag] exit: none recorded");
         return out;
     }
+
+    // BEGIN heavenfall (B367)
+    private static File ownEndsFile(Context c) { return new File(c.getFilesDir(), "own_ends.txt"); }
+
+    /**
+     * The app is about to end its own process (Process.killProcess, which Android records as "killed by a signal,
+     * status 9"): a line says so, and Share log's exit list names the exit as the app's own end ({@link
+     * io.github.popzol.heavenfall.OwnEnds}). Never throws.
+     */
+    static void ownEnd(Context c, String why) {
+        try {
+            File f = ownEndsFile(c);
+            String old = f.isFile() ? readAll(f, 16 << 10) : "";
+            String text = io.github.popzol.heavenfall.OwnEnds.keep(old
+                    + io.github.popzol.heavenfall.OwnEnds.line(System.currentTimeMillis(), processName(c), why));
+            try (OutputStream o = new FileOutputStream(f)) {
+                o.write(text.getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "diag: own end not noted: " + t);
+        }
+    }
+    // END heavenfall
 
     /** The latest exit's own trace when it was an ANR (the threads' stacks): at most `max` bytes, "" otherwise. */
     static String lastAnrTrace(Context c, int max) {
@@ -826,6 +855,9 @@ final class Diag {
             if (crash.isFile()) section(out, crash, "Java crashes (" + CRASH_FILE + ")", 0, 48 << 10);
             section(out, new File(home, "log.txt"), "this session", HEAD_NOW, TAIL_NOW);
             section(out, new File(home, "log_prev.txt"), "the session before", HEAD_PREV, TAIL_PREV);
+            // heavenfall (B367): Home's Options runs in a process of its own and writes this log, not log.txt
+            File optionsLog = new File(home, "log_options.txt");
+            if (optionsLog.isFile()) section(out, optionsLog, "Home's Options (the settings panel's own log)", 32 << 10, 96 << 10);
             File prev2 = new File(home, "log_prev2.txt");
             if (prev2.isFile()) section(out, prev2, "two sessions before", HEAD_PREV2, TAIL_PREV2);
             File imported = new File(home, "save_import.txt");  // (Import save's last try: where from, which game, what happened)
@@ -971,6 +1003,8 @@ final class Diag {
                     if (f.length < 6) continue;
                     boolean bad = f[4].equals("E") || f[4].equals("F") || (!errorsOnly && f[4].equals("W"));
                     if (!bad && !f[5].startsWith("scudo")) continue;
+                    // heavenfall (B367): HyperOS repeats "InsetsSource" warnings that fill the 300 lines in minutes
+                    if (l.contains("InsetsSource")) continue;
                     lines.addLast(mask(l.length() > 400 ? l.substring(0, 400) : l));
                     if (lines.size() > max) lines.removeFirst();
                 }

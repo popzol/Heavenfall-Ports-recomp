@@ -25,7 +25,8 @@ public enum UpdateFailure {
     SELF_NOT_NEWER("hf_fail_self_not_newer", "hf_advice_try_later"),
     SELF_OTHER_SIGNER("hf_fail_self_other_signer", "hf_advice_other_signer"),
     SELF_ABORTED("hf_fail_self_aborted", "hf_advice_resume"),
-    SELF_BLOCKED("hf_fail_self_blocked", "hf_advice_allow_installs"),
+    /** The phone refused the app's own install (HyperOS: "Permission denied"), or this brand installs by hand: the installer button is the way ({@link ByHandInstall}). */
+    SELF_REFUSED("hf_fail_self_refused", "hf_advice_install_by_hand"),
     SELF_CONFLICT("hf_fail_self_conflict", "hf_advice_other_signer"),
     SELF_INCOMPATIBLE("hf_fail_self_incompatible", "hf_advice_try_later"),
     SELF_INVALID("hf_fail_self_invalid", "hf_advice_download_again"),

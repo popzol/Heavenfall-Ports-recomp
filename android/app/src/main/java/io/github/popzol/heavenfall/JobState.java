@@ -48,6 +48,7 @@ public final class JobState {
     public static boolean discard(JobPaths.Places places) {
         boolean ok = Records.delete(places.jobFile);
         ok &= Records.delete(places.resumeFile);
+        ok &= Records.delete(ByHandInstall.file(places));
         ModSwap.deleteTree(places.staging);
         ok &= !places.staging.exists();
         File[] downloads = places.downloads.listFiles();

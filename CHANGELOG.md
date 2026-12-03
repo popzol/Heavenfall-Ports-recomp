@@ -4,6 +4,12 @@
 
 ## Heavenfall for Android
 
+### Unreleased
+
+- On Xiaomi, Redmi and POCO phones, Home has an "Install the new version" button for the app's own update.
+- If your phone refuses the app's update, Home says so and offers that button instead of asking you to try again.
+- Share log names the app's own closings, includes the options' log and every answer of the phone's installer.
+
 ### 1.1.1
 
 - The target camera's crosshair and the monster's icon stay together at every aspect ratio and HUD size.
@@ -843,6 +849,12 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 ## Español
 
 ## Heavenfall para Android
+
+### Sin publicar
+
+- En teléfonos Xiaomi, Redmi y POCO, Inicio tiene un botón "Instalar la versión nueva" para la actualización de la propia app.
+- Si tu teléfono rechaza la actualización de la app, Inicio lo dice y ofrece ese botón en vez de pedirte que lo intentes otra vez.
+- Compartir registro nombra los cierres de la propia app, incluye el registro de las opciones y cada respuesta del instalador del teléfono.
 
 ### 1.1.1
 

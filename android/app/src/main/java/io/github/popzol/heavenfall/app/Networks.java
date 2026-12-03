@@ -24,4 +24,18 @@ public final class Networks {
         }
         return UrlMap.NONE;
     }
+
+    private static final String SWITCHES_CLASS = "io.github.popzol.heavenfall.app.TestSwitches";
+
+    /**
+     * Debug builds only (B367, a probe): the app's own update is forced down the by-hand path on any phone (a Samsung,
+     * to see what a Xiaomi player sees). A release build has no {@code TestSwitches}: always false.
+     */
+    public static boolean byHandForced(Context c) {
+        try {
+            return Boolean.TRUE.equals(Class.forName(SWITCHES_CLASS).getMethod("byHand", Context.class).invoke(null, c));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;
+        }
+    }
 }

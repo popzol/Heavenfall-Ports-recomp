@@ -146,6 +146,7 @@ public final class UpdateRunner {
             Editions.Edition edition = parts.editions.byId(request.editionId);
             if (edition == null) throw new UpdateException(UpdateFailure.UNEXPECTED, "edition " + request.editionId);
             writeText(paths.jobFile, request.toJson());
+            ByHandInstall.forget(paths.places);   // (a refused install's offer: this job decides again)
             UpdateCheck.Latest latest = UpdateCheck.fetch(parts.client, parts.editions, edition);
             control.check();
             installed = UpdateCheck.readInstalled(paths.installedFile);
@@ -281,10 +282,25 @@ public final class UpdateRunner {
                 });
             } catch (UpdateException e) {
                 delete(paths.resumeFile);
+                if (e.failure == UpdateFailure.SELF_REFUSED && note != null) keepForTheButton(note);
                 throw e;
             }
             publish(JobProgress.Phase.RESTARTING, lastPermille, new Text("hf_state_job_restarting"), 0, step.kind,
                     index + 1, plan.stepCount(), true);
+        }
+
+        /**
+         * The phone did not let the app install itself (B367): the job ends here, with the APK kept and the note the
+         * new app would go on from, for Home's button Install the new version ({@link ByHandInstall}). Nothing is
+         * resumed or waited for: the player's tap hands the APK to Android's own installer.
+         */
+        void keepForTheButton(Resume note) {
+            try {
+                ByHandInstall.remember(paths.places, note);
+                parts.log.line("update job: the install of the app is left to the player's button (APK kept, note kept)");
+            } catch (IOException e) {
+                parts.log.line("update job: the note for the install button could not be kept: " + e);
+            }
         }
 
         File download(UpdatePlan.Step step, Text label, double from, double span) throws UpdateException {
@@ -361,6 +377,7 @@ public final class UpdateRunner {
         void done() {
             delete(paths.resumeFile);
             delete(paths.jobFile);
+            ByHandInstall.forget(paths.places);
             publish(JobProgress.Phase.DONE, 1000, new Text("hf_state_job_done"), 0, null, 0, 0, true);
         }
 

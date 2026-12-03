@@ -6,6 +6,7 @@
     <string name="hf_state_not_installed">Heavenfall is not installed yet</string>
     <string name="hf_state_update_available">Version %1$s is out</string>
     <string name="hf_state_app_update">A new version of the app is out: %1$s</string>
+    <string name="hf_state_install_app">The new version of the app is ready to install.</string>
     <string name="hf_state_xx_found">MH XX found: it can be added to Heavenfall</string>
     <string name="hf_state_build_needed">The game\'s code has to be built on this phone</string>
     <string name="hf_state_rebuild_other_tools">The game\'s code was built by other tools (%1$s) and has to be built again</string>
@@ -157,7 +158,7 @@
     <string name="hf_fail_self_not_newer">The downloaded app is not newer than this one</string>
     <string name="hf_fail_self_other_signer">The downloaded app is not signed by the same author as this one</string>
     <string name="hf_fail_self_aborted">The install of the new app was not confirmed</string>
-    <string name="hf_fail_self_blocked">Android blocked the install of the new app</string>
+    <string name="hf_fail_self_refused">The phone did not let the app update itself</string>
     <string name="hf_fail_self_conflict">The new app conflicts with the installed one</string>
     <string name="hf_fail_self_incompatible">The new app is not compatible with this phone</string>
     <string name="hf_fail_self_invalid">Android found the new app invalid</string>
@@ -185,7 +186,7 @@
     <string name="hf_advice_close_game">Close the game first, then come back here.</string>
     <string name="hf_advice_download_again">The file was not used. Try again to download it.</string>
     <string name="hf_advice_other_signer">Install Heavenfall again from its official page: this copy came from another source.</string>
-    <string name="hf_advice_allow_installs">Allow Heavenfall to install apps in Android\'s settings, then try again.</string>
+    <string name="hf_advice_install_by_hand">Tap Install the new version: Android\'s own installer will ask you to confirm.</string>
     <string name="hf_advice_game_files">Check that your game and its 1.3.0 update are the decrypted American ones.</string>
     <string name="hf_advice_share_log">Try again; if it fails again, share the log from More.</string>
 
@@ -315,6 +316,7 @@
     <string name="hf_note_end_channel">Update results</string>
     <string name="hf_note_done_text">Tap to play.</string>
     <string name="hf_note_cancelled_text">Tap to open Heavenfall: the update goes on from where it stopped.</string>
+    <string name="hf_btn_install_app">Install the new version</string>
     <string name="hf_btn_skip_update">Skip this update</string>
     <string name="hf_note_skipped">Update %1$s skipped. More > Check for updates offers it again.</string>
     <string name="hf_more_check_updates">Check for updates</string>

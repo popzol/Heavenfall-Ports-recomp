@@ -45,6 +45,8 @@ public class UpdateRunnerTest {
     private UpdateException installFails;
     private String appliedCode = CODE;
     private boolean libraryPresent;
+    /** The phone is on the by-hand list: the installer refuses at once, before it waits for the player to leave. */
+    private boolean byHandAtOnce;
     private String libraryId = "";
     private File installedApk;
     private File gameFolder;
@@ -202,6 +204,7 @@ public class UpdateRunnerTest {
                 calls.add("install " + apk.getName());
                 installedApk = apk;
                 installedApkBytes = readQuietly(apk);
+                if (byHandAtOnce) throw new UpdateException(UpdateFailure.SELF_REFUSED, "by hand");
                 waiting.waitingToLeave();
                 waiting.installing();
                 if (installFails != null) throw installFails;
@@ -701,6 +704,83 @@ public class UpdateRunnerTest {
         Files.write(paths.resumeFile.toPath(), new Resume("heavenfall_beta", "v1.1.0", "v0.3", false, 100).toJson().getBytes(StandardCharsets.UTF_8));
         assertEquals(HomeModel.Job.NONE, JobState.left(paths.places, gameFolder, "1.0.0", false));
         assertFalse(paths.resumeFile.exists());
+    }
+
+    /**
+     * B367: HyperOS refuses the install of the app by itself. The job stops with the refusal (not "not confirmed, try
+     * again"), no note is left to resume, the mod and the library are done, and what the player's own button needs
+     * (the resume note and the APK) is kept: nothing loops, nothing waits.
+     */
+    @Test
+    public void aRefusedAppInstallLeavesTheButtonsNoteAndNoResumeLoop() throws Exception {
+        apkLibraryId = LIB_ID;
+        publishApp("v1.1.0");
+        publishMod("v0.3", false);
+        writeInstalled("v0.2", false, false);
+        installFails = new UpdateException(SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_ABORTED,
+                "INSTALL_FAILED_ABORTED: Permission denied"), "status 3");
+        JobProgress end = run(request("1.0.0", false));
+        assertEquals(why(end), JobProgress.Phase.FAILED, end.phase);
+        assertEquals("hf_fail_self_refused", end.failureReason.key);
+        assertEquals("hf_advice_install_by_hand", end.failureAdvice.key);
+        assertFalse("no note: the silent path is not resumed", paths.resumeFile.exists());
+        assertEquals("nothing half-done to resume", HomeModel.Job.NONE, JobState.left(paths.places, gameFolder, "1.0.0", false));
+        File apk = new File(paths.downloads, editions.app().apk);
+        assertTrue("the APK stays for the button", apk.isFile());
+        assertTrue(ByHandInstall.pending(paths.places, apk, "1.0.0"));
+        Resume kept = ByHandInstall.read(paths.places);
+        assertEquals("v1.1.0", kept.appTarget);
+        assertEquals("v0.3", kept.modTarget);
+        // the button writes the note; the new app goes on from it and ends the job
+        assertTrue(ByHandInstall.prepare(paths.places, apk, "1.0.0"));
+        Resume note = Resume.tryParse(new String(Files.readAllBytes(paths.resumeFile.toPath()), StandardCharsets.UTF_8));
+        assertEquals(HomeModel.Job.HALF_DONE, JobState.left(paths.places, gameFolder, "1.1.0", false));
+        seen.clear();
+        calls.clear();
+        installFails = null;
+        JobProgress done = runner().run(JobState.savedRequest(paths.places, gameFolder).resumed(note, "1.1.0"), new Control());
+        assertEquals(done.toString(), JobProgress.Phase.DONE, done.phase);
+        assertFalse("the offer ends with the job", ByHandInstall.file(paths.places).exists());
+    }
+
+    /** Every refusal is the same on the screen; a player's own no is not offered the button. */
+    @Test
+    public void aDeclinedConfirmationOffersNoButton() throws Exception {
+        apkLibraryId = LIB_ID;
+        publishApp("v1.1.0");
+        publishMod("v0.3", false);
+        writeInstalled("v0.2", false, false);
+        installFails = new UpdateException(SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_ABORTED,
+                "INSTALL_FAILED_ABORTED: User rejected permissions"), "status 3");
+        JobProgress end = run(request("1.0.0", false));
+        assertEquals("hf_fail_self_aborted", end.failureReason.key);
+        assertFalse(ByHandInstall.file(paths.places).exists());
+    }
+
+    /** A new job decides again: the old offer is dropped when the job starts. */
+    @Test
+    public void aNewJobDropsTheOldOffer() throws Exception {
+        publishApp("v1.1.0");
+        publishMod("v0.2", false);
+        writeInstalled("v0.2", false, true);
+        ByHandInstall.remember(paths.places, new Resume("heavenfall_beta", "v1.1.0", null, false, 100));
+        JobProgress end = run(request("1.1.0", false));
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertFalse(ByHandInstall.file(paths.places).exists());
+    }
+
+    /** B367: a refused install reached before waiting never takes the player out of the app (AutoLeave). */
+    @Test
+    public void aRefusalBeforeTheLeaveWaitNeverLeavesTheApp() throws Exception {
+        apkLibraryId = LIB_ID;
+        publishApp("v1.1.0");
+        publishMod("v0.3", false);
+        writeInstalled("v0.2", false, false);
+        byHandAtOnce = true;
+        JobProgress end = run(request("1.0.0", false));
+        assertEquals("hf_fail_self_refused", end.failureReason.key);
+        for (JobProgress p : seen) assertFalse(p.toString(), AutoLeave.now(p, true, false));
+        assertTrue(ByHandInstall.pending(paths.places, new File(paths.downloads, editions.app().apk), "1.0.0"));
     }
 
     /** A cancel in the middle of a download keeps the part; the next run asks only for the rest. */
