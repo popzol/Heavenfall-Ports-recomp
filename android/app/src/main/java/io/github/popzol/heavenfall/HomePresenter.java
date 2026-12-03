@@ -20,7 +20,9 @@ public final class HomePresenter {
         /** Writes the skip record ({@link Skipped}) of the update on offer; Home goes back to Play. */
         SKIP_UPDATE,
         /** The log's page, to send it with what went wrong (beside a failure). */
-        SHARE_LOG
+        SHARE_LOG,
+        /** B367: hands the downloaded APK to Android's own installer, with Home on the screen (the phone refused the silent install). */
+        INSTALL_BY_HAND
     }
 
     public static final class Button {
@@ -145,7 +147,9 @@ public final class HomePresenter {
             blocks.addAll(out.blocks);
             if (out.action == HomeModel.Action.RESUME) blocks.addAll(in.resumeHeld);   // (why Home did not go on by itself)
         }
-        Command command = commandFor(out.action, asksToAllowInstalls(in, canInstall));
+        // (the install button asks first whenever Android does not allow installs: the new app is not known to be newer offline)
+        boolean asks = out.action == HomeModel.Action.INSTALL_APP ? !canInstall : asksToAllowInstalls(in, canInstall);
+        Command command = commandFor(out.action, asks);
         Button main = new Button(out.button, out.enabled, command);
         Button play = out.canPlay && out.action != HomeModel.Action.PLAY
                 ? new Button(new Text("hf_btn_play"), true, Command.PLAY) : null;
@@ -173,6 +177,7 @@ public final class HomePresenter {
             case APPLY_OPTIONS:
             case BUILD:
             case RESUME:
+            case INSTALL_APP:   // (B367: the refusal that brought the player here is shown above the button)
                 return true;
             default:
                 return false;
@@ -219,6 +224,8 @@ public final class HomePresenter {
                 return asksInstalls ? Command.ASK_ALLOW_INSTALLS : Command.RESUME_JOB;
             case BUILD:
                 return Command.START_JOB;
+            case INSTALL_APP:   // (B367) Android asks the player to allow installs first, as for any install of the app
+                return asksInstalls ? Command.ASK_ALLOW_INSTALLS : Command.INSTALL_BY_HAND;
             case PLAY:
                 return Command.PLAY;
             default:

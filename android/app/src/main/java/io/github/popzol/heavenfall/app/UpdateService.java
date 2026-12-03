@@ -189,6 +189,7 @@ public final class UpdateService extends Service {
 
     /** After the app was replaced (the receiver): goes on at once when Android allows, else leaves a tap to resume. */
     static void afterReplace(Context context) {
+        Log.w(TAG, "the app was replaced: now " + runningVersion(context) + " (" + SelfUpdate.phoneFacts(context) + ")");
         UpdateRequest saved = savedRequest(context);
         if (saved == null) return;
         Resume note = JobState.note(saved.paths.places);

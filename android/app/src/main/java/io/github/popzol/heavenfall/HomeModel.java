@@ -41,7 +41,11 @@ public final class HomeModel {
     public enum Job { NONE, RUNNING, HALF_DONE }
 
     /** (A16) APPLY_OPTIONS: the player's Heavenfall options need another version of the installed mod's set. */
-    public enum Action { NONE, SET_UP, REINSTALL, INSTALL, UPDATE, APPLY_OPTIONS, BUILD, RESUME, PLAY }
+    public enum Action {
+        NONE, SET_UP, REINSTALL, INSTALL, UPDATE, APPLY_OPTIONS, BUILD, RESUME, PLAY,
+        /** B367: the app's own install was refused by the phone: the player's button hands the APK to Android's installer. */
+        INSTALL_APP
+    }
 
     /** The groups of the "More" list, in their order: the save, the game and the mod, the app. */
     public enum MoreGroup {
@@ -166,6 +170,8 @@ public final class HomeModel {
         public List<Block> resumeHeld = Collections.emptyList();
         /** The save the last import replaced is kept and was not given back yet ({@link SaveTransfer#undoCopy}). */
         public boolean undoImport;
+        /** B367: the app's own install is left to the player's button ({@link ByHandInstall#pending}). */
+        public boolean installByHand;
     }
 
     /** A reason with what to do about it. */
@@ -267,6 +273,18 @@ public final class HomeModel {
             return out;
         }
         Installed installed = in.installed;
+        // B367: the phone did not let the app install itself (or this brand never does): Android's own installer is the way
+        if (in.installByHand) {
+            out.action = Action.INSTALL_APP;
+            out.button = new Text("hf_btn_install_app");
+            out.state = new Text("hf_state_install_app");
+            List<Block> blocks = new ArrayList<>();
+            addGameOpen(in, blocks);
+            out.blocks = blocks;
+            out.enabled = blocks.isEmpty();
+            out.canPlay = installed != null && in.library == Library.GOOD;
+            return out;
+        }
         if (installed != null && in.modCode != ModCode.GOOD) {
             out.action = Action.REINSTALL;
             out.button = new Text("hf_btn_reinstall");

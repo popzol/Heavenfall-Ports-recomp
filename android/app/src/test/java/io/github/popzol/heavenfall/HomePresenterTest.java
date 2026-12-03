@@ -342,4 +342,25 @@ public class HomePresenterTest {
         none.installed = null;
         assertEquals("-", screen(none).versions.args.get(1));
     }
+
+    /**
+     * B367: the install button after a refusal: it asks for Android's permission first when it is due, shows the
+     * failure above it with the log, keeps Play, and is never a job's start (no silent session, no leaving the app).
+     */
+    @Test
+    public void theInstallersButtonIsNotAJobStart() {
+        HomeModel.Input in = good();
+        in.installByHand = true;
+        JobProgress refused = JobProgress.failed(new UpdateException(UpdateFailure.SELF_REFUSED, "status 3"), 900);
+        HomePresenter.Screen s = screen(in, refused, true, false);
+        assertEquals(Command.INSTALL_BY_HAND, s.main.press());
+        assertEquals("hf_fail_self_refused", s.failure.reason.key);
+        assertEquals("hf_advice_install_by_hand", s.failure.advice.key);
+        assertNotNull(s.shareLog);
+        assertEquals(Command.PLAY, s.play.press());
+        assertEquals(Command.ASK_ALLOW_INSTALLS, screen(in, refused, false, false).main.press());
+        assertFalse("the screen never takes the player out for it", AutoLeave.now(refused, true, false));
+        assertNull("no failure card without a failure; the button stays", screen(in).failure);
+        assertEquals(Command.INSTALL_BY_HAND, screen(in).main.press());
+    }
 }

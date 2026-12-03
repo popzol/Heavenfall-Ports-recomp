@@ -2,6 +2,8 @@ package io.github.popzol.heavenfall;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -48,13 +50,21 @@ public final class SelfUpdateRules {
         }
     }
 
-    /** The failure for an install result that is not a success and not a request for the player's confirmation. */
-    public static UpdateFailure forStatus(int status) {
+    /** What AOSP's own installer says when the player declines its confirmation ("INSTALL_FAILED_ABORTED: User rejected permissions"). */
+    private static final String DECLINED_TEXT = "user rejected";
+
+    /**
+     * The failure for an install result that is not a success and not a request for the player's confirmation
+     * ({@code message} is the installer's own words). An abort is the player's own no only when it carries AOSP's decline
+     * text or after a confirmation was really shown to the player; any other abort and a block are the phone's refusal
+     * ({@link UpdateFailure#SELF_REFUSED}: HyperOS answers "Permission denied" to the app's silent session).
+     */
+    public static UpdateFailure forStatus(int status, String message, boolean confirmationShown) {
         switch (status) {
             case STATUS_FAILURE_BLOCKED:
-                return UpdateFailure.SELF_BLOCKED;
+                return UpdateFailure.SELF_REFUSED;
             case STATUS_FAILURE_ABORTED:
-                return UpdateFailure.SELF_ABORTED;
+                return confirmationShown || declined(message) ? UpdateFailure.SELF_ABORTED : UpdateFailure.SELF_REFUSED;
             case STATUS_FAILURE_INVALID:
                 return UpdateFailure.SELF_INVALID;
             case STATUS_FAILURE_CONFLICT:
@@ -68,5 +78,27 @@ public final class SelfUpdateRules {
             default:
                 return UpdateFailure.SELF_FAILED;
         }
+    }
+
+    /** The same, when no confirmation was shown to the player. */
+    public static UpdateFailure forStatus(int status, String message) {
+        return forStatus(status, message, false);
+    }
+
+    private static boolean declined(String message) {
+        return message != null && message.toLowerCase(Locale.ROOT).contains(DECLINED_TEXT);
+    }
+
+    /**
+     * Whether this phone installs the app's own update through Android's installer with the player on the screen, not
+     * by the silent session: its brand or manufacturer (compared lower-case) is in the tuning's
+     * {@code self_install_by_hand_brands}.
+     */
+    public static boolean installsByHand(List<String> brands, String brand, String manufacturer) {
+        if (brands == null) return false;
+        for (String name : new String[] {brand, manufacturer}) {
+            if (name != null && brands.contains(name.trim().toLowerCase(Locale.ROOT))) return true;
+        }
+        return false;
     }
 }

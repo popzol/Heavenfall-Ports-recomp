@@ -69,6 +69,7 @@ public class GameActivity extends SDLActivity {
             startActivity(intent);
             overridePendingTransition(0, 0);
             finish();
+            Diag.ownEnd(this, "a start without the entry: this process ends and the entry opens it again");
             new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> Process.killProcess(Process.myPid()), 200);
             return;
         }
@@ -129,7 +130,10 @@ public class GameActivity extends SDLActivity {
         second = null;
         super.onDestroy();
         // BEGIN heavenfall: the main returned: the process ends with the screen (see main())
-        if (io.github.popzol.heavenfall.GameEnd.endsProcess()) Process.killProcess(Process.myPid());
+        if (io.github.popzol.heavenfall.GameEnd.endsProcess()) {
+            Diag.ownEnd(this, optionsOnly() ? "Home's Options closed (the panel's screen ended with its main)" : "the game's screen closed (its main had returned: Exit game, Restart or Back to Home)");
+            Process.killProcess(Process.myPid());
+        }
         // END heavenfall
     }
 

@@ -696,4 +696,48 @@ public class HomeModelTest {
         assertEquals(HomeModel.CheckStatus.PROBLEM, bad.status);
         assertNotNull(bad.problem);
     }
+
+    // ---- B367: the app's own install, refused by the phone
+
+    /**
+     * B367: after the phone refused the app's own install (or on a brand that installs by hand) Home offers one button,
+     * Install the new version, whatever the network says; Play stays; the game open blocks it as every job.
+     */
+    @Test
+    public void aRefusedAppInstallOffersTheInstallersButton() {
+        HomeModel.Input in = good();
+        in.installByHand = true;
+        in.latestApp = null;   // (offline: the offer does not depend on a check)
+        in.latestMod = null;
+        HomeModel.Output out = run(in);
+        assertEquals(Action.INSTALL_APP, out.action);
+        assertEquals("hf_btn_install_app", out.button.key);
+        assertState("hf_state_install_app", out);
+        assertTrue(out.enabled);
+        assertTrue("Play stays offered", out.canPlay);
+        in.gameOpen = true;
+        out = run(in);
+        assertFalse(out.enabled);
+        assertTrue(blocked(out, "hf_fail_game_open"));
+        assertTrue("Play is not taken by the open game", out.canPlay);
+    }
+
+    @Test
+    public void theInstallersButtonYieldsToTheSetupAndToARunningJob() {
+        HomeModel.Input in = good();
+        in.installByHand = true;
+        in.job = Job.RUNNING;
+        assertEquals(Action.NONE, run(in).action);
+        in.job = Job.NONE;
+        in.storage = Storage.NO_PERMISSION;
+        in.game = Source.MISSING;
+        assertEquals(Action.SET_UP, run(in).action);
+    }
+
+    @Test
+    public void withoutARefusalTheUpdateIsTheUsualOne() {
+        HomeModel.Input in = good();
+        in.latestApp = "v1.1.0";
+        assertEquals(Action.UPDATE, run(in).action);
+    }
 }

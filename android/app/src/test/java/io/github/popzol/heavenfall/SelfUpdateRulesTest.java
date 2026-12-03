@@ -1,6 +1,7 @@
 package io.github.popzol.heavenfall;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -64,15 +65,55 @@ public class SelfUpdateRulesTest {
     /** Every install result has its failure, the unknown ones the generic one. */
     @Test
     public void everyStatusHasAFailure() {
-        assertEquals(UpdateFailure.SELF_BLOCKED, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_BLOCKED));
-        assertEquals(UpdateFailure.SELF_ABORTED, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_ABORTED));
-        assertEquals(UpdateFailure.SELF_INVALID, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_INVALID));
-        assertEquals(UpdateFailure.SELF_CONFLICT, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_CONFLICT));
-        assertEquals(UpdateFailure.SELF_STORAGE, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_STORAGE));
-        assertEquals(UpdateFailure.SELF_INCOMPATIBLE, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_INCOMPATIBLE));
-        assertEquals(UpdateFailure.SELF_NO_ANSWER, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_TIMEOUT));
-        assertEquals(UpdateFailure.SELF_FAILED, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE));
-        assertEquals(UpdateFailure.SELF_FAILED, SelfUpdateRules.forStatus(99));
+        assertEquals(UpdateFailure.SELF_INVALID, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_INVALID, "x"));
+        assertEquals(UpdateFailure.SELF_CONFLICT, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_CONFLICT, "x"));
+        assertEquals(UpdateFailure.SELF_STORAGE, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_STORAGE, "x"));
+        assertEquals(UpdateFailure.SELF_INCOMPATIBLE, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_INCOMPATIBLE, "x"));
+        assertEquals(UpdateFailure.SELF_NO_ANSWER, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_TIMEOUT, "x"));
+        assertEquals(UpdateFailure.SELF_FAILED, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE, "x"));
+        assertEquals(UpdateFailure.SELF_FAILED, SelfUpdateRules.forStatus(99, "x"));
+    }
+
+    /**
+     * B367: HyperOS answers ABORTED "Permission denied" to the silent session the app commits for itself, with nobody
+     * having been asked. That is the phone's refusal (SELF_REFUSED: the player is shown the installer button), never
+     * "not confirmed, try again" (which sent the player out of the app again and again).
+     */
+    @Test
+    public void aPhonesAbortIsARefusalNotThePlayersNo() {
+        assertEquals(UpdateFailure.SELF_REFUSED, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_ABORTED,
+                "INSTALL_FAILED_ABORTED: Permission denied"));
+        assertEquals(UpdateFailure.SELF_REFUSED, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_ABORTED, null));
+        assertEquals(UpdateFailure.SELF_REFUSED, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_ABORTED, ""));
+        assertEquals("a policy block is the phone's refusal as well", UpdateFailure.SELF_REFUSED,
+                SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_BLOCKED, "INSTALL_FAILED_USER_RESTRICTED"));
+    }
+
+    /** AOSP's own text for a declined confirmation, or any abort after a confirmation was shown, is the player's no. */
+    @Test
+    public void aDeclinedConfirmationStaysAborted() {
+        assertEquals(UpdateFailure.SELF_ABORTED, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_ABORTED,
+                "INSTALL_FAILED_ABORTED: User rejected permissions"));
+        assertEquals(UpdateFailure.SELF_ABORTED, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_ABORTED,
+                "install_failed_aborted: USER REJECTED permissions"));
+        assertEquals(UpdateFailure.SELF_ABORTED, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_ABORTED,
+                "INSTALL_FAILED_ABORTED: Permission denied", true));
+        assertEquals(UpdateFailure.SELF_REFUSED, SelfUpdateRules.forStatus(SelfUpdateRules.STATUS_FAILURE_ABORTED,
+                "INSTALL_FAILED_ABORTED: Permission denied", false));
+    }
+
+    /** The brands that install by hand: compared lower-case with the brand and the manufacturer, either one. */
+    @Test
+    public void theBrandListChoosesTheByHandInstall() {
+        java.util.List<String> brands = java.util.Arrays.asList("xiaomi", "redmi", "poco");
+        assertTrue(SelfUpdateRules.installsByHand(brands, "POCO", "Xiaomi"));
+        assertTrue(SelfUpdateRules.installsByHand(brands, "samsung", "Xiaomi"));
+        assertTrue(SelfUpdateRules.installsByHand(brands, "Redmi", null));
+        assertTrue(SelfUpdateRules.installsByHand(brands, null, "XIAOMI"));
+        assertFalse(SelfUpdateRules.installsByHand(brands, "samsung", "samsung"));
+        assertFalse(SelfUpdateRules.installsByHand(brands, "", ""));
+        assertFalse(SelfUpdateRules.installsByHand(brands, null, null));
+        assertFalse(SelfUpdateRules.installsByHand(java.util.Collections.<String>emptyList(), "xiaomi", "xiaomi"));
     }
 
     @Test

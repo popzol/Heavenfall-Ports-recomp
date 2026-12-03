@@ -48,6 +48,17 @@ public final class ProcessExit {
         return reason >= 0 && reason < REASONS.length ? REASONS[reason] : "reason " + reason;
     }
 
+    /**
+     * The words of an exit's reason: a signal 9 the app wrote its own line for ({@link OwnEnds}) is the app's own end,
+     * never a bare "killed by a signal" (B367).
+     */
+    public static String reasonText(int reason, int status, String ownEndWhy) {
+        if (ownEndWhy != null && reason == 2 && status == 9) {
+            return "the app's own end: " + ownEndWhy + " (it ended its own process, signal 9)";
+        }
+        return reasonName(reason);
+    }
+
     /** The builder log's line of the exit: when, which process, why, how important it was and the system's words. */
     public String line() {
         String when = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date(timestamp));

@@ -345,6 +345,7 @@ public class SaveFolderActivity extends Activity {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         intent.putExtra(PhoenixActivity.EXTRA_PID, Process.myPid());
         a.startActivity(intent);
+        Diag.ownEnd(a, "restart after changing the save folder");
         new Handler(Looper.getMainLooper()).postDelayed(() -> Process.killProcess(Process.myPid()), 200);
     }
 
