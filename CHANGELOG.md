@@ -6,6 +6,7 @@
 
 ### Unreleased
 
+- Heavenfall's HUD Layout moves the minimap into every corner of the phone's picture, under the touch controls too.
 - On Xiaomi, Redmi and POCO phones, Home has an "Install the new version" button for the app's own update.
 - If your phone refuses the app's update, Home says so and offers that button instead of asking you to try again.
 - Share log names the app's own closings, includes the options' log and every answer of the phone's installer.
@@ -852,6 +853,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ### Sin publicar
 
+- El Diseño del HUD de Heavenfall lleva el minimapa a cualquier esquina de la imagen del teléfono, también bajo los controles táctiles.
 - En teléfonos Xiaomi, Redmi y POCO, Inicio tiene un botón "Instalar la versión nueva" para la actualización de la propia app.
 - Si tu teléfono rechaza la actualización de la app, Inicio lo dice y ofrece ese botón en vez de pedirte que lo intentes otra vez.
 - Compartir registro nombra los cierres de la propia app, incluye el registro de las opciones y cada respuesta del instalador del teléfono.
