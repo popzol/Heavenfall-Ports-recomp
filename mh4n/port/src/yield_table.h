@@ -8,8 +8,8 @@
 //
 // Heavenfall's counterparts (checked in Heavenfall Beta's data: core/game/data/curated/mod_settings.json, the Beta
 // manifest's code, docs/cheats/cheats.md): Damage Numbers (Interface > Damage Numbers), Field of View (Camera), Hold A
-// (QoL), Smithy View (Interface), the Cheats group's Fast Gathering, Interruptible Flex, Sharpening Cancel, Skip Quest End
-// Timer, No Rewards Time Limit and Autotracker; the HUD size is the Heavenfall page's (Mods & Cheats, Heavenfall). The app's frame rate, bloom and 3D
+// (QoL), Smithy View (Interface), the Cheats group's Instant Gather, Send All to Box, Interruptible Flex, Sharpening
+// Cancel, Skip Quest End Timer, No Rewards Time Limit and Autotracker; the HUD size is the Heavenfall page's (Mods & Cheats, Heavenfall). The app's frame rate, bloom and 3D
 // stay the app's (Heavenfall leaves its own rows out on Android).
 // The right stick (with its speed and inverts) is the game's C-stick (B187): the Radial Menu, Better Camera and Camera Speed read it
 // (Camera > Better Camera).
@@ -51,10 +51,12 @@ inline constexpr Entry kTable[] = {
      "START, Ajustes del mod, Interfaz, Vista de forja"},
     {"qol_hold_gather", "off", "qol_hold_gather", "START, Mod Settings, QoL, Hold A",
      "START, Ajustes del mod, QoL, Mantener A"},
-    {"gather_all", "off", "gather_all", "START, Mod Settings, Cheats, Fast Gathering",
-     "START, Ajustes del mod, Trucos, Recolección rápida"},
-    {"rewards_send_all", "off", "rewards_send_all", "START, Mod Settings, QoL, Hold A",
-     "START, Ajustes del mod, QoL, Mantener A"},
+    // B369: Fast Gathering speeds each gather and Hold A repeats A; Heavenfall's own counterparts of these two are the
+    // Cheats group's Instant Gather and Send All to Box
+    {"gather_all", "off", "gather_all", "START, Mod Settings, Cheats, Instant Gather",
+     "START, Ajustes del mod, Trucos, Recolección instantánea"},
+    {"rewards_send_all", "off", "rewards_send_all", "START, Mod Settings, Cheats, Send All to Box",
+     "START, Ajustes del mod, Trucos, Enviar todo a la caja"},
     {"qol_flex_cancel", "off", "qol_flex_cancel", "START, Mod Settings, Cheats, Interruptible Flex",
      "START, Ajustes del mod, Trucos, Pose interrumpible"},
     {"qol_sharpen_cancel", "off", "qol_sharpen_cancel", "START, Mod Settings, Cheats, Sharpening Cancel",
