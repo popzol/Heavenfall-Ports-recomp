@@ -133,6 +133,13 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- The update job's downloaded APK, for Android's own installer (Home's Install the new version, when the phone
+             refused the app's silent install): the job's downloads folder only, read-only, through a granted address -->
+        <provider android:name="io.github.popzol.heavenfall.app.ApkProvider"
+            android:authorities="${applicationId}.apkfiles"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <activity android:name=".SaveActivity"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
             android:screenOrientation="sensorLandscape"

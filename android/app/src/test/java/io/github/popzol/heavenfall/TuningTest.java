@@ -98,4 +98,19 @@ public class TuningTest {
         refused(with("[100, 100, 100, 50, 0, 0, 0]", "[100, 100, 100, 50, \"0\", 0, 0]"));
         refused(with("\"step_up_hold_s\": 30", "\"step_up_hold_s\": 3000"));
     }
+
+    /**
+     * B367: the brands whose phones install the app's own update through Android's installer are data (lower case; the
+     * match is on the brand and the manufacturer): the list is there, and a list that would hide a mistake is refused.
+     */
+    @Test
+    public void byHandBrands() {
+        java.util.List<String> brands = Support.tuning().selfInstallByHandBrands;
+        assertTrue(brands.contains("xiaomi") && brands.contains("redmi") && brands.contains("poco"));
+        assertFalse("a stock phone keeps the silent path", brands.contains("samsung") || brands.contains("google"));
+        refused(with("\"self_install_by_hand_brands\"", "\"self_install_brands\""));
+        refused(with("\"redmi\", \"poco\"]", "\"Redmi\", \"poco\"]"));
+        refused(with("\"redmi\", \"poco\"]", "\"redmi\", 7]"));
+        refused(with("\"self_install_by_hand_brands\": [\"xiaomi\", \"redmi\", \"poco\"]", "\"self_install_by_hand_brands\": \"xiaomi\""));
+    }
 }

@@ -51,6 +51,9 @@ inline constexpr int kMailboxVersion = 1, kMailboxZoneAt = 8, kMailboxAskedAt = 
 // its size: 176 in a version 1 set, 180 in a version 2 set (the game's `screens` byte at 176, after the app's part)
 inline constexpr int kMailboxSizeV1 = 176, kMailboxSize = 180, kMailboxScreensAt = 176;
 inline constexpr int kMailboxTable = kMailboxScreensAt - kMailboxAskedAt;  // the app's part: asked, serial, version, pad, codes, ats
+// heavenfall (B366): what the app shows of the top screen, for Heavenfall's HUD Layout editor (its mod_mailbox.h struct
+// hud_view), at the rows file's `hud_view` address: two rectangles of int16 (left, top, right, bottom)
+inline constexpr int kHudViewSize = 16;
 // the app's files
 inline constexpr int kFileVersion = 1, kRequestSize = 132, kSnapshotSize = 60;
 inline constexpr size_t kRowsMax = 1u << 20;  // a rows file past this is not one
@@ -273,6 +276,7 @@ struct Rows {
     uint32_t mailbox = 0;
     int mailbox_size = kMailboxSizeV1;
     int screens_at = -1, hire_menu_bit = 0;  // the game's `screens` byte (B235; -1: a version 1 set has none)
+    uint32_t hud_view = 0;                   // where HUD Layout's editor reads what the app shows (B366; 0: none)
     std::vector<Node> rows;
     // every option row and wheel field, by slot (nullptr: none)
     std::array<const Item*, kSlots> by_slot{};
@@ -468,6 +472,12 @@ inline Rows parse_rows(const std::string& text) {
     r.zone_magic = zmagic->text, r.zone_version = static_cast<int>(zversion), r.mark = static_cast<int>(mark);
     r.mailbox_size = static_cast<int>(size);
     r.screens_at = static_cast<int>(screens_at), r.hire_menu_bit = static_cast<int>(hire_bit);
+    // B366: optional, and never a reason to refuse the file (a set made before it has none)
+    long long view_at = 0, view_size = 0;
+    if (const Json* view = j.get("hud_view");
+        view && detail::whole(view->get("address"), 0x100000, 0x0FFFFFFF, &view_at) &&
+        detail::whole(view->get("size"), kHudViewSize, kHudViewSize, &view_size) && (view_at & 3) == 0)
+        r.hud_view = static_cast<uint32_t>(view_at);
     r.ok = true;
     r.index();
     return r;
@@ -551,6 +561,26 @@ inline std::array<uint8_t, kMailboxTable> mailbox_table(const Requests& q) {
     for (int i = 0; i < kOptions; i++) t[4 + i] = q.code[i], t[4 + kOptions + i] = q.at[i];
     for (int f = 0; f < kWheel; f++) t[4 + 2 * kOptions + f] = q.code[kOptions + f], t[4 + 2 * kOptions + kWheel + f] = q.at[kOptions + f];
     return t;
+}
+
+// B366: what the app shows of the top screen, as Heavenfall's hud_view holds it. `left`, `right`: the part of the top
+// screen's picture shown, in the console's 400 x 240 pixels (wider with the wide render); the map is drawn moved by
+// (map_dx, map_dy) and at `map_scale` about (anchor_x, anchor_y), so the same picture in the map's own pixels is that
+// move and size taken back. HUD Layout keeps the minimap inside the second rectangle and its other elements (which the
+// app leaves where the game draws them) inside the first.
+inline std::array<uint8_t, kHudViewSize> hud_view(float left, float right, float map_dx, float map_dy, float map_scale,
+                                                  float anchor_x, float anchor_y) {
+    const float k = map_scale > 0.01f ? map_scale : 1.0f;
+    auto back_x = [&](float x) { return anchor_x + (x - anchor_x - map_dx) / k; };
+    auto back_y = [&](float y) { return anchor_y + (y - anchor_y - map_dy) / k; };
+    const float picture[8] = {left, 0.0f, right, 240.0f, back_x(left), back_y(0.0f), back_x(right), back_y(240.0f)};
+    std::array<uint8_t, kHudViewSize> out{};
+    for (int i = 0; i < 8; i++) {
+        const float v = picture[i] < -32000.0f ? -32000.0f : picture[i] > 32000.0f ? 32000.0f : picture[i];
+        const uint16_t u = static_cast<uint16_t>(static_cast<int16_t>(v < 0.0f ? v - 0.5f : v + 0.5f));
+        out[2 * i] = static_cast<uint8_t>(u), out[2 * i + 1] = static_cast<uint8_t>(u >> 8);
+    }
+    return out;
 }
 
 // hfmodset: "HFMS", the version, 0, 0, 0, the zone, a CRC-32 of the 56 bytes before it

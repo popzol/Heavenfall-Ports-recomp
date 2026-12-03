@@ -39,6 +39,7 @@ public final class Tuning {
     public final KeepAlive keepAlive;         // what keeps a build alive when the phone's cleaners would end it
     public final int fullBuildMinPercent;     // a build that compiled this percent of the units or more is a "from zero" one (FullBuild)
     public final long bigDownloadMb;          // an update's download over this is a reason to skip it (UpdateCost)
+    public final java.util.List<String> selfInstallByHandBrands;   // brands whose phones install the app's own update through Android's installer (SelfUpdateRules)
 
     private Tuning(JSONObject o) {
         minFreeDownloadMb = range(o, "min_free_download_mb", 1, 1L << 24);
@@ -61,6 +62,7 @@ public final class Tuning {
         if (skip == null) throw new InvalidException("tuning.json: no skip");
         fullBuildMinPercent = (int) range(skip, "full_build_min_percent", 1, 100);
         bigDownloadMb = range(skip, "big_download_mb", 1, 1L << 20);
+        selfInstallByHandBrands = KeepAlive.words(o, "self_install_by_hand_brands", true);
         JSONObject h = Json.child(o, "heat");
         if (h == null) throw new InvalidException("tuning.json: no heat");
         heat = new Heat(h);
@@ -128,17 +130,18 @@ public final class Tuning {
         public final int autoResumeMax, logRuns;
 
         private KeepAlive(JSONObject k) {
-            cleanerBrands = words(k, "cleaner_brands");
-            cleanerWords = words(k, "cleaner_words");
+            cleanerBrands = words(k, "cleaner_brands", false);
+            cleanerWords = words(k, "cleaner_words", false);
             cancelStopWaitMs = range(k, "cancel_stop_wait_s", 1, 600) * 1000L;
             systemStopWaitMs = range(k, "system_stop_wait_s", 1, 10) * 1000L;
             autoResumeMax = (int) range(k, "auto_resume_max", 0, 20);
             logRuns = (int) range(k, "log_runs", 1, 20);
         }
 
-        private static java.util.List<String> words(JSONObject k, String key) {
+        /** A list of lower-case words in {@code k} ({@code mayBeEmpty}: a list of none is a list). */
+        private static java.util.List<String> words(JSONObject k, String key, boolean mayBeEmpty) {
             org.json.JSONArray a = Json.array(k, key);
-            if (a == null || a.length() == 0) throw new InvalidException("tuning.json: keep_alive " + key + " is not a list");
+            if (a == null || (a.length() == 0 && !mayBeEmpty)) throw new InvalidException("tuning.json: " + key + " is not a list");
             java.util.List<String> out = new java.util.ArrayList<>();
             for (int i = 0; i < a.length(); i++) {
                 Object v = a.opt(i);

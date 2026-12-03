@@ -11,6 +11,7 @@ import android.content.pm.SigningInfo;
 import android.app.PendingIntent;
 import android.os.Build;
 import android.provider.Settings;
+import android.util.Log;
 import android.net.Uri;
 import android.content.pm.Signature;
 
@@ -93,8 +94,14 @@ public final class SelfUpdate implements AppInstaller {
     static void deliver(Intent intent) {
         int session = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
         LinkedBlockingQueue<Result> queue = WAITING.get(session);
-        if (queue == null) return;
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, SelfUpdateRules.STATUS_FAILURE);
+        // (B367) every answer of the installer is in the log, with the words the system gave
+        Log.w(UpdateService.TAG, "app install: the installer answered session " + session + ": status " + status + " ("
+                + statusName(status) + "), message \"" + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) + "\""
+                + (intent.getStringExtra(PackageInstaller.EXTRA_OTHER_PACKAGE_NAME) != null
+                        ? ", other package " + intent.getStringExtra(PackageInstaller.EXTRA_OTHER_PACKAGE_NAME) : "")
+                + (queue == null ? " (no job was waiting for it)" : ""));
+        if (queue == null) return;
         Intent confirm = null;
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             confirm = Build.VERSION.SDK_INT >= 33 ? intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class)
@@ -102,6 +109,42 @@ public final class SelfUpdate implements AppInstaller {
         }
         queue.offer(new Result(status, String.valueOf(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)),
                 confirm));
+    }
+
+    /** The name of an installer status, for the log. */
+    static String statusName(int status) {
+        switch (status) {
+            case PackageInstaller.STATUS_PENDING_USER_ACTION: return "PENDING_USER_ACTION";
+            case PackageInstaller.STATUS_SUCCESS: return "SUCCESS";
+            case PackageInstaller.STATUS_FAILURE: return "FAILURE";
+            case PackageInstaller.STATUS_FAILURE_BLOCKED: return "FAILURE_BLOCKED";
+            case PackageInstaller.STATUS_FAILURE_ABORTED: return "FAILURE_ABORTED";
+            case PackageInstaller.STATUS_FAILURE_INVALID: return "FAILURE_INVALID";
+            case PackageInstaller.STATUS_FAILURE_CONFLICT: return "FAILURE_CONFLICT";
+            case PackageInstaller.STATUS_FAILURE_STORAGE: return "FAILURE_STORAGE";
+            case PackageInstaller.STATUS_FAILURE_INCOMPATIBLE: return "FAILURE_INCOMPATIBLE";
+            case PackageInstaller.STATUS_FAILURE_TIMEOUT: return "FAILURE_TIMEOUT";
+            default: return "unknown";
+        }
+    }
+
+    /** The phone and who installed this app, for the log (B367: a refusal depends on the maker and the installer of record). */
+    static String phoneFacts(Context c) {
+        StringBuilder s = new StringBuilder("brand " + Build.BRAND + ", manufacturer " + Build.MANUFACTURER + ", model "
+                + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
+        try {
+            PackageManager pm = c.getPackageManager();
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.content.pm.InstallSourceInfo info = pm.getInstallSourceInfo(c.getPackageName());
+                s.append(", installer of record ").append(info.getInstallingPackageName()).append(", initiated by ")
+                        .append(info.getInitiatingPackageName());
+            } else {
+                s.append(", installer of record ").append(pm.getInstallerPackageName(c.getPackageName()));
+            }
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            s.append(", installer of record unknown (").append(e).append(")");
+        }
+        return s.toString();
     }
 
     // ---- the checks
@@ -138,6 +181,14 @@ public final class SelfUpdate implements AppInstaller {
     @Override
     public void install(File apk, Control control, Waiting waiting) throws UpdateException {
         verify(context, apk);
+        // B367: on the brands that refuse the app's silent session (HyperOS) none is made: the player's button hands the
+        // APK to Android's installer (ByHandInstall); no waiting for the player to leave, no leaving by itself
+        if (SelfUpdateRules.installsByHand(tuning.selfInstallByHandBrands, Build.BRAND, Build.MANUFACTURER)
+                || Networks.byHandForced(context)) {
+            Log.w(UpdateService.TAG, "app install: this phone installs by hand (" + phoneFacts(context)
+                    + "): no silent session, the install button is offered");
+            throw new UpdateException(UpdateFailure.SELF_REFUSED, "by hand: " + Build.BRAND + "/" + Build.MANUFACTURER);
+        }
         PackageInstaller installer = context.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
                 PackageInstaller.SessionParams.MODE_FULL_INSTALL);
@@ -154,6 +205,9 @@ public final class SelfUpdate implements AppInstaller {
         }
         LinkedBlockingQueue<Result> queue = new LinkedBlockingQueue<>();
         WAITING.put(id, queue);
+        Log.w(UpdateService.TAG, "app install: session " + id + " made, " + (Build.VERSION.SDK_INT >= 31
+                ? "no confirmation required (UPDATE_PACKAGES_WITHOUT_USER_ACTION)" : "the system asks for a confirmation")
+                + "; " + phoneFacts(context));
         boolean finished = false;
         try {
             write(installer, id, apk);
@@ -252,6 +306,7 @@ public final class SelfUpdate implements AppInstaller {
                               throws UpdateException {
         long deadline = System.currentTimeMillis() + FIRST_ANSWER_MS;
         boolean asked = false;
+        boolean shown = false;   // (the confirmation's screen was started; an app in the background may have none)
         while (true) {
             control.check();
             Result r;
@@ -276,13 +331,19 @@ public final class SelfUpdate implements AppInstaller {
                     Notes.confirm(context, new Intent(r.confirm), id);
                     try {
                         context.startActivity(new Intent(r.confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        shown = true;
                     } catch (RuntimeException e) {
                         // the app is in the background: the notification above is the way to confirm
                     }
                 }
+                Log.w(UpdateService.TAG, "app install: the installer asks for the player's confirmation (screen started: "
+                        + shown + ", notification: " + (r.confirm != null) + ")");
                 continue;
             }
-            throw new UpdateException(SelfUpdateRules.forStatus(r.status), r.message);
+            UpdateFailure failure = SelfUpdateRules.forStatus(r.status, r.message, shown);
+            Log.w(UpdateService.TAG, "app install: refused with " + failure + " (status " + r.status + ", message \""
+                    + r.message + "\", confirmation asked: " + asked + ", shown: " + shown + ")");
+            throw new UpdateException(failure, r.message);
         }
     }
 

@@ -4290,6 +4290,23 @@ void AddCameraTurn(float yaw_degrees, float pitch_degrees) {
 bool ExtraPadForced() { return extra_pad_forced.load(std::memory_order_relaxed); }
 // END heavenfall
 
+// BEGIN heavenfall (B366)
+HudPicture CurrentHudPicture() {
+    HudPicture p;
+    float shown = PictureRows();
+    const float fraction = shown_width.load(std::memory_order_relaxed);
+    if (fraction > 0.0f && fraction < 1.0f) shown *= fraction;
+    p.left = (TOP_ROWS - shown) / 2.0f, p.right = (TOP_ROWS + shown) / 2.0f;
+    // as LayoutObjectConstants draws the map: its side's move (none: HUD_SIDE), the player's offset, the touch shift
+    p.map_dx = HudFace::EdgeMove(HudSide(HUD_MAP), static_cast<float>(EdgeRows())) + options.hud_dx[HUD_MAP] -
+               TouchMapShift();
+    p.map_dy = options.hud_dy[HUD_MAP];
+    p.map_scale = options.hud_size * options.hud_k[HUD_MAP];
+    p.map_anchor[0] = HUD_ANCHOR[HUD_MAP][0], p.map_anchor[1] = HUD_ANCHOR[HUD_MAP][1];
+    return p;
+}
+// END heavenfall
+
 bool CameraTurnActive() {
     const s64 at = camera_hook_ran_at.load(std::memory_order_relaxed);
     return at != 0 && SteadyNs() - at < 300'000'000;  // within 0.3 s

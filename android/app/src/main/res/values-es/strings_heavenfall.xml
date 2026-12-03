@@ -6,6 +6,7 @@
     <string name="hf_state_not_installed">Heavenfall aún no está instalado</string>
     <string name="hf_state_update_available">Ya está disponible la versión %1$s</string>
     <string name="hf_state_app_update">Hay una versión nueva de la app: %1$s</string>
+    <string name="hf_state_install_app">La versión nueva de la app está lista para instalar.</string>
     <string name="hf_state_xx_found">MH XX encontrado: se puede añadir a Heavenfall</string>
     <string name="hf_state_build_needed">El código del juego se tiene que construir en este móvil</string>
     <string name="hf_state_rebuild_other_tools">El código del juego lo hicieron otras herramientas (%1$s) y hay que construirlo de nuevo</string>
@@ -157,7 +158,7 @@
     <string name="hf_fail_self_not_newer">La app descargada no es más nueva que esta</string>
     <string name="hf_fail_self_other_signer">La app descargada no está firmada por el mismo autor que esta</string>
     <string name="hf_fail_self_aborted">No se confirmó la instalación de la app nueva</string>
-    <string name="hf_fail_self_blocked">Android bloqueó la instalación de la app nueva</string>
+    <string name="hf_fail_self_refused">El teléfono no dejó que la app se actualizara sola</string>
     <string name="hf_fail_self_conflict">La app nueva choca con la instalada</string>
     <string name="hf_fail_self_incompatible">La app nueva no es compatible con este móvil</string>
     <string name="hf_fail_self_invalid">Android encontró inválida la app nueva</string>
@@ -185,7 +186,7 @@
     <string name="hf_advice_close_game">Cierra antes el juego y vuelve aquí.</string>
     <string name="hf_advice_download_again">No se usó el archivo. Vuelve a intentar descargarlo.</string>
     <string name="hf_advice_other_signer">Instala Heavenfall de nuevo desde su página oficial: esta copia viene de otra fuente.</string>
-    <string name="hf_advice_allow_installs">Permite que Heavenfall instale apps en los ajustes de Android y vuelve a intentarlo.</string>
+    <string name="hf_advice_install_by_hand">Toca Instalar la versión nueva: el instalador de Android te pedirá que lo confirmes.</string>
     <string name="hf_advice_game_files">Comprueba que tu juego y su actualización 1.3.0 son los americanos descifrados.</string>
     <string name="hf_advice_share_log">Vuelve a intentarlo; si falla otra vez, comparte el registro desde Más.</string>
 
@@ -315,6 +316,7 @@
     <string name="hf_note_end_channel">Resultado de las actualizaciones</string>
     <string name="hf_note_done_text">Toca para jugar.</string>
     <string name="hf_note_cancelled_text">Toca para abrir Heavenfall: la actualización sigue desde donde se quedó.</string>
+    <string name="hf_btn_install_app">Instalar la versión nueva</string>
     <string name="hf_btn_skip_update">Saltar esta actualización</string>
     <string name="hf_note_skipped">Actualización %1$s saltada. Más > Buscar actualizaciones la vuelve a ofrecer.</string>
     <string name="hf_more_check_updates">Buscar actualizaciones</string>

@@ -43,6 +43,8 @@ public final class PhoneFacts {
     public HeavenfallOptions options = HeavenfallOptions.defaults();
     /** The save the last import replaced is kept, not given back yet (More's Undo the import: {@link SaveTransfer}). */
     public boolean undoImport;
+    /** B367: the app's own install is left to the player's button ({@link ByHandInstall#pending}); read off the main thread. */
+    public boolean installByHand;
 
     public HomeModel.Storage storage() {
         if (!permission) return HomeModel.Storage.NO_PERMISSION;
@@ -89,6 +91,7 @@ public final class PhoneFacts {
         in.skipped = skipped;
         in.chosenVariant = options.variant();   // (A16)
         in.undoImport = undoImport;
+        in.installByHand = installByHand;
     }
 
     /**

@@ -229,6 +229,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
             return;
         }
         resumed = true;
+        Actions.backFromTheInstaller(facts.appVersion);   // heavenfall (B367): a cancel in Android's installer is logged
         refresh();
         openRequest();   // heavenfall: what the options left for Home
         boolean asked = UpdateChecker.takeRecheck();   // (More > Check for updates)
@@ -507,6 +508,9 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
                 break;
             case PLAY:
                 Actions.play(this, facts);
+                break;
+            case INSTALL_BY_HAND:   // B367: the phone refused the app's silent install: Android's own installer, Home stays
+                Actions.installByHand(this, facts.appVersion);
                 break;
             case OPEN_OPTIONS:
                 Actions.options(this);

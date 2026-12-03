@@ -457,6 +457,7 @@ public class ExtraImportActivity extends Activity {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         intent.putExtra(PhoenixActivity.EXTRA_PID, Process.myPid());
         startActivity(intent);
+        Diag.ownEnd(this, "restart after importing quests");
         new Handler(Looper.getMainLooper()).postDelayed(() -> Process.killProcess(Process.myPid()), 200);
     }
 }

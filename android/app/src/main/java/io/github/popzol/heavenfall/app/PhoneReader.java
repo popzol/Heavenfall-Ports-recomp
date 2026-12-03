@@ -87,6 +87,10 @@ public final class PhoneReader {
         f.skipped = io.github.popzol.heavenfall.Skipped.read(Locations.skippedFile(c));
         f.options = io.github.popzol.heavenfall.HeavenfallOptions.read(Locations.optionsFile(c));   // (A16)
         f.undoImport = HeavenfallScreens.undoImportAvailable(c);   // (More's Undo the import)
+        // B367: the phone refused the app's own install (or this brand never allows it): the offer is on while its note and APK are there
+        io.github.popzol.heavenfall.JobPaths.Places places = Locations.places(c);
+        f.installByHand = io.github.popzol.heavenfall.ByHandInstall.pending(places,
+                new File(places.downloads, Config.editions(c).app().apk), f.appVersion);
         return f;
     }
 
