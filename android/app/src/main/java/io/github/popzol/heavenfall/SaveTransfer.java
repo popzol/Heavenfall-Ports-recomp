@@ -64,6 +64,10 @@ public final class SaveTransfer {
     private static boolean holdsSave(File copy) {
         for (String t : new String[] {USA, EUR})
             if (new File(copy, t + "/data/system").isFile()) return true;
+        // the edition's own save (com.mh4u.port.SaveFolder.OWN: <copy>/own/<id>/user)
+        File[] owns = new File(copy, "own").listFiles(File::isDirectory);
+        if (owns != null)
+            for (File own : owns) if (OwnSave.idOf(own.getName()) > 0 && new File(own, "user/system").isFile()) return true;
         return false;
     }
 }

@@ -39,6 +39,7 @@
     <string name="hf_more_import_save">Importar partida</string>
     <string name="hf_more_export_save">Exportar partida</string>
     <string name="hf_more_undo_import">Deshacer la importación</string>
+    <string name="hf_more_hunters">Partidas de MH4U</string>
     <string name="hf_more_save_folder">Carpeta de la partida</string>
     <string name="hf_more_event_quests">DLC y misiones de evento</string>
     <string name="hf_more_why_job">No mientras se prepara el juego</string>

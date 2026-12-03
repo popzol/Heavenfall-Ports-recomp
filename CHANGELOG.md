@@ -6,6 +6,11 @@
 
 ### Unreleased
 
+- Heavenfall Beta keeps its own save; its update brings your hunters into it by itself, with a backup.
+- After that move, MH4U's save holds a copy of your hunters that MH4U can play.
+- More, MH4U saves brings a hunter from MH4U's save, or takes one back to MH4U.
+- Restore MH4U's save undoes the last time you took something to MH4U.
+- Import save, Export save and the update's backup carry Heavenfall's own save too.
 - Heavenfall's HUD Layout moves the minimap into every corner of the phone's picture, under the touch controls too.
 - On Xiaomi, Redmi and POCO phones, Home has an "Install the new version" button for the app's own update.
 - If your phone refuses the app's update, Home says so and offers that button instead of asking you to try again.
@@ -853,6 +858,11 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ### Sin publicar
 
+- Heavenfall Beta guarda su propia partida; su actualización trae tus cazadores a ella sola, con copia de seguridad.
+- Tras ese traspaso, la partida de MH4U tiene una copia de tus cazadores que MH4U puede jugar.
+- Más, Partidas de MH4U trae un cazador de la partida de MH4U, o lleva uno de vuelta a MH4U.
+- Restaurar la partida de MH4U deshace la última vez que llevaste algo a MH4U.
+- Importar partida, Exportar partida y la copia de cada actualización llevan también la partida propia de Heavenfall.
 - El Diseño del HUD de Heavenfall lleva el minimapa a cualquier esquina de la imagen del teléfono, también bajo los controles táctiles.
 - En teléfonos Xiaomi, Redmi y POCO, Inicio tiene un botón "Instalar la versión nueva" para la actualización de la propia app.
 - Si tu teléfono rechaza la actualización de la app, Inicio lo dice y ofrece ese botón en vez de pedirte que lo intentes otra vez.

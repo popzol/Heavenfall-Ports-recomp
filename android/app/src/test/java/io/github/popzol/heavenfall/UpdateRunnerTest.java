@@ -91,6 +91,21 @@ public class UpdateRunnerTest {
         }
     }
 
+    /** The extdata id the applied mod's exheader names (-1: the applier writes no exheader). */
+    private long appliedExtdata = -1;
+
+    /** The mod folder's exheader.bin, naming extdata {@code id} (OwnSave reads which save the mod plays on). */
+    private void writeExheader(long id) {
+        try {
+            byte[] exheader = new byte[0x800];
+            for (int i = 0; i < 8; i++) exheader[0x230 + i] = (byte) (id >>> (8 * i));
+            Files.createDirectories(paths.modDir.toPath());
+            Files.write(new File(paths.modDir, "exheader.bin").toPath(), exheader);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** The library a build leaves, and its record. */
     private LibraryFile writeLibrary(int seed) {
         try {
@@ -168,6 +183,7 @@ public class UpdateRunnerTest {
                 }
                 if (applyFails != null) throw applyFails;
                 progress.fraction(1.0);
+                if (appliedExtdata >= 0) writeExheader(appliedExtdata);   // (before the digest: the code counts it)
                 return new ModApplier.Applied(appliedCode, writeMod(appliedCode));
             }
         };
@@ -305,6 +321,36 @@ public class UpdateRunnerTest {
         for (JobProgress p : seen) if (p.step != null) kinds.add(p.step);
         assertTrue(kinds.containsAll(java.util.Arrays.asList(UpdatePlan.StepKind.SET, UpdatePlan.StepKind.SHARED,
                 UpdatePlan.StepKind.APPLY, UpdatePlan.StepKind.BUILD)));
+    }
+
+    /**
+     * Catches the move into the own save not being owed after the update from a set on MH4U's save to one on its own
+     * (the hunters would stay behind, the game opening an empty save), or owed after any other install.
+     */
+    @Test
+    public void theUpdateToTheFirstSetOnItsOwnSaveOwesTheMoveAndNoOtherDoes() throws Exception {
+        writeInstalled("v0.2", false, true);
+        writeExheader(0x1263);                        // the earlier set: MH4U's own save
+        publishMod("v0.3", false);
+        appliedExtdata = 0x69694;                     // the new one: Heavenfall Beta's own extdata
+        JobProgress end = run(request("1.0.0", false));
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertEquals(0x69694, OwnSave.pending(paths.installedFile));
+        OwnSave.clear(paths.installedFile);
+        publishMod("v0.4", false);                    // from one own-save set to another: nothing owed
+        end = run(request("1.0.0", false));
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertEquals(-1, OwnSave.pending(paths.installedFile));
+    }
+
+    @Test
+    public void aFreshInstallOfASetOnItsOwnSaveOwesNoMove() throws Exception {
+        publishMod("v0.3", false);
+        appliedExtdata = 0x69694;
+        JobProgress end = run(request("1.0.0", false));
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertEquals("nothing was installed before: the player's hunters come by Bring", -1,
+                OwnSave.pending(paths.installedFile));
     }
 
     /** MH XX copied and the release has the set with it: that set goes in, and the record says so. */

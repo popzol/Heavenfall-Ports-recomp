@@ -61,12 +61,19 @@ public final class HeavenfallFlags {
 
     /**
      * Writes both files into every {@code user/} folder of {@code extdataRoot} (the folder that holds the
-     * {@code 00001263} and {@code 00001261} folders); returns how many folders were written whole. A folder that is not
+     * {@code 00001263} and {@code 00001261} folders), and of the edition's own extdata beside them (a set playing on its
+     * own save reads them there: {@link OwnSave}); returns how many folders were written whole. A folder that is not
      * there is skipped, a file that cannot be written is left as it is (the game then reads what it had).
      */
     public static int write(File extdataRoot, HeavenfallOptions options) {
         int written = 0;
-        for (String id : EXTDATA_IDS) {
+        java.util.List<String> ids = new java.util.ArrayList<>(java.util.Arrays.asList(EXTDATA_IDS));
+        String[] kids = extdataRoot.list();
+        if (kids != null) {
+            java.util.Arrays.sort(kids);
+            for (String kid : kids) if (OwnSave.idOf(kid) > 0) ids.add(kid);
+        }
+        for (String id : ids) {
             File user = new File(new File(extdataRoot, id), "user");
             if (!user.isDirectory()) continue;
             boolean cheat = put(new File(user, CHEAT_FILE), cheatBytes(options.cheats));
