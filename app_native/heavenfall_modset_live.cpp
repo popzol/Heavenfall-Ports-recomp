@@ -71,6 +71,7 @@ struct Frames {
     uint32_t address = 0;
     int size = kMailboxSizeV1;               // the set's mailbox (its rows file's version)
     int screens_at = -1, hire_bit = 0;       // its `screens` byte (B235; -1: none)
+    uint32_t hud_view = 0;                   // B366: where HUD Layout reads what the app shows (0: the set has none)
     std::array<uint8_t, kMailboxSize> last{};
     bool last_read = false;
     std::array<uint8_t, kZone> written{};  // hfmodset's zone (read at start, then each one written)
@@ -90,6 +91,16 @@ void Frame(mh4n::u32, mh4n::u64) {
         std::lock_guard lock(g_mutex);
         if (!g_on) return;
         want = mailbox_table(g_asked);
+    }
+    // B366: what the app shows of the top screen, for HUD Layout's editor: the picture shown and how the map is drawn
+    // in it (written when the game's copy differs, a game restarted included)
+    if (f.hud_view != 0) {
+        const Port::Hooks::HudPicture p = Port::Hooks::CurrentHudPicture();
+        const std::array<uint8_t, kHudViewSize> view =
+            hud_view(p.left, p.right, p.map_dx, p.map_dy, p.map_scale, p.map_anchor[0], p.map_anchor[1]);
+        std::array<uint8_t, kHudViewSize> held{};
+        if (!f.runtime->Memory().ReadBlock(held.data(), f.hud_view, kHudViewSize) || held != view)
+            f.runtime->Memory().WriteBlock(f.hud_view, view.data(), kHudViewSize);
     }
     if (!f.runtime->Memory().ReadBlock(box.data(), f.address, static_cast<size_t>(f.size))) return;
     if (get32(box.data()) != kMailboxMagic || box[4] != kMailboxVersion) {
@@ -138,6 +149,7 @@ void Start(mh4n::Runtime& rt) {
     g_frames.address = rows.mailbox;
     g_frames.size = rows.mailbox_size;
     g_frames.screens_at = rows.screens_at, g_frames.hire_bit = rows.hire_menu_bit;
+    g_frames.hud_view = rows.hud_view;
     g_frames.have_written = read_snapshot(g_frames.written.data());
     std::fprintf(stderr, "[Info] App: Heavenfall's Mod Settings: the mailbox at 0x%08x, requests up to %d\n",
                  static_cast<unsigned>(rows.mailbox), asked.serial);

@@ -86,6 +86,18 @@ bool CameraTurnActive();
 /// then keeps ZL out of the game while the hunter is played (yield_table.h TriggerToGame).
 bool ExtraPadForced();
 // END heavenfall
+// BEGIN heavenfall (B366)
+/// What the frontend shows of the top screen's picture and how the area map is drawn in it, for Heavenfall's HUD Layout
+/// editor: the part shown, left and right in the console's 400 x 240 pixels (wider with wide_render, narrower than the
+/// picture where the PC app's window shows only its middle); the map's move (its touch shift, hud_touch, and the
+/// player's offset), its size (hud_size times its own) and the point it is sized about. On the emulation thread or at a
+/// safe point between frames.
+struct HudPicture {
+    float left = 0.0f, right = 400.0f;
+    float map_dx = 0.0f, map_dy = 0.0f, map_scale = 1.0f, map_anchor[2] = {400.0f, 0.0f};
+};
+HudPicture CurrentHudPicture();
+// END heavenfall
 /// A turn not taken yet is dropped (the mouse stopped being the camera).
 void ClearCameraTurn();
 

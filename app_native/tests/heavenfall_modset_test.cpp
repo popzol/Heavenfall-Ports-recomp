@@ -231,6 +231,37 @@ int main() {
         fs::remove_all(root);
     }
 
+    // B366: where the app tells Heavenfall's HUD Layout editor what it shows of the top screen (the rows file's own key
+    // `hud_view`, which an app of 1.1.1 or older never reads): read when it is there and right, else none, and the set's
+    // Mod Settings still read whole either way
+    {
+        std::string with = rows_v2_text();
+        const std::string rows_key = "\"rows\": [";
+        with.insert(with.find(rows_key), "\"hud_view\": {\"address\": 18554892, \"size\": 16}, ");
+        const Rows v = parse_rows(with);
+        CHECK(v.ok && v.hud_view == 18554892u);
+        CHECK(parse_rows(rows_v2_text()).ok && parse_rows(rows_v2_text()).hud_view == 0);       // an older set: none
+        std::string odd = with;
+        odd.replace(odd.find("\"size\": 16"), 10, "\"size\": 20");
+        CHECK(parse_rows(odd).ok && parse_rows(odd).hud_view == 0);                             // another shape: none
+        std::string unaligned = with;
+        unaligned.replace(unaligned.find("18554892"), 8, "18554893");
+        CHECK(parse_rows(unaligned).ok && parse_rows(unaligned).hud_view == 0);
+    }
+    // B366: what is written there. A 520-pixel picture (a 2772 x 1280 phone) shows the game's 400 in its middle: -60 to
+    // 460; the map, drawn at 0.8 about its corner (400, 0) and moved 30 pixels left out of the touch controls' way, sees
+    // that picture from -137.5 to 512.5 and 0 to 300 in its own pixels. Breaks if HUD Layout's editor stops the map short
+    // of the corners the player sees (or lets it off them)
+    {
+        const std::array<uint8_t, kHudViewSize> v = hud_view(-60.0f, 460.0f, -30.0f, 0.0f, 0.8f, 400.0f, 0.0f);
+        auto at = [&](int i) { return static_cast<int16_t>(v[2 * i] | v[2 * i + 1] << 8); };
+        CHECK(at(0) == -60 && at(1) == 0 && at(2) == 460 && at(3) == 240);
+        CHECK((at(4) == -137 || at(4) == -138) && at(5) == 0 && (at(6) == 512 || at(6) == 513) && at(7) == 300);
+        const std::array<uint8_t, kHudViewSize> plain = hud_view(0.0f, 400.0f, 0.0f, 0.0f, 1.0f, 400.0f, 0.0f);
+        auto p = [&](int i) { return static_cast<int16_t>(plain[2 * i] | plain[2 * i + 1] << 8); };
+        CHECK(p(0) == 0 && p(2) == 400 && p(4) == 0 && p(6) == 400 && p(7) == 240);   // the console's 400: as installed
+    }
+
     // version 2: a set made after the wide options and B235 reads whole, and a version 1 set still does (above).
     // Heavenfall's damage multipliers (23 values) broke the whole page before: their codes past 15 were refused
     {
