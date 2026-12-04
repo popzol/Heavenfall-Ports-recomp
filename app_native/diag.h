@@ -18,6 +18,10 @@ void diag_start(void);
 const char* diag_clock(void);
 // The same into `buf` (no thread-local storage: for a crash's report, in a signal handler)
 void diag_clock_into(char* buf, size_t size);
+// BEGIN heavenfall (1.1.2): the seconds since diag_start, async-signal-safe (clock_gettime and arithmetic: the crash
+// report's own text, hf_crash_report.cpp)
+uint64_t diag_session_seconds(void);
+// END heavenfall
 // (android_main.cpp) stderr is log.txt now: the Java side's lines may come in
 void diag_log_ready(void);
 

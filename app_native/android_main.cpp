@@ -57,6 +57,7 @@
 #include "controls.h"
 #include "crash_screen.h"
 #include "diag.h"
+#include "hf_crash_report.h"  // (heavenfall, 1.1.2)
 #include "display_vsync.h"
 #include "first_run.h"
 #include "frame_gen.h"
@@ -779,6 +780,8 @@ int main(int argc, char* argv[]) {
     mkdir(user.c_str(), 0770);
     game_options_init(user);
     diag_log_ini("mh4u.ini (the port's game options)", user + "/mh4u.ini");
+    // (heavenfall, 1.1.2: the options the report at a stop reads)
+    hf_crash_report_files(app_settings_path().c_str(), (user + "/mh4u.ini").c_str());
     content_init(user);  // (the settings' Mods and Cheats pages)
     content_set_game(game);  // (their title: USA or EUR, as the game folder's exheader says)
     {  // System > Your game > Verify game files (verify_files.h): where everything is, and the code library id this app runs with

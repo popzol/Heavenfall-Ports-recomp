@@ -27,6 +27,9 @@
 #include "mh4n/host_thread_name.h"
 #include "mh4n/log.h"
 #include "mh4n/pacing_trace.h"
+// BEGIN heavenfall (1.1.2): the guest threads in the report at a stop
+#include "mh4n/memory.h"
+// END heavenfall
 
 namespace mh4n {
 
@@ -103,6 +106,7 @@ GuestScheduler::GuestScheduler(Kernel& kernel, CodeHost& host, GameClock& clock,
     kernel_.SetScheduler(this);
     kernel_.SetClock(&clock_);
     host_.SetBudgetHandler([this](RCtx&) { Preempt(); });
+    fault::AddReportPart(&GuestScheduler::ReportThreads, this);  // (heavenfall, 1.1.2)
     clock_.SetChangeCallback([this] { RaiseFlag(); });
     if (preemption_ != nullptr) {
         preemption_->Start([this] { RaiseFlag(); });
@@ -122,6 +126,7 @@ GuestScheduler::GuestScheduler(Kernel& kernel, CodeHost& host, GameClock& clock,
 }
 
 GuestScheduler::~GuestScheduler() {
+    fault::RemoveReportPart(&GuestScheduler::ReportThreads, this);  // (heavenfall, 1.1.2)
     if (stall_thread_.joinable()) {
         {
             std::lock_guard lock(stall_mutex_);
@@ -166,6 +171,76 @@ void GuestScheduler::Shutdown() {
     threads_.clear();
     acct_ = nullptr;
 }
+
+// BEGIN heavenfall (1.1.2): the guest threads in the report at a stop (mh4n/memory.h AddReportPart): every thread the
+// scheduler holds, by id, with what the kernel keeps of it and its registers as last stored. Only reads, at the stop:
+// async-signal-safe (no allocation, no lock; the threads are changed only on the thread that runs guest code, and a
+// bad guest access stops it inside guest code, not inside the scheduler).
+namespace {
+
+const char* StatusName(ThreadStatus status) {
+    switch (status) {
+    case ThreadStatus::Running: return "Running";
+    case ThreadStatus::Ready: return "Ready";
+    case ThreadStatus::WaitArb: return "WaitArb";
+    case ThreadStatus::WaitSleep: return "WaitSleep";
+    case ThreadStatus::WaitIPC: return "WaitIPC";
+    case ThreadStatus::WaitSynchAny: return "WaitSynchAny";
+    case ThreadStatus::WaitSynchAll: return "WaitSynchAll";
+    case ThreadStatus::WaitHleEvent: return "WaitHleEvent";
+    case ThreadStatus::Dormant: return "Dormant";
+    case ThreadStatus::Dead: return "Dead";
+    }
+    return "?";
+}
+
+}  // namespace
+
+void GuestScheduler::ReportThreads(void* self, void (*write)(const char*, std::size_t)) {
+    const auto& s = *static_cast<const GuestScheduler*>(self);
+    constexpr std::size_t kMost = 64;
+    const Thread* list[kMost];
+    std::size_t n = 0, all = 0;
+    for (const auto& entry : s.threads_) {
+        if (n < kMost) list[n++] = entry.first;
+        if (++all >= 4096) break;  // (a map that makes no sense: no endless walk)
+    }
+    for (std::size_t i = 1; i < n; ++i) {  // by id
+        const Thread* t = list[i];
+        std::size_t j = i;
+        for (; j > 0 && list[j - 1]->thread_id > t->thread_id; --j) list[j] = list[j - 1];
+        list[j] = t;
+    }
+    char line[256];
+    fault_where::Text head(line, sizeof line);
+    head.Str("mh4n: the guest threads (");
+    head.Dec(all);
+    head.Str(all > n ? "; the first 64 shown" : "");
+    head.Str("), their registers as last stored:\n");
+    write(line, head.size());
+    for (std::size_t i = 0; i < n; ++i) {
+        const Thread& t = *list[i];
+        fault_where::ThreadFacts f;
+        f.id = t.thread_id;
+        f.name = t.Name().c_str();
+        f.state = StatusName(t.status);
+        f.priority = t.current_priority;
+        f.processor = t.processor_id;
+        f.wait_address = t.status == ThreadStatus::WaitArb ? t.wait_address : 0;
+        f.current = s.cores_[0].current == &t || s.cores_[1].current == &t;
+        const auto* sd = static_cast<const SchedThread*>(t.scheduler_data.get());
+        if (sd != nullptr && sd->guest != nullptr) {
+            // (an RCtx starts with r[16]: mh4n/memory.h SetFaultContext)
+            const auto* regs = reinterpret_cast<const u32*>(&sd->guest->Context());
+            f.has_registers = true;
+            f.sp = regs[13];
+            f.lr = regs[14];
+            f.pc = regs[15];
+        }
+        write(line, fault_where::FormatThread(line, sizeof line, f));
+    }
+}
+// END heavenfall
 
 // ---- per-thread data and the ready queues ------------------------------------------------------------
 

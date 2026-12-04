@@ -42,5 +42,10 @@ void UnregisterReservation(std::uintptr_t base);
 // registered reservation, writes the report to stderr and ends the process with _exit(3) (does not
 // return). Otherwise returns false and the handler passes the fault on.
 bool HandleFault(std::uintptr_t host_addr, FaultAccess access);
+// BEGIN heavenfall (B370): the faulting native frame (mh4n/memory.h FaultFrame). HandleFault then reports the guest
+// function at the pc and the guest functions up the frame chain (SetFaultCodeMap), and the guest's registers; and
+// (1.1.2) the native registers, the guest's memory around the access and the report's parts (WriteReportParts).
+bool HandleFault(std::uintptr_t host_addr, FaultAccess access, const FaultFrame& frame);
+// END heavenfall
 
 } // namespace mh4n::fault

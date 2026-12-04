@@ -1073,6 +1073,98 @@ TEST_CASE("the report names the guest thread and its LR") {
     CheckReport(child, "0x08001234", "read", "(guest thread 7, lr 0x00100abc)");
 }
 
+// BEGIN heavenfall (B370): the old report gave only the address and the last LR stored, which can be many calls old
+TEST_CASE("the report names the guest function at the fault and the guest registers as last stored") {
+    const ChildResult child = RunSelf("--fault-test where");
+    CheckReport(child, "0x08001234", "read", "(guest thread 3, lr 0x00bfa874)");
+    CHECK(child.output.find("mh4n: the guest's registers as last stored: r0 0x00000000 ") != std::string::npos);
+    CHECK(child.output.find(" lr 0x00bfa874 pc 0x00000000\n") != std::string::npos);
+#if !defined(_WIN32)
+    CHECK(child.output.find("mh4n: in the game's code at 0x00bfa83c +0x") != std::string::npos);
+#else
+    // (a debug build's function pointer may be an incremental-link thunk, not the code: only the line is checked)
+    CHECK(child.output.find("mh4n: in the ") != std::string::npos);
+#endif
+}
+// END heavenfall
+
+// BEGIN heavenfall (1.1.2): the report at a stop says everything it can, written only then
+namespace {
+
+std::string GuestLabel(u32 address) {
+    char text[16];
+    std::snprintf(text, sizeof text, "0x%08x", static_cast<unsigned>(address));
+    return text;
+}
+
+}  // namespace
+
+TEST_CASE("the report shows the guest's memory around the access, the bytes that can be read and the rest said so") {
+    const ChildResult child = RunSelf("--fault-test memory");
+    const u32 page = static_cast<u32>(EffectivePage());
+    const u32 access = 0x08000000 + page + 0x10;  // the first page after a mapped one
+    CheckReport(child, GuestLabel(access).c_str(), "read", "(no guest thread)");
+    CHECK(child.output.find("mh4n: the guest's memory around " + GuestLabel(access) +
+                            ", 16 bytes a line (> the line of the access):\n") != std::string::npos);
+    // the mapped page's last 48 bytes, written "ABC..." by the scenario, then the unmapped page
+    CHECK(child.output.find("  " + GuestLabel(access - 0x40) +
+                            ": 41 42 43 44 45 46 47 48-49 4a 4b 4c 4d 4e 4f 50  |ABCDEFGHIJKLMNOP|\n") !=
+          std::string::npos);
+    CHECK(child.output.find("  " + GuestLabel(access - 0x30) + ": 51 52 53 54 55 56 57 58-59 5a 41 42 43 44 45 46  "
+                                                               "|QRSTUVWXYZABCDEF|\n") != std::string::npos);
+    CHECK(child.output.find("  " + GuestLabel(access - 0x20) + ": 47 48 49 4a 4b 4c 4d 4e-4f 50 51 52 53 54 55 56  "
+                                                               "|GHIJKLMNOPQRSTUV|\n") != std::string::npos);
+    CHECK(child.output.find("  " + GuestLabel(access - 0x10) + ": (not readable)\n") != std::string::npos);
+    CHECK(child.output.find("> " + GuestLabel(access) + ": (not readable)\n") != std::string::npos);
+    CHECK(child.output.find("  " + GuestLabel(access + 0x40) + ": (not readable)\n") != std::string::npos);
+}
+
+TEST_CASE("the report's memory lines past the guest's reservation are not read") {
+    const ChildResult child = RunSelf("--fault-test memory-edge");
+    CheckReport(child, "0x0000fff0", "read", "(no guest thread)");  // (the guard's last line, wrapped to 32 bits)
+    CHECK(child.output.find("> 0x0000fff0: (not readable)\n  0x00010000: (outside the guest's memory)\n") !=
+          std::string::npos);
+}
+
+TEST_CASE("the report's parts (the guest threads, the app's state) come after its own lines and before the hook") {
+    const ChildResult child = RunSelf("--fault-test parts");
+    CheckReport(child, "0x08001234", "read", "(no guest thread)");
+    const std::size_t memory = child.output.find("mh4n: the guest's memory around 0x08001234");
+    const std::size_t one = child.output.find("part one\n");
+    const std::size_t two = child.output.find("  thread 5 \"app-main\": Running, priority 48, processor 0, "
+                                              "pc 0x00100000 lr 0x00bfa874 sp 0x0ffffe80, its core's current\n");
+    const std::size_t hook = child.output.find("fatal hook\n");
+    CHECK(memory != std::string::npos);
+    CHECK(one != std::string::npos);
+    CHECK(two != std::string::npos);
+    CHECK(hook != std::string::npos);
+    CHECK(memory < one);
+    CHECK(one < two);  // (in the order they were added)
+    CHECK(two < hook);
+    CHECK(child.output.find("removed part") == std::string::npos);
+}
+
+TEST_CASE("a stop outside the guest's memory gets the report too, through the app's own crash handler") {
+    const ChildResult child = RunSelf("--fault-test host");
+    CAPTURE(child.output);
+    CHECK(child.exit_code == 5);  // (the scenario's handler)
+    CHECK(child.output.find("bad guest memory access") == std::string::npos);
+    CHECK(child.output.find("mh4n: the native registers at the stop: ") != std::string::npos);
+    CHECK(child.output.find("mh4n: this host thread runs the game's code: guest thread 9\n") != std::string::npos);
+    CHECK(child.output.find("mh4n: the guest's registers as last stored: ") != std::string::npos);
+    CHECK(child.output.find(" lr 0x00c0ff00 pc 0x00000000\n") != std::string::npos);
+#if !defined(_WIN32)
+    CHECK(child.output.find("mh4n: in the game's code at 0x00c0ffee +0x") != std::string::npos);
+#else
+    CHECK(child.output.find("mh4n: in the ") != std::string::npos);
+#endif
+    CHECK(child.output.find("mh4n: the memory around the fault's address 0x0000000000000040, 16 bytes a line "
+                            "(> its line):\n") != std::string::npos);
+    CHECK(child.output.find("> 0x0000000000000040: (not readable)\n") != std::string::npos);
+    CHECK(child.output.find("the app's part\n") != std::string::npos);
+}
+// END heavenfall
+
 TEST_CASE("zero regions fault under the guard policy and read zero under the fill policy") {
     const ChildResult guard = RunSelf("--fault-test zero-guard");
     CheckReport(guard, "0x00000010", "read", "(no guest thread)");
@@ -1109,6 +1201,100 @@ namespace {
 
 volatile u8 g_sink;
 
+// BEGIN heavenfall (B370): a function that faults, standing for a recompiled guest function in the code map
+#if defined(_MSC_VER)
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+void FaultingReader(volatile u8* base) {
+    g_sink = base[0x08001234];
+}
+// END heavenfall
+
+// BEGIN heavenfall (1.1.2): the crash report's scenarios: report parts, a hook, and an app's own crash handler
+#if defined(_MSC_VER)
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+void FaultingHostReader(volatile u8* address) {
+    g_sink = *address;
+}
+
+void PartText(void* user, fault::ReportWrite write) {
+    const char* text = static_cast<const char*>(user);
+    write(text, std::strlen(text));
+}
+
+void PartRemoved(void*, fault::ReportWrite write) {
+    write("removed part\n", 13);
+}
+
+void PartThread(void*, fault::ReportWrite write) {
+    fault_where::ThreadFacts f;
+    f.id = 5;
+    f.name = "app-main";
+    f.state = "Running";
+    f.priority = 48;
+    f.has_registers = true;
+    f.pc = 0x00100000;
+    f.lr = 0x00bfa874;
+    f.sp = 0x0ffffe80;
+    f.current = true;
+    char line[256];
+    write(line, fault_where::FormatThread(line, sizeof line, f));
+}
+
+void FatalHookForTest() {
+    std::fputs("fatal hook\n", stderr);
+    std::fflush(stderr);
+}
+
+// The app's own crash handler (crash_screen.cpp's part of it): a stop outside the guest's memory reported, then the
+// process ends with 5.
+#if defined(_WIN32)
+LONG CALLBACK HostCrashHandler(PEXCEPTION_POINTERS info) {
+    if (info->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    fault::FaultFrame frame;
+#if defined(_M_X64) || defined(__x86_64__)
+    const CONTEXT& c = *info->ContextRecord;
+    frame.pc = static_cast<std::uintptr_t>(c.Rip);
+    frame.sp = static_cast<std::uintptr_t>(c.Rsp);
+    const DWORD64 all[16] = {c.Rax, c.Rbx, c.Rcx, c.Rdx, c.Rsi, c.Rdi, c.Rbp, c.Rsp,
+                             c.R8,  c.R9,  c.R10, c.R11, c.R12, c.R13, c.R14, c.R15};
+    for (int i = 0; i < 16; ++i) frame.regs[i] = static_cast<std::uintptr_t>(all[i]);
+    frame.nregs = 16;
+#endif
+    fault::ReportHostStop(frame, true, static_cast<std::uintptr_t>(info->ExceptionRecord->ExceptionInformation[1]),
+                          "the fault's address");
+    fault::WriteReportParts();
+    std::_Exit(5);
+}
+void InstallHostCrashHandler() {
+    AddVectoredExceptionHandler(0, HostCrashHandler);  // (after the memory module's, which passes this one on)
+}
+#else
+void HostCrashHandler(int, siginfo_t* info, void* context) {
+    fault::ReportHostStop(fault::FrameOf(context), true, reinterpret_cast<std::uintptr_t>(info->si_addr),
+                          "the fault's address");
+    fault::WriteReportParts();
+    _exit(5);
+}
+void InstallHostCrashHandler() {  // (before the guest memory: its handler passes this one the faults that aren't its)
+    struct sigaction action;
+    std::memset(&action, 0, sizeof action);
+    action.sa_sigaction = HostCrashHandler;
+    action.sa_flags = SA_SIGINFO;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGSEGV, &action, nullptr);
+    sigaction(SIGBUS, &action, nullptr);
+}
+#endif
+// END heavenfall
+
 int RunFaultScenario(const std::string& name) {
 #if !defined(_WIN32)
     rlimit no_core = {0, 0};
@@ -1142,6 +1328,30 @@ int RunFaultScenario(const std::string& name) {
         g_sink = *static_cast<volatile u8*>(nullptr);
         return 0;
     }
+    // BEGIN heavenfall (1.1.2): a host fault on the thread that runs guest code, through the app's own handler
+    if (name == "host") {
+        InstallHostCrashHandler();
+        auto memory = GuestMemory::Create();
+        if (memory == nullptr) {
+            return 1;
+        }
+        static char app_part[] = "the app's part\n";
+        fault::AddReportPart(PartText, app_part);
+        static fault_where::Entry entries[1] = {{reinterpret_cast<std::uintptr_t>(&FaultingHostReader), 0x00c0ffee}};
+        fault_where::Map map;
+        map.entries = entries;
+        map.count = 1;
+        map.lo = entries[0].host;
+        map.hi = entries[0].host + 4096;
+        SetFaultCodeMap(map);
+        GuestMemory::PrepareThreadForFaults();  // (this host thread runs guest code: the code host's Enter does it)
+        u32 regs[16] = {};
+        regs[14] = 0x00c0ff00;
+        SetFaultContext(regs, 9);
+        FaultingHostReader(reinterpret_cast<volatile u8*>(static_cast<std::uintptr_t>(0x40)));
+        return 0;
+    }
+    // END heavenfall
 
     GuestMemoryOptions options;
     // the default policy follows MH4N_DEBUG_GUARD; the scenarios say which one they mean
@@ -1171,6 +1381,39 @@ int RunFaultScenario(const std::string& name) {
         regs[14] = 0x00100ABC;
         SetFaultContext(regs, 7);
         g_sink = base[0x08001234];
+    } else if (name == "where") {  // (heavenfall, B370)
+        static fault_where::Entry entries[1] = {{reinterpret_cast<std::uintptr_t>(&FaultingReader), 0x00bfa83c}};
+        fault_where::Map map;
+        map.entries = entries;
+        map.count = 1;
+        map.lo = entries[0].host;
+        map.hi = entries[0].host + 4096;
+        SetFaultCodeMap(map);
+        u32 regs[16] = {};
+        regs[14] = 0x00bfa874;
+        SetFaultContext(regs, 3);
+        FaultingReader(base);
+    // BEGIN heavenfall (1.1.2)
+    } else if (name == "memory") {  // the last 48 bytes of a mapped page "ABC...", the access in the next page
+        const u32 page = static_cast<u32>(EffectivePage(options));
+        if (memory->Map(0x08000000, page, MemPerm::ReadWrite, MemState::Private) != 0) {
+            return 1;
+        }
+        for (u32 i = 0; i < 0x30; ++i) {
+            base[0x08000000 + page - 0x30 + i] = static_cast<u8>('A' + i % 26);
+        }
+        g_sink = base[0x08000000 + page + 0x10];
+    } else if (name == "memory-edge") {  // the guard's last line: the lines after it are past the reservation
+        g_sink = base[kAddressSpaceSize + kGuardSize - 0x10];
+    } else if (name == "parts") {
+        static char one[] = "part one\n";
+        fault::AddReportPart(PartText, one);
+        fault::AddReportPart(PartRemoved, nullptr);
+        fault::AddReportPart(PartThread, nullptr);
+        fault::RemoveReportPart(PartRemoved, nullptr);
+        SetFatalHook(FatalHookForTest);
+        g_sink = base[0x08001234];
+    // END heavenfall
     } else if (name == "zero-guard") {
         g_sink = base[0x10];
     } else if (name == "zero-fill") {

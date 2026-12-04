@@ -129,6 +129,17 @@ final class Diag {
                 w.println("Java crash, " + stamp(System.currentTimeMillis()) + ", " + versionName(app) + ", process "
                           + processName(app) + ", thread \"" + thread.getName() + "\":");
                 error.printStackTrace(w);
+                // BEGIN heavenfall (1.1.2): the memory then and every other thread's stack, read now (JavaCrash)
+                try {
+                    Runtime rt = Runtime.getRuntime();
+                    w.println(io.github.popzol.heavenfall.JavaCrash.memory(rt.totalMemory(), rt.freeMemory(), rt.maxMemory(),
+                            android.os.Debug.getNativeHeapAllocatedSize(), android.os.Debug.getNativeHeapSize(),
+                            readAll(new File("/proc/self/status"), 8 << 10)));
+                    w.print(io.github.popzol.heavenfall.JavaCrash.threads(Thread.getAllStackTraces(), thread));
+                } catch (Throwable more) {
+                    w.println("(the rest of the report: " + more + ")");
+                }
+                // END heavenfall
                 w.flush();
                 File f = new File(AppHome.home(app), CRASH_FILE);
                 boolean keep = f.length() < (48 << 10);  // (the last few; a long run of them starts the file again)
@@ -136,6 +147,8 @@ final class Diag {
                     o.write((s.toString() + "\n").getBytes(StandardCharsets.UTF_8));
                 }
                 Log.e(TAG, s.toString());
+                // (heavenfall, 1.1.2: a line in log.txt, where the game's process has one)
+                line(io.github.popzol.heavenfall.JavaCrash.logLine(thread.getName(), error));
             } catch (Throwable ignored) {
             }
             if (previous != null) previous.uncaughtException(thread, error);

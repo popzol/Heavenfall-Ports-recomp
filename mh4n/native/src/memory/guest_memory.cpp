@@ -117,6 +117,7 @@ GuestMemory::~GuestMemory() {
 
 void GuestMemory::PrepareThreadForFaults() {
     host::InstallThreadFaultStack();
+    fault::NoteGuestHostThread();  // (heavenfall, 1.1.2: a stop's report may read its guest registers)
 }
 
 // ---- the block list -----------------------------------------------------------------------------

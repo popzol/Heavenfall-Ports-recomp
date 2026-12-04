@@ -43,6 +43,9 @@
 #include <vector>
 
 #include "mh4n/types.h"
+// BEGIN heavenfall (B370)
+#include "mh4n/hf_fault_where.h"
+// END heavenfall
 
 // tools/recomp/runtime/recomp.h. Include that header (inside extern "C", after the C++ headers: it
 // defines short macros such as R) where the registers are needed.
@@ -133,6 +136,10 @@ private:
     std::string game_version_, library_id_;
     std::vector<std::pair<u32, u32>> port_addresses_;
     u32 ext_base_ = 0, ext_size_ = 0, ext_crc32_ = 0;
+    // BEGIN heavenfall (B370): its functions by native address, the fault report's map (SetFaultCodeMap) while loaded
+    std::vector<fault_where::Entry> fault_entries_;
+    void SetFaultMap();
+    // END heavenfall
 };
 
 // The port's addresses of the game version that runs (CodeLibrary::PortAddresses of the library the game was

@@ -4357,6 +4357,24 @@ GameState CurrentGameState() {
     return game_state;
 }
 
+// BEGIN heavenfall (1.1.2): the crash report's facts of the game (hooks.h)
+StopFacts FactsAtStop(bool (*read)(std::uint32_t address, void* out, std::size_t size)) {
+    constexpr u32 QUEST_HOLDER_NUMBER = 0xad50;  // u32: the quest's number (presence.cpp's HOLDER_QUEST_ID)
+    StopFacts facts;
+    facts.state = game_state;  // (no lock: see hooks.h)
+    u32 control = 0, holder = 0, number = 0;
+    u8 mode = 0;
+    if (read(GAME_CONTROL, &control, 4) && control != 0 && read(control + GAME_CONTROL_MODE, &mode, 1)) {
+        facts.mode = mode;
+    }
+    if (facts.mode == 1 && read(QUEST_HOLDER, &holder, 4) && holder != 0 &&
+        read(holder + QUEST_HOLDER_NUMBER, &number, 4) && number > 0 && number < 0x100000) {
+        facts.quest = static_cast<int>(number);
+    }
+    return facts;
+}
+// END heavenfall
+
 bool QuickItemsOn() {
     return options.quick_items;
 }

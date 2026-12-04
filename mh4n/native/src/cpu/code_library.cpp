@@ -22,6 +22,7 @@
 #include "callbacks.h"
 #include "mh4n/cpu.h"
 #include "mh4n/crc32.h"
+#include "mh4n/memory.h"  // (heavenfall, B370: SetFaultCodeMap)
 #include "recomp_c.h"  // last: it defines macros
 
 namespace mh4n {
@@ -179,6 +180,7 @@ std::unique_ptr<CodeLibrary> CodeLibrary::Load(const std::string& path, bool det
     library->handle_ = handle;
     library->info_ = std::move(info);
     library->ReadGameVersion();
+    library->SetFaultMap();  // (heavenfall, B370)
     return library;
 }
 
@@ -236,7 +238,30 @@ std::string ReadLibraryIdFile(const std::string& library_path) {
     return word;
 }
 
+// BEGIN heavenfall (B370): the fault report's map of this library's functions. Its range: from the first function's
+// native code to 1 MiB past the last one's start (a function's size is not in the table).
+void CodeLibrary::SetFaultMap() {
+    fault_entries_.clear();
+    fault_entries_.reserve(info_->count);
+    for (u32 i = 0; i < info_->count; ++i) {
+        const RFuncEntry& e = info_->table[i];
+        fault_entries_.push_back({reinterpret_cast<std::uintptr_t>(e.fn), e.addr | (e.mode & 1u)});
+    }
+    std::sort(fault_entries_.begin(), fault_entries_.end(),
+              [](const fault_where::Entry& a, const fault_where::Entry& b) { return a.host < b.host; });
+    fault_where::Map map;
+    if (!fault_entries_.empty()) {
+        map.entries = fault_entries_.data();
+        map.count = fault_entries_.size();
+        map.lo = fault_entries_.front().host;
+        map.hi = fault_entries_.back().host + (std::uintptr_t{1} << 20);
+    }
+    SetFaultCodeMap(map);
+}
+// END heavenfall
+
 CodeLibrary::~CodeLibrary() {
+    if (!fault_entries_.empty()) SetFaultCodeMap(fault_where::Map{});  // (heavenfall, B370: the map goes first)
     if (handle_) {
         CloseLibrary(handle_);
     }
