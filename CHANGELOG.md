@@ -9,6 +9,7 @@
 - The camera turns at once again, by touch or stick: Controls, Camera picks Port's (the default) or Game's.
 - With Port's, the right stick still aims Heavenfall's Radial Menu while you hold L, and menus.
 - Heavenfall's HUD Layout moves the minimap into every corner of the phone's picture, under the touch controls too.
+- Customize controls and HUD moves and sizes the map again, in the same place as HUD Layout's minimap.
 - On Xiaomi, Redmi and POCO phones, Home has an "Install the new version" button for the app's own update.
 - If your phone refuses the app's update, Home says so and offers that button instead of asking you to try again.
 - Share log names the app's own closings, includes the options' log and every answer of the phone's installer.
@@ -858,6 +859,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - La cámara vuelve a girar al instante, táctil o con palanca: Controles, Cámara elige Del port (por defecto) o Del juego.
 - Con Del port, la palanca derecha sigue apuntando la rueda de Heavenfall mientras mantienes L, y en los menús.
 - El Diseño del HUD de Heavenfall lleva el minimapa a cualquier esquina de la imagen del teléfono, también bajo los controles táctiles.
+- Personalizar controles y HUD vuelve a mover y cambiar de tamaño el mapa, en el mismo sitio que el minimapa del Diseño del HUD.
 - En teléfonos Xiaomi, Redmi y POCO, Inicio tiene un botón "Instalar la versión nueva" para la actualización de la propia app.
 - Si tu teléfono rechaza la actualización de la app, Inicio lo dice y ofrece ese botón en vez de pedirte que lo intentes otra vez.
 - Compartir registro nombra los cierres de la propia app, incluye el registro de las opciones y cada respuesta del instalador del teléfono.
