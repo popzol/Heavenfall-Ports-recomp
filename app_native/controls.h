@@ -74,6 +74,9 @@ bool controls_real_pad();
 std::string controls_real_pad_name();
 // The last input was a controller's or a key's (not a finger's): the app's plates show its glyphs then
 bool controls_last_input_pad();
+// heavenfall: the Camera choice is the game's ([Controls] RightStick = cstick: the C-stick, Heavenfall's Better Camera), not
+// the port's own turn (yield_table.h TurnsPortCamera)
+bool controls_camera_cstick();
 // The game's A is the bottom face button of the controller in use (Label, on an Xbox or a PlayStation layout): the
 // settings' confirm and back follow it.
 bool controls_a_is_south();

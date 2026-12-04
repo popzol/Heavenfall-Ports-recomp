@@ -39,6 +39,13 @@ public class YieldTest {
         return new String(Files.readAllBytes(new File(root(), relative).toPath()), StandardCharsets.UTF_8);
     }
 
+    // The text from `start` to `end` (both must be there, in that order)
+    private static String between(String text, String start, String end) {
+        int a = text.indexOf(start), b = a < 0 ? -1 : text.indexOf(end, a);
+        assertTrue(start, a >= 0 && b > a);
+        return text.substring(a, b);
+    }
+
     private static final String TABLE = "mh4n/port/src/yield_table.h";
     private static final String PANEL = "app_native/settings_panel.cpp";
 
@@ -47,11 +54,10 @@ public class YieldTest {
      *  of view. */
     private static final Set<String> NAMED = new HashSet<>(Arrays.asList(
             "hud_size", "damage_numbers", "monsters_on_map", "weapon_tree", "qol_hold_gather", "gather_all",
-            "rewards_send_all", "qol_flex_cancel", "qol_sharpen_cancel", "qol_rewards_no_limit", "skip_end", "fov",
-            "RightStick"));
+            "rewards_send_all", "qol_flex_cancel", "qol_sharpen_cancel", "qol_rewards_no_limit", "skip_end", "fov"));
 
-    /** The table's keys the app's own controls read (mh4u-app.ini, through TurnsPortCamera), not the hooks (B187). */
-    private static final Set<String> APP_KEYS = new HashSet<>(Arrays.asList("RightStick"));
+    /** The table's keys the app's own controls read (mh4u-app.ini), not the hooks: none since the Camera choice. */
+    private static final Set<String> APP_KEYS = new HashSet<>();
 
     /** What the app keeps (the player: its frame rate, bloom and 3D stay), and the ones with no Heavenfall twin. */
     private static final String[] KEPT = {"fps", "refresh_rate", "bloom", "motion_blur", "depth_of_field", "stereo_3d",
@@ -138,6 +144,26 @@ public class YieldTest {
     }
 
     @Test
+    public void theCameraChoiceIsARowOfThePanelWithItsSpeedAndInverts() throws Exception {
+        // Catches the Camera choice hidden again (a row of the table is left out of the panel), its two values not named in
+        // both languages, its speed and invert rows greyed under Port's, or the choice only in Controls > Controller, where a
+        // player on the touch controls (whose drag it turns too) never looks: it is on Controls' own page, with Camera speed.
+        for (Entry e : table()) assertFalse(e.row.equals("RightStick") || e.key.equals("RightStick"));
+        for (String[] f : followers()) assertFalse(f[0].equals("StickSpeed") || f[0].equals("InvertX") || f[0].equals("InvertY"));
+        String panel = read(PANEL), locale = read("app_native/settings_locale.h");
+        String choice = "add_choice(r, \"camera.choice\", \"Camera\", s.draft.right_stick, {tr(\"Port's\"), tr(\"Game's (Better Camera)\")},";
+        String controls = between(panel, "void rows_controls_50(", "MENU_ENTRY(\"controls\", 50,");
+        String controller = between(panel, "void rows_controls_pad_40(", "MENU_ENTRY(\"controls/pad\", 40,");
+        assertTrue(controls.contains(choice));
+        assertTrue(controls.indexOf(choice) < controls.indexOf("\"touch.camera\""));
+        assertFalse(controller.contains("\"RightStick\""));
+        assertTrue(between(panel, "void reset_controls_50(", "MENU_ENTRY(\"controls\", 50,").contains("right_stick"));
+        assertTrue(locale.contains("{\"Port's\", \"Del port\"},"));
+        assertTrue(locale.contains("{\"Game's (Better Camera)\", \"Del juego (Cámara mejorada)\"},"));
+        assertTrue(panel.contains("const bool turn = c.right_stick == 0;"));
+    }
+
+    @Test
     public void neutralValuesAreOffOrTheGamesOwnSize() throws Exception {
         // Catches a neutral value that would turn a feature on (the app's setting acting through the table) or a size that is
         // not the game's.
@@ -145,9 +171,8 @@ public class YieldTest {
             boolean size = e.key.equals("hud_size") || e.key.equals("fov");
             if (e.key.equals("hud_size")) assertEquals("100", e.neutral);
             else if (e.key.equals("fov")) assertEquals("1", e.neutral);
-            else if (e.key.equals("RightStick")) assertEquals("cstick", e.neutral);
             else assertEquals(e.key, "off", e.neutral);
-            assertTrue(size || e.neutral.equals("off") || e.key.equals("RightStick"));
+            assertTrue(size || e.neutral.equals("off"));
         }
     }
 
@@ -191,13 +216,17 @@ public class YieldTest {
 
     @Test
     public void theRightStickMouseDragAndGyroGoThroughTheRoutingFunction() throws Exception {
-        // Catches B187: the Radial Menu could not be aimed because the app's right stick (Camera) turned the port's camera
-        // instead of the game's C-stick, with Heavenfall on. Every source that feeds the port's camera turn asks
-        // Port::Yield::TurnsPortCamera, so with Heavenfall on none of them does.
-        String controls = read("app_native/controls.cpp"), touch = read("app_native/touch.cpp");
-        assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Stick, hook, g_set.cstick, Port::Yield::On())"));
-        assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, hook, g_set.cstick, Port::Yield::On())"));
-        assertTrue(touch.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, Port::Hooks::CameraTurnActive(), false, Port::Yield::On())"));
+        // Catches B187 (the Radial Menu could not be aimed: the stick turned the port's camera, never the game's C-stick) and
+        // its reverse (a player's report on 1.1.1: with every source the C-stick, the port's snappier turn was gone). Every
+        // source that feeds the port's camera turn asks Port::Yield::TurnsPortCamera with the player's Camera choice and
+        // whether the stick reaches the game now (L held, a menu), which android_main.cpp sets as it sends the input.
+        String controls = read("app_native/controls.cpp"), touch = read("app_native/touch.cpp"),
+                main = read("app_native/android_main.cpp");
+        assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Stick, hook, g_set.cstick, Port::Yield::On(), to_game)"));
+        assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, hook, g_set.cstick, Port::Yield::On(), to_game)"));
+        assertTrue(touch.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, Port::Hooks::CameraTurnActive(), controls_camera_cstick(),\n"
+                + "                                         Port::Yield::On(), Port::Yield::StickToGame())"));
+        assertTrue(main.contains("Port::Yield::SetStickToGame(Port::Yield::StickToGameNow(game_menu, (in.buttons & mh4n::kPadL) != 0));"));
         // no other place adds to the port's camera turn
         assertEquals(1, count(controls, "out.cam_yaw = "));
         assertEquals(1, count(touch, "out.cam_yaw += "));
@@ -260,11 +289,13 @@ public class YieldTest {
     public void eachStartTurnsWhatHeavenfallSetsOffAndTheKickIsGone() throws Exception {
         // Catches a value a player had set before staying on, unseen, in the files (the rows are gone), the app's own kick
         // still hooked (it took ZR, so Heavenfall's item wheel's trigger ZR did nothing), the touch controls' ZR button still
-        // the kick, the weapon tree's button or the HUD map part still offered.
+        // the kick, the weapon tree's button still offered, or the HUD map part offered as the app's own map.
         String first = read("app_native/first_run.cpp"), hooks = read("mh4n/port/src/hooks.cpp");
         assertTrue(first.contains("lines = Port::Yield::NeutralIni(lines, &neutral);"));
         assertTrue(first.contains("for (const std::string& line : Port::Yield::NeutralIni({}, &unused)) ini << line << \"\\n\";"));
-        assertTrue(first.contains("app_setting_set(\"Controls\", \"RightStick\", e->neutral);"));
+        // (the Camera choice: once, the stick back to the port's turn that 1.1.0 and 1.1.1 overwrote at every start)
+        assertTrue(first.contains("if (!app_setting(\"Controls\", \"CameraChoice\").empty()) return;"));
+        assertTrue(first.contains("app_setting_set(\"Controls\", \"RightStick\", \"camera\");"));
         assertFalse(first.contains("{\"kick\", \"ZR\"}"));
         assertFalse(hooks.contains("kick_button"));
         assertFalse(hooks.contains("ACTION_KICK"));
@@ -272,8 +303,32 @@ public class YieldTest {
         String touch = read("app_native/touch.cpp");
         assertTrue(touch.contains("{\"zr\", \"ZR\", I_LETTER, \"ZR\", BTN_ZR, true, .075f, .78f, .045f},"));
         assertTrue(touch.contains("if (i == C_TREE) return false;"));
-        assertTrue(touch.contains("if (k == HP_MAP) return false;"));
+        // (the HUD map part: offered again as Heavenfall's HUD Layout minimap, theMapPieceIsHeavenfallsHudLayoutMinimap)
+        assertTrue(touch.contains("if (k == HP_MAP) return hl_map();"));
         assertFalse(read(PANEL).contains("add_button(r, \"kick\""));
+    }
+
+    @Test
+    public void theMapPieceIsHeavenfallsHudLayoutMinimap() throws Exception {
+        // Catches the HUD editor's map piece moving the app's own map again (hud_map, which every start puts back at 0 0:
+        // the move lost, two places for one map), the piece offered with a set that takes no requests or out of a quest,
+        // drawn where the app's fixed box says rather than where the game draws HUD Layout's minimap, a size control
+        // that still sizes the app's own map, and Cancel not putting HUD Layout's choice back.
+        String touch = read("app_native/touch.cpp");
+        assertTrue(touch.contains("bool hl_map() { return Port::Yield::On() && hfms::live_hud_layout().now.shown; }"));
+        assertTrue(touch.contains("if (k == HP_MAP && hl_map()) return hl_map_rect(p);  // heavenfall"));
+        assertTrue(touch.contains("if (k == HP_MAP && hl_map()) {  // heavenfall: HUD Layout's move"));
+        assertTrue(touch.contains("if (!keep && s.hl_opened && !hl_same(hl_current(), s.hl_open)) hl_ask(s.hl_open);"));
+        assertTrue(touch.contains("if (k == HP_MAP && Port::Yield::On()) v = map;"));
+        assertTrue(touch.contains("if (k == HP_MAP && hl_map()) {\n        const hfms::HudLayout l = hfms::live_hud_layout();"));
+        assertFalse("every size control goes through part_size_set", touch.contains("hud_size_set(s, part,"));
+        assertFalse(touch.contains("hud_size_set(s, c - ZONE_SEL"));
+        assertFalse(touch.contains("hud_size_set(s, target - ZONE_SEL"));
+        assertEquals("- / +, the pinch, the wheel", 3, touch.split("part_size_set\\(s, ", -1).length - 1);
+        String live = read("app_native/heavenfall_modset_live.cpp");
+        assertTrue(live.contains("g_frames.hud_request = rows.hud_request;"));
+        assertTrue(live.contains("if (g_hud_pending && now.applied == g_hud_serial) g_hud_pending = false;"));
+        assertTrue(read(TABLE).contains("{\"hud_map\", \"0 0\"}"));  // (the app's own move of the map stays none)
     }
 
     @Test

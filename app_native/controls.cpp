@@ -1473,10 +1473,12 @@ ControlsInput controls_input(std::uint32_t game_frame) {
     // without the Circle Pad Pro), else the C-stick
     const float m = std::hypot(right.x, right.y);
     const bool hook = Port::Hooks::CameraTurnActive();
-    // BEGIN heavenfall (B187): with Heavenfall's code mod on the stick, the keys and the mouse are the game's C-stick, which
-    // the Radial Menu, Better Camera and Camera Speed read; the port's turn never replaces it (yield_table.h)
-    const bool turn_stick = Port::Yield::TurnsPortCamera(Port::Yield::Source::Stick, hook, g_set.cstick, Port::Yield::On());
-    const bool turn_drag = Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, hook, g_set.cstick, Port::Yield::On());
+    // BEGIN heavenfall: with Heavenfall's code mod on, the Camera choice Port's turns the port's camera except while the stick
+    // reaches the game (L held: the Radial Menu; a menu: Edit Slots), Game's makes the stick, the keys and the mouse the
+    // game's C-stick, which Better Camera turns (yield_table.h TurnsPortCamera)
+    const bool to_game = Port::Yield::StickToGame();
+    const bool turn_stick = Port::Yield::TurnsPortCamera(Port::Yield::Source::Stick, hook, g_set.cstick, Port::Yield::On(), to_game);
+    const bool turn_drag = Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, hook, g_set.cstick, Port::Yield::On(), to_game);
     // END heavenfall
     if (g_debug && m > 0) {
         static int said = -1;
@@ -1503,6 +1505,8 @@ std::uint32_t controls_buttons() { return g_out_buttons; }
 bool controls_last_input_pad() {
     return g_last_pad;
 }
+
+bool controls_camera_cstick() { return g_set.cstick; }  // heavenfall
 
 bool controls_real_pad() {
     for (const Pad& p : g_pads)

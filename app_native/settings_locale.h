@@ -184,6 +184,8 @@ static inline const char* settings_text(int language, const char* english) {
         {"Right stick", "Palanca derecha"},
         {"Camera", "Cámara"},
         {"C-stick", "Palanca C"},
+        {"Port's", "Del port"},                                     // heavenfall: the Camera choice
+        {"Game's (Better Camera)", "Del juego (Cámara mejorada)"},  // heavenfall
         {"Stick camera speed", "Velocidad de la cámara con la palanca"},
         {"Invert the camera across", "Invertir la cámara en horizontal"},
         {"Invert the camera up and down", "Invertir la cámara en vertical"},
@@ -603,8 +605,9 @@ static inline const char* settings_text(int language, const char* english) {
          "Toca un control o una parte de la pantalla del juego para elegirlo, arrástralo para moverlo"},
         {"Drag it where you want it in your hunts", "Arrástralo adonde lo quieras en tus cacerías"},
         // (1.0.2) the area map picked in the editor: the game draws it on the main screen once the panels have no Map
-        {"Drag it where you want it  -  to see the map here, take the Map off your panels: Customize Panels (quest menu)",
-         "Arrástralo adonde lo quieras  -  para ver el mapa aquí, quita el Mapa de tus paneles: Personalizar paneles (menú de misión)"},
+        // (heavenfall: it is Heavenfall's HUD Layout minimap, its place and size the same in the game's Mod Settings)
+        {"Drag it, pinch or use - / + for its size (Heavenfall's HUD Layout)  -  to see the map here, take the Map off your panels: Customize Panels (quest menu)",
+         "Arrástralo, pellizca o usa - / + para su tamaño (Diseño del HUD de Heavenfall)  -  para ver el mapa aquí, quita el Mapa de tus paneles: Personalizar paneles (menú de misión)"},
         {"Shows while a menu of the game's is open - drag to move, pinch or use - / + for its size",
          "Aparece cuando hay un menú del juego abierto - arrástralo para moverlo, pellizca o usa - / + para el tamaño"},
         {"Attacks: pill", "Ataques: píldora"},

@@ -1204,6 +1204,8 @@ int main(int argc, char* argv[]) {
         const bool game_menu = Port::Hooks::CurrentGameState().menu == 1;
         in.zl = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZL, in.zl, Port::Hooks::ExtraPadForced(), game_menu);
         in.zr = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZR, in.zr, Port::Hooks::ExtraPadForced(), game_menu);
+        // the stick reaches the game next frame while L is held or a menu is open (the Camera choice Port's: yield_table.h)
+        Port::Yield::SetStickToGame(Port::Yield::StickToGameNow(game_menu, (in.buttons & mh4n::kPadL) != 0));
         // END heavenfall
         const float yaw = ui.cam_yaw + pad.cam_yaw, pitch = ui.cam_pitch + pad.cam_pitch;
         if (yaw != 0 || pitch != 0) {

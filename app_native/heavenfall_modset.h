@@ -54,6 +54,10 @@ inline constexpr int kMailboxTable = kMailboxScreensAt - kMailboxAskedAt;  // th
 // heavenfall (B366): what the app shows of the top screen, for Heavenfall's HUD Layout editor (its mod_mailbox.h struct
 // hud_view), at the rows file's `hud_view` address: two rectangles of int16 (left, top, right, bottom)
 inline constexpr int kHudViewSize = 16;
+// heavenfall: the HUD editor's map piece is Heavenfall's HUD Layout minimap (its mod_mailbox.h struct hud_request), at the
+// rows file's `hud_request` address: the app's part (serial, element, percent, 0, dx, dy), then the game's (applied,
+// shown, percent, installed, dx, dy, the box drawn: int16 left, top, right, bottom)
+inline constexpr int kHudRequestSize = 24, kHudAskSize = 8, kHudElements = 8;
 // the app's files
 inline constexpr int kFileVersion = 1, kRequestSize = 132, kSnapshotSize = 60;
 inline constexpr size_t kRowsMax = 1u << 20;  // a rows file past this is not one
@@ -277,6 +281,8 @@ struct Rows {
     int mailbox_size = kMailboxSizeV1;
     int screens_at = -1, hire_menu_bit = 0;  // the game's `screens` byte (B235; -1: a version 1 set has none)
     uint32_t hud_view = 0;                   // where HUD Layout's editor reads what the app shows (B366; 0: none)
+    uint32_t hud_request = 0;                // where the HUD editor's map piece asks for HUD Layout's minimap (0: none)
+    int hud_minimap = 0, hud_exact = 0;      // ... the minimap's number there, and the bit of a move kept as asked
     std::vector<Node> rows;
     // every option row and wheel field, by slot (nullptr: none)
     std::array<const Item*, kSlots> by_slot{};
@@ -478,6 +484,16 @@ inline Rows parse_rows(const std::string& text) {
         view && detail::whole(view->get("address"), 0x100000, 0x0FFFFFFF, &view_at) &&
         detail::whole(view->get("size"), kHudViewSize, kHudViewSize, &view_size) && (view_at & 3) == 0)
         r.hud_view = static_cast<uint32_t>(view_at);
+    // heavenfall: the HUD editor's map piece (HUD Layout's minimap): optional as hud_view; the minimap's number is one of
+    // HUD Layout's 8 elements, the exact bit one bit past them
+    long long ask_at = 0, ask_size = 0, minimap = 0, exact = 0;
+    if (const Json* ask = j.get("hud_request");
+        ask && detail::whole(ask->get("address"), 0x100000, 0x0FFFFFFF, &ask_at) &&
+        detail::whole(ask->get("size"), kHudRequestSize, kHudRequestSize, &ask_size) && (ask_at & 3) == 0 &&
+        detail::whole(ask->get("minimap"), 0, kHudElements - 1, &minimap) &&
+        detail::whole(ask->get("exact"), kHudElements, 128, &exact) && (exact & (exact - 1)) == 0)
+        r.hud_request = static_cast<uint32_t>(ask_at), r.hud_minimap = static_cast<int>(minimap),
+        r.hud_exact = static_cast<int>(exact);
     r.ok = true;
     r.index();
     return r;
@@ -581,6 +597,66 @@ inline std::array<uint8_t, kHudViewSize> hud_view(float left, float right, float
         out[2 * i] = static_cast<uint8_t>(u), out[2 * i + 1] = static_cast<uint8_t>(u >> 8);
     }
     return out;
+}
+
+// heavenfall: the HUD editor's map piece. What the app asks of HUD Layout's minimap, and what the game says it has (its
+// part of hud_request, written at each of its frames: Heavenfall's hud_elements.c app_request)
+struct HudAsk {
+    int percent = 0;     // its size: 0 the installed one, else the game takes the nearest of HUD Layout's sizes
+    int dx = 0, dy = 0;  // its move from the installed place, top-screen pixels right and down
+    bool exact = false;  // the move as asked (Cancel puts a choice back as it was), else the game keeps it in the picture
+};
+struct HudNow {
+    int applied = 0;          // the last request the game saw
+    bool shown = false;       // in a quest, with HUD Layout's minimap: the editor offers its piece
+    int percent = 0;          // its size now (the installed one's too)
+    bool installed = false;   // ... the installed one
+    int dx = 0, dy = 0;       // its choice's move
+    float box[4] = {};        // where it is drawn: left, top, right, bottom in its own top-screen pixels
+};
+inline int16_t hud_short(int v) { return static_cast<int16_t>(v < -32768 ? -32768 : v > 32767 ? 32767 : v); }
+// The app's part: the request `serial` for the element `element` (`exact_bit`: the rows file's bit of a move as asked)
+inline std::array<uint8_t, kHudAskSize> hud_ask_bytes(int serial, int element, int exact_bit, const HudAsk& a) {
+    std::array<uint8_t, kHudAskSize> b{};
+    b[0] = static_cast<uint8_t>(serial), b[1] = static_cast<uint8_t>(element | (a.exact ? exact_bit : 0));
+    b[2] = static_cast<uint8_t>(a.percent < 0 ? 0 : a.percent > 255 ? 255 : a.percent);
+    const uint16_t x = static_cast<uint16_t>(hud_short(a.dx)), y = static_cast<uint16_t>(hud_short(a.dy));
+    b[4] = static_cast<uint8_t>(x), b[5] = static_cast<uint8_t>(x >> 8);
+    b[6] = static_cast<uint8_t>(y), b[7] = static_cast<uint8_t>(y >> 8);
+    return b;
+}
+// The game's part (its 16 bytes)
+inline HudNow hud_now(const uint8_t* g) {
+    auto s16 = [g](int at) { return static_cast<int>(static_cast<int16_t>(g[at] | g[at + 1] << 8)); };
+    HudNow n;
+    n.applied = g[0], n.shown = g[1] == 1, n.percent = g[2], n.installed = g[3] == 1;
+    n.dx = s16(4), n.dy = s16(6);
+    for (int i = 0; i < 4; i++) n.box[i] = static_cast<float>(s16(8 + 2 * i));
+    return n;
+}
+// The request that leaves the minimap as the game has it (the installed size asked as such)
+inline HudAsk hud_ask_of(const HudNow& n) {
+    HudAsk a;
+    a.percent = n.installed ? 0 : n.percent, a.dx = n.dx, a.dy = n.dy;
+    return a;
+}
+// A new request's serial: after the app's last (1-255), never the one the game saw last (it would not be applied)
+inline int hud_next_serial(int last, int applied) {
+    int s = next_serial(last);
+    return s == applied ? next_serial(s) : s;
+}
+// Where the piece is: the game's box, with a request it has not applied yet (`pending`) put on it - moved by what it adds
+// to the move, sized about its top right corner (the place the game sizes the minimap about); the installed size, which
+// the app does not know, waits for the game
+inline std::array<float, 4> hud_box(const HudNow& n, const HudAsk* pending) {
+    std::array<float, 4> b = {n.box[0], n.box[1], n.box[2], n.box[3]};
+    if (!pending) return b;
+    const float mx = static_cast<float>(pending->dx - n.dx), my = static_cast<float>(pending->dy - n.dy);
+    const float k = pending->percent > 0 && n.percent > 0
+                        ? static_cast<float>(pending->percent) / static_cast<float>(n.percent)
+                        : 1.0f;
+    const float right = b[2] + mx, top = b[1] + my;
+    return {right - (b[2] - b[0]) * k, top, right, top + (b[3] - b[1]) * k};
 }
 
 // hfmodset: "HFMS", the version, 0, 0, 0, the zone, a CRC-32 of the 56 bytes before it
@@ -778,5 +854,17 @@ void live_set(const Requests& q);
 int live_acting_place(const std::string& id);
 // B235: Heavenfall's Hunters for Hire menu runs (the mailbox's `screens` byte, a version 2 set's; false without one)
 bool live_hire_menu();
+// heavenfall: the HUD editor's map piece. HUD Layout's minimap as the game said it is at its last frame (`on`: a set with
+// hud_request whose game has written it), and the request it has not applied yet (`pending`, `want`)
+struct HudLayout {
+    bool on = false;
+    HudNow now;
+    bool pending = false;
+    HudAsk want;
+};
+HudLayout live_hud_layout();
+// A request for the minimap, written at the game's next frame (a newer one before it replaces it); false without a set
+// that takes them
+bool live_hud_ask(const HudAsk& want);
 
 }  // namespace hfms

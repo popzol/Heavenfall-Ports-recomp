@@ -31,6 +31,14 @@ bool g_on = false;        // the mod and its rows: the frames read the mailbox
 std::atomic<bool> g_hire_menu{false};  // B235: Heavenfall's Hunters for Hire menu runs (the mailbox's `screens`)
 Rows g_rows;              // (its signature: a save made for other rows is not the mailbox's)
 hfopt::Options g_switches;  // the app's switches as the game read them at its start (live_acting_place)
+// heavenfall: the HUD editor's map piece (HUD Layout's minimap, the set's hud_request): what the game said at its last
+// frame, and the request it has not seen yet with its serial
+bool g_hud_on = false;      // the set has hud_request
+bool g_hud_read = false;    // ... and the game has written its part
+HudNow g_hud_now;
+bool g_hud_pending = false;
+HudAsk g_hud_want;
+int g_hud_serial = 0;       // the app's last request (0: none yet)
 
 // hfmodset's writer: off the game's thread (a file beside the save), the newest zone only
 std::mutex g_write_mutex;
@@ -72,6 +80,8 @@ struct Frames {
     int size = kMailboxSizeV1;               // the set's mailbox (its rows file's version)
     int screens_at = -1, hire_bit = 0;       // its `screens` byte (B235; -1: none)
     uint32_t hud_view = 0;                   // B366: where HUD Layout reads what the app shows (0: the set has none)
+    uint32_t hud_request = 0;                // the map piece's requests to HUD Layout's minimap (0: the set has none)
+    int hud_minimap = 0, hud_exact = 0;      // (the minimap's number there, the bit of a move kept as asked)
     std::array<uint8_t, kMailboxSize> last{};
     bool last_read = false;
     std::array<uint8_t, kZone> written{};  // hfmodset's zone (read at start, then each one written)
@@ -101,6 +111,26 @@ void Frame(mh4n::u32, mh4n::u64) {
         std::array<uint8_t, kHudViewSize> held{};
         if (!f.runtime->Memory().ReadBlock(held.data(), f.hud_view, kHudViewSize) || held != view)
             f.runtime->Memory().WriteBlock(f.hud_view, view.data(), kHudViewSize);
+    }
+    // heavenfall: the HUD editor's map piece. What the game says HUD Layout's minimap has (its part of hud_request, after
+    // its last frame), and the editor's request written while the game has not seen it (a newer one replaces it)
+    if (f.hud_request != 0) {
+        std::array<uint8_t, kHudRequestSize> held{};
+        if (f.runtime->Memory().ReadBlock(held.data(), f.hud_request, kHudRequestSize)) {
+            const HudNow now = hud_now(held.data() + kHudAskSize);
+            std::array<uint8_t, kHudAskSize> ask{};
+            bool write = false;
+            {
+                std::lock_guard lock(g_mutex);
+                g_hud_now = now, g_hud_read = true;
+                if (g_hud_pending && now.applied == g_hud_serial) g_hud_pending = false;
+                if (g_hud_pending) {
+                    ask = hud_ask_bytes(g_hud_serial, f.hud_minimap, f.hud_exact, g_hud_want);
+                    write = std::memcmp(held.data(), ask.data(), kHudAskSize) != 0;
+                }
+            }
+            if (write) f.runtime->Memory().WriteBlock(f.hud_request, ask.data(), kHudAskSize);
+        }
     }
     if (!f.runtime->Memory().ReadBlock(box.data(), f.address, static_cast<size_t>(f.size))) return;
     if (get32(box.data()) != kMailboxMagic || box[4] != kMailboxVersion) {
@@ -150,6 +180,8 @@ void Start(mh4n::Runtime& rt) {
     g_frames.size = rows.mailbox_size;
     g_frames.screens_at = rows.screens_at, g_frames.hire_bit = rows.hire_menu_bit;
     g_frames.hud_view = rows.hud_view;
+    g_frames.hud_request = rows.hud_request;
+    g_frames.hud_minimap = rows.hud_minimap, g_frames.hud_exact = rows.hud_exact;
     g_frames.have_written = read_snapshot(g_frames.written.data());
     std::fprintf(stderr, "[Info] App: Heavenfall's Mod Settings: the mailbox at 0x%08x, requests up to %d\n",
                  static_cast<unsigned>(rows.mailbox), asked.serial);
@@ -158,6 +190,7 @@ void Start(mh4n::Runtime& rt) {
         g_rows = std::move(rows);
         g_asked = asked;
         g_switches = hfopt::read(hfopt::options_path());
+        g_hud_on = g_frames.hud_request != 0;
         g_on = true;
     }
     rt.OnFrame(Frame);
@@ -177,6 +210,22 @@ void live_set(const Requests& q) {
 }
 
 bool live_hire_menu() { return g_hire_menu.load(); }
+
+HudLayout live_hud_layout() {
+    std::lock_guard lock(g_mutex);
+    HudLayout l;
+    if (!g_on || !g_hud_on || !g_hud_read) return l;
+    l.on = true, l.now = g_hud_now, l.pending = g_hud_pending, l.want = g_hud_want;
+    return l;
+}
+
+bool live_hud_ask(const HudAsk& want) {
+    std::lock_guard lock(g_mutex);
+    if (!g_on || !g_hud_on) return false;
+    g_hud_serial = hud_next_serial(g_hud_serial, g_hud_now.applied);
+    g_hud_want = want, g_hud_pending = true;
+    return true;
+}
 
 int live_acting_place(const std::string& id) {
     std::lock_guard lock(g_mutex);
