@@ -22,6 +22,9 @@
 #include "mh4n/memory.h"
 #include "mh4n/registry.h"
 #include "mh4n/runtime.h"
+// BEGIN heavenfall (1.1.2)
+#include "hf_crash_report.h"
+// END heavenfall
 
 namespace {
 
@@ -118,6 +121,17 @@ void ThreadName(int tid, char* out, size_t size) {
 
 // A crash of the host's own (the runtime's handler passes on the faults outside the guest's memory)
 void OnSignal(int sig, siginfo_t* info, void* context) {
+    // BEGIN heavenfall (1.1.2): one report at a time (mh4n/memory.h ClaimReport, a bad guest access's too): another
+    // thread that stops meanwhile waits for the first report to end the process; a stop inside this thread's own report
+    // ends it as without these handlers
+    bool same = false;
+    if (!mh4n::fault::ClaimReport(&same)) {
+        if (!same) mh4n::fault::WaitForReportEnd(10);
+        signal(sig, SIG_DFL);
+        raise(sig);
+        return;
+    }
+    // END heavenfall
     if (g_crashing.exchange(1) == 0) {
         // (the thread's name says whose work it was: a SIGABRT of a Galaxy S23 FE's Xclipse 920 inside the driver's allocator
         // named only a thread number, the renderer's or a pipeline worker's or the app's GL library's)
@@ -136,9 +150,23 @@ void OnSignal(int sig, siginfo_t* info, void* context) {
             PutAddress("lr", static_cast<uintptr_t>(uc->uc_mcontext.regs[30]));
         }
 #endif
+        // BEGIN heavenfall (1.1.2): the native registers; on the thread that runs the game's code, its guest thread's
+        // registers as last stored and where it stopped in the game's terms (the guest functions up the frame chain: who
+        // called into the app's code that stopped); and the memory around the fault's address (a bad access) or the pc
+        // (a bad instruction, a trap, a division)
+        {
+            const mh4n::fault::FaultFrame frame = mh4n::fault::FrameOf(context);
+            const bool access = (sig == SIGSEGV || sig == SIGBUS) && info != nullptr;
+            const bool code = (sig == SIGILL || sig == SIGTRAP || sig == SIGFPE) && frame.pc != 0;
+            mh4n::fault::ReportHostStop(frame, access || code,
+                                        access ? reinterpret_cast<uintptr_t>(info->si_addr) : frame.pc,
+                                        access ? "the fault's address" : "the pc");
+        }
+        // END heavenfall
         Backtrace bt;
         _Unwind_Backtrace(Step, &bt);
         for (int i = 0; i < bt.n; ++i) PutAddress("#", bt.pc[i]);
+        mh4n::fault::WriteReportParts();  // (heavenfall, 1.1.2: the guest threads and the app's own state)
         __android_log_print(ANDROID_LOG_ERROR, "MH4U", "the game stopped: %s", SignalName(sig));
         NotifyAndWait(4);
         _exit(128 + sig);
@@ -209,12 +237,17 @@ void crash_screen_device_lost(const char* where) {
     snprintf(line, sizeof line, "\n*** MH4U: the game stopped at %s into the session: the GPU stopped answering (Vulkan device "
                                 "lost: %s). The error screen opens.\n", when, where);
     Put(line);
+    mh4n::fault::WriteReportParts();  // (heavenfall, 1.1.2: the guest threads and the app's own state)
     __android_log_print(ANDROID_LOG_ERROR, "MH4U", "the game stopped: the GPU's device is lost (%s)", where);
     NotifyAndWait(4);
     _exit(1);
 }
 
 void crash_screen_install() {
+    // BEGIN heavenfall (1.1.2): the app's own part of the report at a stop (hf_crash_report.h), once
+    static bool part_added = false;
+    if (!part_added) part_added = mh4n::fault::AddReportPart(hf_crash_report_app, nullptr);
+    // END heavenfall
     auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
     auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
     if (env == nullptr || activity == nullptr || pipe(g_pipe) != 0) return;

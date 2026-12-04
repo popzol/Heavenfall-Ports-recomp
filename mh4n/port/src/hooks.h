@@ -193,6 +193,19 @@ struct GameState {
 };
 GameState CurrentGameState();
 
+// BEGIN heavenfall (1.1.2, the crash report): what a report at a stop says of the game, async-signal-safe: the last
+// CurrentGameState copied without its lock (a stop's report must not wait; a torn copy is possible), the game's mode
+// (sGameControl +0x2b: 1 a quest, 2 a town, 3 the Arena's equipment) and, in a quest, its number (the quest holder's
+// +0xad50, as presence.cpp reads it), both read with `read` (a safe read of the guest's memory, false where it can't);
+// -1 where they are not known.
+struct StopFacts {
+    GameState state;
+    int mode = -1;
+    int quest = -1;
+};
+StopFacts FactsAtStop(bool (*read)(std::uint32_t address, void* out, std::size_t size));
+// END heavenfall
+
 #ifndef __ANDROID__
 /// (the PC app's Discord Rich Presence, presence.cpp) the area map's layout the top screen drew last: ui<n>, the map's
 /// stage + 280 for most (ui281 the Ancestral Steppe; presence.cpp StageOfLayout), -1 none since ClearMapLayout. Any thread.

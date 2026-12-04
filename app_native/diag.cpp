@@ -82,6 +82,14 @@ void diag_clock_into(char* buf, size_t size) {
     std::snprintf(buf, size, "%llu:%02llu:%02llu", s / 3600, s / 60 % 60, s % 60);
 }
 
+// BEGIN heavenfall (1.1.2)
+uint64_t diag_session_seconds(void) {
+    const uint64_t start = g_start_ns.load();
+    const uint64_t now = now_ns();
+    return start != 0 && now > start ? (now - start) / 1000000000ull : 0;
+}
+// END heavenfall
+
 const char* diag_clock(void) {
     static thread_local char buf[24];
     diag_clock_into(buf, sizeof buf);
