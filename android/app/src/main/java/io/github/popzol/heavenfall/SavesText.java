@@ -116,9 +116,13 @@ public final class SavesText {
                     + kept + "\n\n" + (es ? "Siguen en la partida de MH4U: tráelos en Más, Partidas de MH4U."
                                           : "They are still in MH4U's save: bring them in More, MH4U saves.")};
         }
-        String text = (es ? "Heavenfall Beta guarda ahora su propia partida. Se trajeron tus cazadores (ranuras " + brought
+        boolean one = brought.indexOf(",") < 0;
+        String text = (es ? "Heavenfall Beta guarda ahora su propia partida. "
+                            + (one ? "Se trajo tu cazador (ranura " : "Se trajeron tus cazadores (ranuras ") + brought
                           + "), y la partida de MH4U quedó como una copia que MH4U puede jugar; lo que MH4U no conoce espera junto a ella."
-                          : "Heavenfall Beta now keeps its own save. Your hunters were brought into it (slots " + brought
+                          : "Heavenfall Beta now keeps its own save. "
+                            + (one ? "Your hunter was brought into it (slot " : "Your hunters were brought into it (slots ")
+                            + brought
                           + "), and MH4U's save was left as a copy MH4U can play; what MH4U does not know waits beside it.")
                 + kept;
         int export = number("export_code", 0);

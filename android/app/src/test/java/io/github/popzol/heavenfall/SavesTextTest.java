@@ -30,6 +30,9 @@ public class SavesTextTest {
         String[] moved = SavesText.parse("due=1\ncode=0\ntaken=0\nmade=1\ns1.slot=3\ns1.kept=0\ns2.slot=1\ns2.kept=1\n"
                 + "s3.slot=0\ns3.kept=0\nexport_code=0\ndone=1\n").moveNotice(false);
         assertTrue(moved[1], moved[1].contains("slots 1, 2"));
+        String[] one = SavesText.parse("due=1\ncode=0\ntaken=0\nmade=1\ns1.slot=3\ns1.kept=0\ns2.slot=0\ns2.kept=0\n"
+                + "s3.slot=0\ns3.kept=0\nexport_code=0\ndone=1\n").moveNotice(true);
+        assertTrue("one hunter is said as one (B385): " + one[1], one[1].contains("Se trajo tu cazador (ranura 1)"));
         assertTrue("slot 2 left in MH4U is said", moved[1].contains("Slot 2: MH4U holds another hunter"));
         String[] taken = SavesText.parse("due=1\ncode=0\ntaken=1\ndone=1\n").moveNotice(true);
         assertTrue(taken[1], taken[1].contains("Más, Partidas de MH4U"));
