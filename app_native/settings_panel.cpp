@@ -3541,6 +3541,11 @@ void reset_controls_40() {  // (and the combined buttons, which its view edits t
 }
 MENU_ENTRY("controls", 40, rows_controls_40, reset_controls_40);
 void rows_controls_50(std::vector<Row>& r) {
+    // heavenfall: the Camera choice, Port's (the port's own turn, the default) or Game's (the C-stick and Heavenfall's Better
+    // Camera), for the touch drag and the gyro as for the right stick: on Controls' own page, which a player without a
+    // controller sees; the key is still RightStick (yield_table.h TurnsPortCamera)
+    add_choice(r, "camera.choice", "Camera", s.draft.right_stick, {tr("Port's"), tr("Game's (Better Camera)")},
+               [](int v) { s.draft.right_stick = v; }, "RightStick");
     Row row;
     char text[32];
     snprintf(text, sizeof text, "%.2fx", s.draft.camera);
@@ -3558,6 +3563,7 @@ void rows_controls_50(std::vector<Row>& r) {
     r.push_back(std::move(smooth));
 }
 void reset_controls_50() {
+    s.draft.right_stick = defaults().right_stick;  // heavenfall: the Camera choice
     s.draft.camera = defaults().camera;
     s.draft.camera_smooth = defaults().camera_smooth;
 }
@@ -3704,10 +3710,7 @@ void rows_controls_pad_30(std::vector<Row>& r) {
 MENU_ENTRY("controls/pad", 30, rows_controls_pad_30);
 void rows_controls_pad_40(std::vector<Row>& r) {
     Draft& c = s.draft;
-    // heavenfall: the Camera choice, Port's (the port's own turn, the default) or Game's (the C-stick and Heavenfall's Better
-    // Camera); the key is still RightStick (yield_table.h TurnsPortCamera)
-    add_choice(r, "pad.stick", "Camera", c.right_stick, {tr("Port's"), tr("Game's (Better Camera)")},
-               [](int v) { s.draft.right_stick = v; }, "RightStick");
+    // heavenfall: the stick's speed and inverts, for the Camera choice's Port's (on Controls' own page: rows_controls_50)
     const bool turn = c.right_stick == 0;  // (the C-stick: the game's own turn and its own options)
     {
         Row row;
@@ -3726,7 +3729,7 @@ void rows_controls_pad_40(std::vector<Row>& r) {
 }
 void reset_controls_pad_40() {
     Draft f = defaults();
-    s.draft.right_stick = f.right_stick, s.draft.stick_speed = f.stick_speed;
+    s.draft.stick_speed = f.stick_speed;
     s.draft.invert_x = f.invert_x, s.draft.invert_y = f.invert_y;
 }
 MENU_ENTRY("controls/pad", 40, rows_controls_pad_40, reset_controls_pad_40);
@@ -5828,8 +5831,8 @@ const Help HELP[] = {
      "Cuánto gira la mira por cada giro del teléfono o del mando: 1.0x, el mismo ángulo."},
     {"FaceButtons", "How A, B, X and Y are read on a controller. Position: as on the 3DS, A is the right button and B the bottom one. Label: by the letter printed on each button (on a PlayStation controller, Cross is A). A controller you mapped is read as you mapped it.",
      "Cómo se leen A, B, X e Y en un mando. Posición: como en la 3DS, A es el botón derecho y B el de abajo. Etiqueta: por la letra impresa en cada botón (en un mando de PlayStation, la X es A). Un mando que mapeaste se lee como lo mapeaste."},
-    {"RightStick", "Port's: the right stick, the touch drag and the gyro turn the camera at once, as far as you tilt, with the speed and invert rows below. Game's: the right stick is the New 3DS's C-stick and Heavenfall's Better Camera turns it (START, Mod Settings, Camera). Either way, while you hold L (the Radial Menu) or a menu is open the stick points there.",
-     "Del port: la palanca derecha, el arrastre táctil y el giroscopio giran la cámara al instante, tanto como inclines, con la velocidad y la inversión de abajo. Del juego: la palanca derecha es la palanca C de la New 3DS y la gira la Cámara mejorada de Heavenfall (START, Ajustes del mod, Cámara). En los dos, mientras mantienes L (la rueda) o hay un menú abierto, la palanca apunta ahí."},
+    {"RightStick", "Port's: the touch drag, the right stick and the gyro turn the camera at once: the drag as far as your finger goes (Camera speed, below), the stick as far as you tilt it (its speed and inverts in Controller). Game's: they become the New 3DS's C-stick and Heavenfall's Better Camera turns it (START, Mod Settings, Camera). Either way, while you hold L (the Radial Menu) or a menu is open, they point there.",
+     "Del port: el arrastre táctil, la palanca derecha y el giroscopio giran la cámara al instante: el arrastre tanto como mueves el dedo (Velocidad de la cámara, abajo), la palanca tanto como la inclinas (su velocidad y la inversión en Mando). Del juego: pasan a ser la palanca C de la New 3DS y la gira la Cámara mejorada de Heavenfall (START, Ajustes del mod, Cámara). En los dos, mientras mantienes L (la rueda) o hay un menú abierto, apuntan ahí."},
     {"StickSpeed", "How fast the right stick turns the camera at full tilt. A small tilt turns it slowly, for aiming.",
      "Qué tan rápido gira la cámara la palanca derecha a fondo. Una inclinación leve la gira despacio, para apuntar."},
     {"InvertX", "The camera turns the other way when the right stick goes left or right.",

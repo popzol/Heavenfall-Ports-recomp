@@ -39,6 +39,13 @@ public class YieldTest {
         return new String(Files.readAllBytes(new File(root(), relative).toPath()), StandardCharsets.UTF_8);
     }
 
+    // The text from `start` to `end` (both must be there, in that order)
+    private static String between(String text, String start, String end) {
+        int a = text.indexOf(start), b = a < 0 ? -1 : text.indexOf(end, a);
+        assertTrue(start, a >= 0 && b > a);
+        return text.substring(a, b);
+    }
+
     private static final String TABLE = "mh4n/port/src/yield_table.h";
     private static final String PANEL = "app_native/settings_panel.cpp";
 
@@ -139,11 +146,18 @@ public class YieldTest {
     @Test
     public void theCameraChoiceIsARowOfThePanelWithItsSpeedAndInverts() throws Exception {
         // Catches the Camera choice hidden again (a row of the table is left out of the panel), its two values not named in
-        // both languages, or its speed and invert rows greyed under Port's.
+        // both languages, its speed and invert rows greyed under Port's, or the choice only in Controls > Controller, where a
+        // player on the touch controls (whose drag it turns too) never looks: it is on Controls' own page, with Camera speed.
         for (Entry e : table()) assertFalse(e.row.equals("RightStick") || e.key.equals("RightStick"));
         for (String[] f : followers()) assertFalse(f[0].equals("StickSpeed") || f[0].equals("InvertX") || f[0].equals("InvertY"));
         String panel = read(PANEL), locale = read("app_native/settings_locale.h");
-        assertTrue(panel.contains("add_choice(r, \"pad.stick\", \"Camera\", c.right_stick, {tr(\"Port's\"), tr(\"Game's (Better Camera)\")},"));
+        String choice = "add_choice(r, \"camera.choice\", \"Camera\", s.draft.right_stick, {tr(\"Port's\"), tr(\"Game's (Better Camera)\")},";
+        String controls = between(panel, "void rows_controls_50(", "MENU_ENTRY(\"controls\", 50,");
+        String controller = between(panel, "void rows_controls_pad_40(", "MENU_ENTRY(\"controls/pad\", 40,");
+        assertTrue(controls.contains(choice));
+        assertTrue(controls.indexOf(choice) < controls.indexOf("\"touch.camera\""));
+        assertFalse(controller.contains("\"RightStick\""));
+        assertTrue(between(panel, "void reset_controls_50(", "MENU_ENTRY(\"controls\", 50,").contains("right_stick"));
         assertTrue(locale.contains("{\"Port's\", \"Del port\"},"));
         assertTrue(locale.contains("{\"Game's (Better Camera)\", \"Del juego (Cámara mejorada)\"},"));
         assertTrue(panel.contains("const bool turn = c.right_stick == 0;"));
