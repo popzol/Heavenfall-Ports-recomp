@@ -20,23 +20,5 @@ gcc -std=gnu99 -O1 -Wall -Wextra -Werror -I "$shared" -I "$here/.." -c "$here/..
 gcc -std=gnu99 -O1 -Wall -Wextra -Werror -I "$shared" -I "$here/.." "$here/hf_test.c" "$build/hf_core.o" $objects \
     -o "$build/hf_test"
 
-# The saves layer (../hf_saves.c over the save core) and its test, hf_saves_test.c over fixtures/saves. MinGW.org's gcc
-# checks printf formats as msvcrt's: its own C99 stdio there, as Heavenfall's host tests build the save core.
-saves_flags=""
-if [ "$(gcc -dumpmachine)" = "mingw32" ]; then saves_flags="-D__USE_MINGW_ANSI_STDIO=1 -fno-builtin"; fi
-saves="$build/sha256.o"
-for name in savecrypt extras heav bring bring_join export; do
-    gcc -std=c99 -O1 -Wall -Wextra $saves_flags -I "$shared" -c "$shared/$name.c" -o "$build/save_$name.o"
-    saves="$saves $build/save_$name.o"
-done
-gcc -std=gnu99 -O1 -Wall -Wextra -Werror $saves_flags -I "$shared" -I "$here/.." -c "$here/../hf_saves.c" \
-    -o "$build/hf_saves.o"
-gcc -std=gnu99 -O1 -Wall -Wextra -Werror $saves_flags -I "$shared" -I "$here/.." "$here/hf_saves_test.c" \
-    "$build/hf_saves.o" $saves -o "$build/hf_saves_test"
-
-set +e
 rm -rf "$build/work"
 "$build/hf_test" "$here/fixtures" "$build/work"
-failed=$?
-"$build/hf_saves_test" "$here/fixtures" "$build/saves_work"   # (each case makes its own folder there afresh)
-exit $((failed + $?))

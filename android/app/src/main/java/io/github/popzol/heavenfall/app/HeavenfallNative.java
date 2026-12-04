@@ -24,22 +24,6 @@ public final class HeavenfallNative implements ModBuilder.Backend {
                                                      int sharedFd, byte[] outDir, boolean verifySources,
                                                      ModBuilder.ProgressSink sink);
 
-    // the saves layer (heavenfall/jni/hf_saves.h): op 0 slots, 1 bring, 2 bring common, 3 export, 4 export common,
-    // 5 undo, 6 the move after the update
-    private static native String nativeSaves(int op, byte[] sdmc, byte[] title, int ownId, byte[] backups, byte[] state,
-                                             int slot, boolean yes);
-
-    public static final int SAVES_SLOTS = 0, SAVES_BRING = 1, SAVES_BRING_COMMON = 2, SAVES_EXPORT = 3,
-            SAVES_EXPORT_COMMON = 4, SAVES_UNDO = 5, SAVES_MOVE = 6;
-
-    /** One operation of the saves layer on the save under {@code sdmc}; its "key=value" answer (SavesText reads it). */
-    public static String saves(int op, java.io.File sdmc, String title, long ownId, java.io.File backups,
-                               java.io.File state, int slot, boolean yes) {
-        java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
-        return nativeSaves(op, sdmc.getAbsolutePath().getBytes(utf8), title.getBytes(utf8), (int) Math.max(0, ownId),
-                backups.getAbsolutePath().getBytes(utf8), state.getAbsolutePath().getBytes(utf8), slot, yes);
-    }
-
     @Override
     public String applyVariant(int setFd, int variantFd, int gameFd, int updateFd, int xxFd, int sharedFd, byte[] outDir,
                                boolean verifySources, ModBuilder.ProgressSink sink) {

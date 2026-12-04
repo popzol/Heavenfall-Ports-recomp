@@ -69,8 +69,7 @@ public class MorePresenterTest {
         for (MorePresenter.Row r : groups.get(0).rows) save.add(r.entry);
         for (MorePresenter.Row r : groups.get(1).rows) game.add(r.entry);
         for (MorePresenter.Row r : groups.get(2).rows) app.add(r.entry);
-        assertEquals(Arrays.asList(More.IMPORT_SAVE, More.EXPORT_SAVE, More.UNDO_IMPORT, More.HUNTERS, More.SAVE_FOLDER,
-                More.EVENT_QUESTS), save);
+        assertEquals(Arrays.asList(More.IMPORT_SAVE, More.EXPORT_SAVE, More.UNDO_IMPORT, More.SAVE_FOLDER, More.EVENT_QUESTS), save);
         assertEquals(Arrays.asList(More.GAME_FOLDER, More.MH_XX, More.CHECK_UPDATES, More.REINSTALL, More.REBUILD), game);
         assertEquals(Arrays.asList(More.LANGUAGE, More.CONTROLLERS, More.SHARE_LOG, More.CREDITS), app);
     }
@@ -90,19 +89,6 @@ public class MorePresenterTest {
         in.undoImport = true;
         assertTrue(has(rows(in), More.UNDO_IMPORT));
         assertEquals(Command.CONFIRM_UNDO_IMPORT, row(rows(in), More.UNDO_IMPORT).press());
-    }
-
-    /**
-     * Catches MH4U saves (Bring, Take to MH4U, Restore) usable while the game is open, which writes the same save, or
-     * while a job runs; and its tap opening anything but its page.
-     */
-    @Test
-    public void huntersWaitForTheGameAndTheJob() {
-        HomeModel.Input in = input();
-        assertEquals(Command.HUNTERS, row(rows(in), More.HUNTERS).press());
-        in.gameOpen = true;
-        assertFalse(row(rows(in), More.HUNTERS).enabled);
-        assertEquals("hf_more_why_game_open", row(rows(in), More.HUNTERS).unavailable.key);
     }
 
     /** An enabled entry does what its name says. */

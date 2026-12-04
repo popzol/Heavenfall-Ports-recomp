@@ -301,11 +301,6 @@ public final class HeavenfallScreens {
         return new Intent(c, SaveActivity.class).putExtra(SaveActivity.EXTRA_EXPORT, true);
     }
 
-    /** MH4U's save and the edition's own: Bring, Take to MH4U, Restore MH4U's save. */
-    public static Intent huntersIntent(Context c) {
-        return new Intent(c, HuntersActivity.class);
-    }
-
     /** Where the save is kept (a folder a sync app shares). */
     public static Intent saveFolderIntent(Context c) {
         return new Intent(c, SaveFolderActivity.class);

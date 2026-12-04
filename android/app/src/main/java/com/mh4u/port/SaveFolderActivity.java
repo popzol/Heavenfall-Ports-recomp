@@ -376,18 +376,6 @@ public class SaveFolderActivity extends Activity {
         boolean es = Look.es();
         SaveFolder.Problem p = SaveFolder.check(a, ignoreInUse);
         if (p == null) {
-            // BEGIN heavenfall: the move into the own save the update owes, before the game opens; what a move made at the
-            // update's end said, once
-            String[] moved = SaveMove.runIfOwed(a);
-            if (moved == null) moved = SaveMove.takeNotice(a);
-            if (moved != null) {
-                Look.notice(a, moved[0], moved[1], new Look.Choice(es ? "Continuar" : "Continue", true, () -> {
-                    SaveFolder.started(a);
-                    then.run();
-                }));
-                return;
-            }
-            // END heavenfall
             SaveFolder.started(a);
             then.run();
             return;

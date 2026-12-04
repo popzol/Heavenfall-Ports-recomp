@@ -72,8 +72,6 @@ public final class HomeModel {
         EXPORT_SAVE(MoreGroup.SAVE, "hf_more_export_save"),
         /** The save the last import replaced, back (shown only while its copy is there: {@link Input#undoImport}). */
         UNDO_IMPORT(MoreGroup.SAVE, "hf_more_undo_import"),
-        /** MH4U's save and the edition's own: Bring a hunter in, Take one to MH4U, Restore MH4U's save (HuntersActivity). */
-        HUNTERS(MoreGroup.SAVE, "hf_more_hunters"),
         /** Where the save is kept (a folder a sync app shares). */
         SAVE_FOLDER(MoreGroup.SAVE, "hf_more_save_folder"),
         EVENT_QUESTS(MoreGroup.SAVE, "hf_more_event_quests"),
@@ -584,7 +582,6 @@ public final class HomeModel {
             case CHECK_UPDATES:
                 return null;
             case UNDO_IMPORT:   // (its copy is in the app's own folder)
-            case HUNTERS:       // (it writes the save the open game may write too)
                 return in.gameOpen ? new Text("hf_more_why_game_open") : null;
             case IMPORT_SAVE:
             case SAVE_FOLDER:

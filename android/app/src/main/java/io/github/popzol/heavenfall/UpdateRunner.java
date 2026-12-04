@@ -315,7 +315,6 @@ public final class UpdateRunner {
         void applyStep(Editions.Edition edition, ReleaseRules.Release release, UpdatePlan.Input input, File set,
                        File variantSet, File shared, Text label) throws UpdateException {
             if (set == null || release == null) throw new UpdateException(UpdateFailure.UNEXPECTED, "apply without a set");
-            long savedOn = OwnSave.modExtdataId(paths.modDir);   // (the save the mod being replaced plays on)
             ModApplier.Applied applied;
             try {
                 applied = parts.applier.apply(paths, set, variantSet, shared, plan.withXx, control, new Fraction() {
@@ -342,14 +341,6 @@ public final class UpdateRunner {
             writeText(paths.installedFile, installed.toJson());
             parts.log.line("update job: applied " + release.tag + (plan.withXx ? " with MH XX" : "")
                     + (plan.variant.isEmpty() ? "" : ", variant " + plan.variant));
-            // the first set that plays on its own save: its hunters are moved into it before the game starts (OwnSave)
-            long savesOn = OwnSave.modExtdataId(paths.modDir);
-            try {
-                if (OwnSave.markIfMoving(paths.installedFile, savedOn, savesOn))
-                    parts.log.line("update job: the hunters move into the own save " + OwnSave.folder(savesOn));
-            } catch (IOException e) {
-                parts.log.line("update job: the move into the own save could not be marked: " + e);
-            }
             deleteTree(paths.staging);
             delete(set);
             if (variantSet != null) delete(variantSet);

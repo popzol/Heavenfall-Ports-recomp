@@ -145,12 +145,6 @@
             android:screenOrientation="sensorLandscape"
             android:excludeFromRecents="true"
             android:exported="false" />
-        <!-- heavenfall: More -> MH4U saves: Bring a hunter in, Take one to MH4U, Restore MH4U's save -->
-        <activity android:name=".HuntersActivity"
-            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
-            android:screenOrientation="sensorLandscape"
-            android:excludeFromRecents="true"
-            android:exported="false" />
         <!-- Settings -> Shortcut with your image (S56): a pinned shortcut with the player's picture -->
         <activity android:name=".ShortcutActivity"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen"

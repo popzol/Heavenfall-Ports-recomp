@@ -153,9 +153,6 @@ public final class MoreActivity extends ScreenActivity {
             case SAVE_FOLDER:
                 startActivity(HeavenfallScreens.saveFolderIntent(this));
                 break;
-            case HUNTERS:
-                startActivity(HeavenfallScreens.huntersIntent(this));
-                break;
             case EVENT_QUESTS:
                 startActivity(HeavenfallScreens.eventQuestsIntent(this));
                 break;

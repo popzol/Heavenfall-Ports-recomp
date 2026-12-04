@@ -77,20 +77,6 @@ public class SaveTransferTest {
         assertEquals(good, SaveTransfer.undoCopy(backups));
     }
 
-    /**
-     * Catches a copy that holds only the edition's own save (a player who plays only Heavenfall, whose MH4U save was
-     * never made) not offered to Undo the import: its hunters would be lost behind the import.
-     */
-    @Test
-    public void aCopyOfTheOwnSaveAloneIsASave() throws IOException {
-        File backups = tmp.newFolder("save_backups");
-        File own = new File(backups, "2026-11-26_10-00-00-import");
-        assertTrue(new File(own, "own/00069694/user").mkdirs());
-        assertNull("no system in it yet", SaveTransfer.undoCopy(backups));
-        Files.write(new File(own, "own/00069694/user/system").toPath(), new byte[512]);
-        assertEquals(own, SaveTransfer.undoCopy(backups));
-    }
-
     /** Catches the copy made while undoing named as an import's (Undo would then bounce between the two saves). */
     @Test
     public void undoingIsKeptAsItsOwnCopy() {

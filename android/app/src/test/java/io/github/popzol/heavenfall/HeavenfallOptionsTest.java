@@ -255,24 +255,6 @@ public class HeavenfallOptionsTest {
     }
 
     /** Catches a file the game's own bytes were left in (a longer old file), a rewrite that deletes, or other files lost. */
-    /**
-     * Catches the options and the Cheats switch written only into MH4U's extdata, which a set playing on the edition's own
-     * save never reads (its game reads them from the extdata it plays on: Heavenfall's core/save/launcher_files.c), or
-     * into another game's extdata beside them.
-     */
-    @Test
-    public void theOwnSavesExtdataIsWrittenTooAndNoOtherGames() throws IOException {
-        File ext = extdata();
-        assertTrue(user(ext, "00069694").mkdirs());
-        assertTrue(user(ext, "00001263").mkdirs());
-        assertTrue(user(ext, "00001234").mkdirs());   // another game's
-        HeavenfallOptions o = options(true, 100, false, true, true);
-        assertEquals(2, HeavenfallFlags.write(ext, o));
-        assertArrayEquals(HeavenfallFlags.cheatBytes(true), Files.readAllBytes(new File(user(ext, "00069694"), "hfcheat").toPath()));
-        assertArrayEquals(HeavenfallFlags.optionBytes(o), Files.readAllBytes(new File(user(ext, "00069694"), "hfoption").toPath()));
-        assertEquals("another game's extdata is never written", 0, user(ext, "00001234").list().length);
-    }
-
     @Test
     public void aFileIsWrittenInPlaceNeverDeletedAndTheOthersStay() throws IOException {
         File ext = extdata();

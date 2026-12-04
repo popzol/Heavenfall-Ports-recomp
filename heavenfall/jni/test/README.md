@@ -31,13 +31,3 @@ The dumps are named `made_up_<name>.cxi.bin` or `.cia.bin`: made-up bytes, and a
 | `expected.txt` | every file each set makes (size and SHA-256), the code hashes, the byte to flip in the game, the update's identity |
 
 Run `make_fixtures.py` again only when the set format changes.
-
-## The saves layer's fixtures (`fixtures/saves`)
-
-`hf_saves_test.c` runs the saves layer (`../hf_saves.c` over Heavenfall's save core in `../../c`) on copies of
-`fixtures/saves/start`: the phone's save as Heavenfall Beta's earlier sets left it (MH4U's save archive with a Beta
-hunter and another, MH4U's extdata with the cards, the shared files, the switches and the Beta hunter's sidecars), all
-made up by Heavenfall's own test builders. `expected.txt` holds every file of the save folder after each case as
-Heavenfall's PC program leaves it (the move after the update and its Restore, a Bring, the shared files, a Take to MH4U):
-the phone's layer must match it byte for byte. `make_save_fixtures.py <Heavenfall checkout> <fixtures>` makes both; run
-it again only when the save core changes.
