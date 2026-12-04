@@ -1,7 +1,8 @@
 // Heavenfall (B370): a bad guest access names where it happened in the game's terms (mh4n/hf_fault_where.h): the
 // guest function whose native code faulted, the guest functions it was called from, or that the fault was in the
 // app's own code; and the guest registers as last stored. Before, the report gave only the address and the last LR
-// the recompiled code stored, which can be many calls old.
+// the recompiled code stored, which can be many calls old. (1.1.2) The report's further lines: the memory around the
+// access, the guest threads and the native registers.
 #include <doctest/doctest.h>
 
 #include <cstdint>
@@ -129,4 +130,135 @@ TEST_CASE("hf_fault_where: the walk stops at a frame below the last, misaligned,
     stack.Frame(0x7080, 0, 0x1100);
     CHECK(Walk(stack, 0x7010, 0x7000, out, 2) == 2);   // max
     CHECK(Walk(stack, 0, 0x7000, out, 8) == 0);         // no frame pointer
+}
+
+// ---- (1.1.2) the crash report's additions: the memory around the access, the guest threads, the native registers ---
+
+namespace {
+
+std::string MemoryLine(std::uint64_t label, int digits, const std::uint8_t* bytes, const char* why_not, bool mark) {
+    char out[128];
+    return std::string(out, fw::FormatMemoryLine(out, sizeof out, label, digits, bytes, why_not, mark));
+}
+
+// Memory readable in [lo, hi), each byte the low byte of its address.
+struct FakeMemory {
+    std::uintptr_t lo = 0, hi = 0;
+    bool Read(std::uintptr_t at, std::uint8_t* out) const {
+        if (at < lo || at + 16 > hi) return false;
+        for (std::uintptr_t i = 0; i < 16; ++i) out[i] = static_cast<std::uint8_t>(at + i);
+        return true;
+    }
+};
+
+std::string Dump(std::uintptr_t at, std::uintptr_t lo, std::uintptr_t hi, std::uintptr_t base, int digits,
+                 const FakeMemory& memory) {
+    std::string out;
+    fw::DumpAround(
+        at, lo, hi, base, digits, 64, 64, "(outside)",
+        [&](std::uintptr_t address, std::uint8_t* bytes) { return memory.Read(address, bytes); },
+        [&](const char* text, std::size_t n) { out.append(text, n); });
+    return out;
+}
+
+std::string Lines(const std::string& text) {
+    std::string out;
+    for (char c : text) out += c == '\n' ? '|' : c;
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("hf_fault_where: a memory line shows its 16 bytes in hex and as text, or why it can't") {
+    std::uint8_t bytes[16];
+    for (int i = 0; i < 16; ++i) bytes[i] = static_cast<std::uint8_t>(0x30 + i);
+    CHECK(MemoryLine(0x08001230, 8, bytes, "", true) ==
+          "> 0x08001230: 30 31 32 33 34 35 36 37-38 39 3a 3b 3c 3d 3e 3f  |0123456789:;<=>?|\n");
+    bytes[0] = 0x00;
+    bytes[1] = 0x7f;
+    bytes[2] = 0xff;
+    CHECK(MemoryLine(0x08001240, 8, bytes, "", false) ==
+          "  0x08001240: 00 7f ff 33 34 35 36 37-38 39 3a 3b 3c 3d 3e 3f  |...3456789:;<=>?|\n");
+    CHECK(MemoryLine(0x08001270, 8, nullptr, "(not readable)", false) == "  0x08001270: (not readable)\n");
+}
+
+TEST_CASE("hf_fault_where: the memory around an access, 64 bytes each way, with unreadable spans said so") {
+    // the guest's memory at host 0x10000; only guest 0x1000-0x102f can be read; the access at guest 0x1034
+    const FakeMemory memory{0x11000, 0x11030};
+    const std::string dump = Dump(0x11034, 0x10000, 0x110000, 0x10000, 8, memory);
+    CHECK(Lines(dump) ==
+          "  0x00000ff0: (not readable)|"
+          "  0x00001000: 00 01 02 03 04 05 06 07-08 09 0a 0b 0c 0d 0e 0f  |................||"
+          "  0x00001010: 10 11 12 13 14 15 16 17-18 19 1a 1b 1c 1d 1e 1f  |................||"
+          "  0x00001020: 20 21 22 23 24 25 26 27-28 29 2a 2b 2c 2d 2e 2f  | !\"#$%&'()*+,-./||"
+          "> 0x00001030: (not readable)|"
+          "  0x00001040: (not readable)|"
+          "  0x00001050: (not readable)|"
+          "  0x00001060: (not readable)|"
+          "  0x00001070: (not readable)|");
+}
+
+TEST_CASE("hf_fault_where: lines outside the memory are not read, and the labels wrap to the guest's 32 bits") {
+    const FakeMemory none;
+    // an access at guest 0x10: the three lines below the memory's start are outside it
+    const std::string low = Dump(0x10010, 0x10000, 0x20000, 0x10000, 8, none);
+    CHECK(low.find("  0xffffffd0: (outside)\n  0xffffffe0: (outside)\n  0xfffffff0: (outside)\n"
+                   "  0x00000000: (not readable)\n> 0x00000010: (not readable)\n") == 0);
+    // past the memory's end
+    const std::string high = Dump(0x1fff8, 0x10000, 0x20000, 0x10000, 8, none);
+    CHECK(high.find("> 0x0000fff0: (not readable)\n  0x00010000: (outside)\n") != std::string::npos);
+    // the host's own addresses (a host fault near 0): no line below address 0, 16 digits
+    const std::string host = Dump(0x20, 0, ~static_cast<std::uintptr_t>(0), 0, 16, none);
+    CHECK(host.find("  0x0000000000000000: (not readable)\n  0x0000000000000010: (not readable)\n"
+                    "> 0x0000000000000020: (not readable)\n") == 0);
+    // and none past the top of the address space
+    const std::uintptr_t top = ~static_cast<std::uintptr_t>(0);
+    const std::string end = Dump(top - 0x8, 0, top, 0, 16, none);
+    CHECK(end.find("> 0xfffffffffffffff0: (outside)\n") != std::string::npos);
+    CHECK(end.back() == '\n');
+}
+
+namespace {
+
+std::string ThreadLine(const fw::ThreadFacts& f) {
+    char out[256];
+    return std::string(out, fw::FormatThread(out, sizeof out, f));
+}
+
+}  // namespace
+
+TEST_CASE("hf_fault_where: a guest thread's line: its id, name, state, priority, processor and stored registers") {
+    fw::ThreadFacts f;
+    f.id = 5;
+    f.name = "mh4u-0x00100abc";
+    f.state = "WaitArb";
+    f.wait_address = 0x08123450;
+    f.priority = 48;
+    f.processor = 1;
+    f.has_registers = true;
+    f.pc = 0x00123456;
+    f.lr = 0x00bfa874;
+    f.sp = 0x0ffffe80;
+    CHECK(ThreadLine(f) == "  thread 5 \"mh4u-0x00100abc\": WaitArb at 0x08123450, priority 48, processor 1, "
+                           "pc 0x00123456 lr 0x00bfa874 sp 0x0ffffe80\n");
+    fw::ThreadFacts g;
+    g.id = 1;
+    g.name = "a\nb";
+    g.state = "Running";
+    g.processor = -2;
+    g.current = true;
+    CHECK(ThreadLine(g) == "  thread 1 \"a?b\": Running, priority 0, processor -2, no registers yet, its core's current\n");
+    const std::string long_name(80, 'n');
+    g.name = long_name.c_str();
+    CHECK(ThreadLine(g).find("\"" + std::string(48, 'n') + "\": ") != std::string::npos);
+}
+
+TEST_CASE("hf_fault_where: the native registers at the stop") {
+    static const char* const names[2] = {"x0", "x1"};
+    const std::uintptr_t values[2] = {1, 0xdeadbeef};
+    char out[256];
+    const std::size_t size = fw::FormatNativeRegisters(out, sizeof out, names, values, 2, 0x7000, 0x1234);
+    CHECK(std::string(out, size) ==
+          "mh4n: the native registers at the stop: x0 0x0000000000000001 x1 0x00000000deadbeef sp 0x0000000000007000 "
+          "pc 0x0000000000001234\n");
 }

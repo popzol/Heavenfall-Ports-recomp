@@ -44,38 +44,65 @@ FaultAccess AccessOf(void* context) {
 #endif
 }
 
-// BEGIN heavenfall (B370): the faulting native frame from the platform's fault frame (0 where it is not read)
-fault::FaultFrame FrameOf(void* context) {
-    fault::FaultFrame f;
+// BEGIN heavenfall (B370; 1.1.2: public, and the general registers): the faulting native frame from the platform's
+// fault frame (0 where it is not read)
+} // namespace
+} // namespace mh4n::host
+
+namespace mh4n::fault {
+
+FaultFrame FrameOf(const void* context) {
+    FaultFrame f;
     const auto* uc = static_cast<const ucontext_t*>(context);
+    if (uc == nullptr) return f;
 #if defined(__linux__) && defined(__aarch64__)  // (Android's phones)
     f.pc = uc->uc_mcontext.pc;
     f.sp = uc->uc_mcontext.sp;
     f.fp = uc->uc_mcontext.regs[29];
     f.lr = uc->uc_mcontext.regs[30];
+    for (int i = 0; i < 31; ++i) f.regs[i] = uc->uc_mcontext.regs[i];
+    f.nregs = 31;
 #elif defined(__linux__) && defined(__x86_64__)
     f.pc = static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]);
     f.sp = static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[REG_RSP]);
     f.fp = static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[REG_RBP]);
+    static constexpr int kOrder[16] = {REG_RAX, REG_RBX, REG_RCX, REG_RDX, REG_RSI, REG_RDI, REG_RBP, REG_RSP,
+                                       REG_R8,  REG_R9,  REG_R10, REG_R11, REG_R12, REG_R13, REG_R14, REG_R15};
+    for (int i = 0; i < 16; ++i) f.regs[i] = static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[kOrder[i]]);
+    f.nregs = 16;
 #elif defined(__APPLE__) && defined(__aarch64__)
     f.pc = uc->uc_mcontext->__ss.__pc;
     f.sp = uc->uc_mcontext->__ss.__sp;
     f.fp = uc->uc_mcontext->__ss.__fp;
     f.lr = uc->uc_mcontext->__ss.__lr;
+    for (int i = 0; i < 29; ++i) f.regs[i] = uc->uc_mcontext->__ss.__x[i];
+    f.regs[29] = f.fp;
+    f.regs[30] = f.lr;
+    f.nregs = 31;
 #elif defined(__APPLE__) && defined(__x86_64__)
     f.pc = uc->uc_mcontext->__ss.__rip;
     f.sp = uc->uc_mcontext->__ss.__rsp;
     f.fp = uc->uc_mcontext->__ss.__rbp;
+    const auto& r = uc->uc_mcontext->__ss;
+    const std::uintptr_t all[16] = {r.__rax, r.__rbx, r.__rcx, r.__rdx, r.__rsi, r.__rdi, r.__rbp, r.__rsp,
+                                    r.__r8,  r.__r9,  r.__r10, r.__r11, r.__r12, r.__r13, r.__r14, r.__r15};
+    for (int i = 0; i < 16; ++i) f.regs[i] = all[i];
+    f.nregs = 16;
 #else
     (void)uc;
 #endif
     return f;
 }
+
+} // namespace mh4n::fault
+
+namespace mh4n::host {
+namespace {
 // END heavenfall
 
 void Handler(int signo, siginfo_t* info, void* context) {
     if (fault::HandleFault(reinterpret_cast<std::uintptr_t>(info->si_addr), AccessOf(context),
-                           FrameOf(context))) {  // (heavenfall, B370: the frame)
+                           fault::FrameOf(context))) {  // (heavenfall, B370: the frame)
         return; // not reached: HandleFault ends the process for a fault of ours
     }
     // Not ours: hand it to the handler that was installed before.

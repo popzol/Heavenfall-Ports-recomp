@@ -185,6 +185,60 @@ void SetFatalHook(FatalHook hook);
 void SetFaultCodeMap(const fault_where::Map& map);
 // END heavenfall
 
+// BEGIN heavenfall (1.1.2, the crash report): what the report at a stop says besides the bad access's first lines. All
+// of it is written only at the stop, from what is already there (nothing is kept for it while the game runs), and is
+// async-signal-safe: fixed buffers, no allocation, no locks, write(2).
+namespace fault {
+
+// The native frame where a thread stopped, as the platform's fault frame gives it (0 where it does not): the pc, the
+// link register (AArch64), the frame pointer and the stack pointer, and the general registers (AArch64: x0-x30;
+// x86-64: rax to r15; nregs 0 where they are not read).
+struct FaultFrame {
+    std::uintptr_t pc = 0, lr = 0, fp = 0, sp = 0;
+    std::uintptr_t regs[31] = {};
+    int nregs = 0;
+};
+#if !defined(_WIN32)
+// The frame of a signal handler's context (its third argument, a ucontext_t).
+FaultFrame FrameOf(const void* ucontext);
+#endif
+
+// Parts of the report that other modules write: the scheduler's guest threads, the app's own state. Each is called with
+// its `user` after the report's own lines (a bad guest access: before the FatalHook) or by WriteReportParts (an app's
+// own crash handler); `write` puts text in the log. A part must be async-signal-safe. At most 8 at once (false: full).
+using ReportWrite = void (*)(const char* text, std::size_t n);
+using ReportPart = void (*)(void* user, ReportWrite write);
+bool AddReportPart(ReportPart part, void* user);
+void RemoveReportPart(ReportPart part, void* user);
+// Every part, in the order they were added, to `write` (nullptr: stderr).
+void WriteReportParts(ReportWrite write = nullptr);
+
+// One report at a time: the first thread to stop gets true. Another thread that stops meanwhile gets false and waits
+// (WaitForReportEnd) for the first to end the process; the same thread again (a fault inside its own report) gets
+// false with *same set.
+bool ClaimReport(bool* same = nullptr);
+// Sleeps up to `seconds` (the reporter ends the process before that, unless its report is stuck).
+void WaitForReportEnd(int seconds);
+
+// A safe read of host memory: false, and no fault, when any of the `n` bytes at `at` can't be read.
+bool SafeCopy(std::uintptr_t at, void* out, std::size_t n);
+// The same for the guest's memory at guest address `address` (the first guest memory made; false without one).
+bool ReadGuest(u32 address, void* out, std::size_t n);
+
+// The calling host thread runs guest code from now on (GuestMemory::PrepareThreadForFaults calls it): a report of a stop
+// on it may read its guest thread's registers. RunsGuestCode: whether the calling thread was noted so.
+void NoteGuestHostThread();
+bool RunsGuestCode();
+
+// For an app's own crash handler, a stop outside the guest's memory (a host fault, an abort...), to stderr: the native
+// registers of `frame`; on a host thread that runs guest code, its guest thread's registers as last stored and where it
+// stopped in the game's terms (as a bad guest access's report); and the host memory around `address` when
+// `has_address` (`what` names it: "the fault's address", "the pc").
+void ReportHostStop(const FaultFrame& frame, bool has_address, std::uintptr_t address, const char* what);
+
+}  // namespace fault
+// END heavenfall
+
 // ---- guest memory ------------------------------------------------------------------------------
 
 inline constexpr u64 kNoBacking = ~0ull;

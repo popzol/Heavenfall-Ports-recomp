@@ -303,6 +303,10 @@ private:
     s64 AccountNowNs();
     void StallGuard();    // the guard's thread
     void MarkProgress();  // the scheduler thread came back (Dispatch, the end of an idle wait)
+    // BEGIN heavenfall (1.1.2): the guest threads in the report at a stop (mh4n/memory.h AddReportPart, from the
+    // constructor; removed by the destructor)
+    static void ReportThreads(void* self, void (*write)(const char* text, std::size_t n));
+    // END heavenfall
 
     Kernel& kernel_;
     CodeHost& host_;

@@ -24,6 +24,13 @@ LONG CALLBACK Handler(PEXCEPTION_POINTERS info) {
         fault::FaultFrame frame;
 #if defined(_M_X64) || defined(__x86_64__)
         frame.pc = static_cast<std::uintptr_t>(info->ContextRecord->Rip);
+        // (1.1.2) the general registers for the report; the frame pointer stays 0: nothing to walk
+        const CONTEXT& c = *info->ContextRecord;
+        const DWORD64 all[16] = {c.Rax, c.Rbx, c.Rcx, c.Rdx, c.Rsi, c.Rdi, c.Rbp, c.Rsp,
+                                 c.R8,  c.R9,  c.R10, c.R11, c.R12, c.R13, c.R14, c.R15};
+        for (int i = 0; i < 16; ++i) frame.regs[i] = static_cast<std::uintptr_t>(all[i]);
+        frame.nregs = 16;
+        frame.sp = static_cast<std::uintptr_t>(c.Rsp);
 #elif defined(_M_ARM64) || defined(__aarch64__)
         frame.pc = static_cast<std::uintptr_t>(info->ContextRecord->Pc);
         frame.lr = static_cast<std::uintptr_t>(info->ContextRecord->Lr);
