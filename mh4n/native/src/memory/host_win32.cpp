@@ -20,8 +20,17 @@ LONG CALLBACK Handler(PEXCEPTION_POINTERS info) {
         const FaultAccess access = kind == 0   ? FaultAccess::Read
                                    : kind == 1 ? FaultAccess::Write
                                                : FaultAccess::Unknown;
+        // BEGIN heavenfall (B370): the faulting pc (Windows' x64 code keeps no frame chain to walk: the pc only)
+        fault::FaultFrame frame;
+#if defined(_M_X64) || defined(__x86_64__)
+        frame.pc = static_cast<std::uintptr_t>(info->ContextRecord->Rip);
+#elif defined(_M_ARM64) || defined(__aarch64__)
+        frame.pc = static_cast<std::uintptr_t>(info->ContextRecord->Pc);
+        frame.lr = static_cast<std::uintptr_t>(info->ContextRecord->Lr);
+#endif
+        // END heavenfall
         // Does not return for a fault inside a guest reservation.
-        fault::HandleFault(static_cast<std::uintptr_t>(record->ExceptionInformation[1]), access);
+        fault::HandleFault(static_cast<std::uintptr_t>(record->ExceptionInformation[1]), access, frame);
     }
     return EXCEPTION_CONTINUE_SEARCH; // anyone else's: the next handler
 }

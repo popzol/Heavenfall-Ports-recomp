@@ -41,6 +41,9 @@
 #include <vector>
 
 #include "mh4n/types.h"
+// BEGIN heavenfall (B370)
+#include "mh4n/hf_fault_where.h"
+// END heavenfall
 
 namespace mh4n {
 
@@ -174,6 +177,13 @@ std::size_t FormatFaultReport(char* out, std::size_t capacity, u32 guest_addr, F
 // thread reads, a nanosleep while it acts). nullptr (the default): nothing.
 using FatalHook = void (*)();
 void SetFatalHook(FatalHook hook);
+
+// BEGIN heavenfall (B370): the code library's functions for the report of a bad access (mh4n/hf_fault_where.h): the
+// report then also names the guest function that faulted and its guest callers (or the app's own code), and the guest
+// registers as last stored. `map.entries` sorted by native address and kept alive by the caller until another map (an
+// empty one: Map{}) is set; CodeLibrary sets it at Load and clears it when it goes.
+void SetFaultCodeMap(const fault_where::Map& map);
+// END heavenfall
 
 // ---- guest memory ------------------------------------------------------------------------------
 

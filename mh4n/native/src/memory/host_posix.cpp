@@ -10,8 +10,8 @@
 #include <cstring>
 #include <mutex>
 
-#if defined(__linux__) && defined(__x86_64__)
-#include <ucontext.h>
+#if defined(__linux__)  // (heavenfall, B370: AArch64 too, Android's; was x86-64 only)
+#include <sys/ucontext.h>
 #elif defined(__APPLE__)
 #include <sys/ucontext.h>
 #endif
@@ -44,8 +44,38 @@ FaultAccess AccessOf(void* context) {
 #endif
 }
 
+// BEGIN heavenfall (B370): the faulting native frame from the platform's fault frame (0 where it is not read)
+fault::FaultFrame FrameOf(void* context) {
+    fault::FaultFrame f;
+    const auto* uc = static_cast<const ucontext_t*>(context);
+#if defined(__linux__) && defined(__aarch64__)  // (Android's phones)
+    f.pc = uc->uc_mcontext.pc;
+    f.sp = uc->uc_mcontext.sp;
+    f.fp = uc->uc_mcontext.regs[29];
+    f.lr = uc->uc_mcontext.regs[30];
+#elif defined(__linux__) && defined(__x86_64__)
+    f.pc = static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]);
+    f.sp = static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[REG_RSP]);
+    f.fp = static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[REG_RBP]);
+#elif defined(__APPLE__) && defined(__aarch64__)
+    f.pc = uc->uc_mcontext->__ss.__pc;
+    f.sp = uc->uc_mcontext->__ss.__sp;
+    f.fp = uc->uc_mcontext->__ss.__fp;
+    f.lr = uc->uc_mcontext->__ss.__lr;
+#elif defined(__APPLE__) && defined(__x86_64__)
+    f.pc = uc->uc_mcontext->__ss.__rip;
+    f.sp = uc->uc_mcontext->__ss.__rsp;
+    f.fp = uc->uc_mcontext->__ss.__rbp;
+#else
+    (void)uc;
+#endif
+    return f;
+}
+// END heavenfall
+
 void Handler(int signo, siginfo_t* info, void* context) {
-    if (fault::HandleFault(reinterpret_cast<std::uintptr_t>(info->si_addr), AccessOf(context))) {
+    if (fault::HandleFault(reinterpret_cast<std::uintptr_t>(info->si_addr), AccessOf(context),
+                           FrameOf(context))) {  // (heavenfall, B370: the frame)
         return; // not reached: HandleFault ends the process for a fault of ours
     }
     // Not ours: hand it to the handler that was installed before.

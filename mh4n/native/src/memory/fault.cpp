@@ -10,6 +10,9 @@
 #include <process.h>
 #else
 #include <unistd.h>
+// BEGIN heavenfall (B370): the safe read's pipe
+#include <fcntl.h>
+// END heavenfall
 #endif
 
 #include "host.h"
@@ -132,7 +135,75 @@ void UnregisterReservation(std::uintptr_t base) {
     }
 }
 
+// BEGIN heavenfall (B370): the form without a frame (the report's first line and the registers only)
 bool HandleFault(std::uintptr_t host_addr, FaultAccess access) {
+    return HandleFault(host_addr, access, FaultFrame{});
+}
+// END heavenfall
+
+// BEGIN heavenfall (B370): the guest's registers and where the fault was in the game's terms (hf_fault_where.h)
+namespace {
+
+std::atomic<const fault_where::Entry*> g_code_entries{nullptr};
+std::atomic<std::size_t> g_code_count{0};
+std::atomic<std::uintptr_t> g_code_lo{0}, g_code_hi{0};
+#if !defined(_WIN32)
+int g_probe[2] = {-1, -1};  // a pipe: a safe read of memory that may not be mapped (write(2) answers EFAULT)
+#endif
+
+void Write(const char* text, std::size_t n) {
+#if defined(_WIN32)
+    (void)!_write(2, text, static_cast<unsigned>(n));
+#else
+    (void)!write(2, text, n);
+#endif
+}
+
+// The two 64-bit words at `at`, or false when they cannot be read (no signal: the copy goes through the pipe).
+bool SafeRead(std::uintptr_t at, std::uint64_t* two) {
+#if defined(_WIN32)
+    (void)at;
+    (void)two;
+    return false;  // (the Windows handler gives no frame chain)
+#else
+    if (g_probe[0] < 0) return false;
+    const ssize_t wrote = write(g_probe[1], reinterpret_cast<const void*>(at), 16);
+    if (wrote != 16) {
+        char sink[16];
+        if (wrote > 0) (void)!read(g_probe[0], sink, static_cast<std::size_t>(wrote));  // (a part copied: drained)
+        return false;
+    }
+    return read(g_probe[0], two, 16) == 16;
+#endif
+}
+
+void ReportWhere(const FaultFrame& frame, const FaultContext& ctx) {
+    char line[1024];
+    if (ctx.regs != nullptr) {
+        Write(line, fault_where::FormatRegisters(line, sizeof line, ctx.regs));
+    }
+    if (frame.pc == 0) return;
+    fault_where::Map map;
+    map.count = g_code_count.load();
+    map.entries = map.count != 0 ? g_code_entries.load() : nullptr;
+    map.lo = g_code_lo.load();
+    map.hi = g_code_hi.load();
+    constexpr std::size_t kFrames = 16;
+    std::uintptr_t returns[kFrames];
+    std::size_t n = 0;
+    // A leaf function keeps its caller in the link register only; a function that calls keeps there the return
+    // address of its last call, inside itself: left out then.
+    if (frame.lr != 0 && fault_where::Find(map, frame.lr) != fault_where::Find(map, frame.pc)) {
+        returns[n++] = frame.lr;
+    }
+    n += fault_where::WalkFrames(frame.fp, frame.sp, SafeRead, returns + n, kFrames - n);
+    Write(line, fault_where::FormatWhere(line, sizeof line, map, frame.pc, returns, n));
+}
+
+}  // namespace
+// END heavenfall
+
+bool HandleFault(std::uintptr_t host_addr, FaultAccess access, const FaultFrame& frame) {
     for (const Slot& slot : g_slots) {
         const std::uintptr_t base = slot.base.load();
         if (base == 0 || host_addr < base || host_addr >= slot.end.load()) {
@@ -146,11 +217,8 @@ bool HandleFault(std::uintptr_t host_addr, FaultAccess access) {
         const std::size_t n =
             FormatFaultReport(line, sizeof line, guest_addr, access, ctx.regs != nullptr,
                               ctx.thread_id, ctx.regs != nullptr ? ctx.regs[14] : 0);
-#if defined(_WIN32)
-        (void)!_write(2, line, static_cast<unsigned>(n));
-#else
-        (void)!write(2, line, n);
-#endif
+        Write(line, n);
+        ReportWhere(frame, ctx);  // (heavenfall, B370)
         if (const FatalHook hook = g_fatal_hook.load()) {
             hook();  // (the host's error screen, before the process is gone)
         }
@@ -160,3 +228,35 @@ bool HandleFault(std::uintptr_t host_addr, FaultAccess access) {
 }
 
 } // namespace mh4n::fault
+
+// BEGIN heavenfall (B370): the code library's functions for the report (hf_fault_where.h)
+namespace mh4n {
+
+void SetFaultCodeMap(const fault_where::Map& map) {
+    fault::g_code_count.store(0);  // (a handler that runs meanwhile sees no map rather than half of one)
+    fault::g_code_entries.store(map.entries);
+    fault::g_code_lo.store(map.lo);
+    fault::g_code_hi.store(map.hi);
+    fault::g_code_count.store(map.entries != nullptr ? map.count : 0);
+#if !defined(_WIN32)
+    if (fault::g_probe[0] < 0 && map.count != 0) {
+        int fds[2];
+#if defined(__linux__)
+        const bool made = pipe2(fds, O_CLOEXEC) == 0;
+#else
+        const bool made = pipe(fds) == 0;
+        if (made) {
+            fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+            fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+        }
+#endif
+        if (made) {
+            fault::g_probe[1] = fds[1];
+            fault::g_probe[0] = fds[0];
+        }
+    }
+#endif
+}
+
+}  // namespace mh4n
+// END heavenfall

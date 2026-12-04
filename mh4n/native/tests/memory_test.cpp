@@ -1073,6 +1073,21 @@ TEST_CASE("the report names the guest thread and its LR") {
     CheckReport(child, "0x08001234", "read", "(guest thread 7, lr 0x00100abc)");
 }
 
+// BEGIN heavenfall (B370): the old report gave only the address and the last LR stored, which can be many calls old
+TEST_CASE("the report names the guest function at the fault and the guest registers as last stored") {
+    const ChildResult child = RunSelf("--fault-test where");
+    CheckReport(child, "0x08001234", "read", "(guest thread 3, lr 0x00bfa874)");
+    CHECK(child.output.find("mh4n: the guest's registers as last stored: r0 0x00000000 ") != std::string::npos);
+    CHECK(child.output.find(" lr 0x00bfa874 pc 0x00000000\n") != std::string::npos);
+#if !defined(_WIN32)
+    CHECK(child.output.find("mh4n: in the game's code at 0x00bfa83c +0x") != std::string::npos);
+#else
+    // (a debug build's function pointer may be an incremental-link thunk, not the code: only the line is checked)
+    CHECK(child.output.find("mh4n: in the ") != std::string::npos);
+#endif
+}
+// END heavenfall
+
 TEST_CASE("zero regions fault under the guard policy and read zero under the fill policy") {
     const ChildResult guard = RunSelf("--fault-test zero-guard");
     CheckReport(guard, "0x00000010", "read", "(no guest thread)");
@@ -1108,6 +1123,17 @@ TEST_CASE("a fault outside the reservation goes to the handler that was there be
 namespace {
 
 volatile u8 g_sink;
+
+// BEGIN heavenfall (B370): a function that faults, standing for a recompiled guest function in the code map
+#if defined(_MSC_VER)
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+void FaultingReader(volatile u8* base) {
+    g_sink = base[0x08001234];
+}
+// END heavenfall
 
 int RunFaultScenario(const std::string& name) {
 #if !defined(_WIN32)
@@ -1171,6 +1197,18 @@ int RunFaultScenario(const std::string& name) {
         regs[14] = 0x00100ABC;
         SetFaultContext(regs, 7);
         g_sink = base[0x08001234];
+    } else if (name == "where") {  // (heavenfall, B370)
+        static fault_where::Entry entries[1] = {{reinterpret_cast<std::uintptr_t>(&FaultingReader), 0x00bfa83c}};
+        fault_where::Map map;
+        map.entries = entries;
+        map.count = 1;
+        map.lo = entries[0].host;
+        map.hi = entries[0].host + 4096;
+        SetFaultCodeMap(map);
+        u32 regs[16] = {};
+        regs[14] = 0x00bfa874;
+        SetFaultContext(regs, 3);
+        FaultingReader(base);
     } else if (name == "zero-guard") {
         g_sink = base[0x10];
     } else if (name == "zero-fill") {
