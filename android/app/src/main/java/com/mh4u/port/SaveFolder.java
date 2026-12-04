@@ -62,6 +62,33 @@ final class SaveFolder {
         return new File(sdmc(root), "extdata/00000000/" + (t.equals("00126100") ? "00001261" : "00001263"));
     }
 
+    // BEGIN heavenfall: the edition's own save (io.github.popzol.heavenfall.OwnSave): a set playing on it keeps the whole
+    // save (system, user1-3, the cards...) in its own extdata, extdata/00000000/<own id>/user, beside MH4U's. A save of a
+    // root is its titles' and its own extdata folders together: copied, backed up, described and settled with them.
+    static final String OWN = "own";   // (a copy's folder of the own extdata folders: <copy>/own/<id>/)
+
+    /** The own extdata folders in root (Heavenfall's ids only: never another game's beside them), by name. */
+    static List<File> ownDirs(File root) {
+        List<File> out = new ArrayList<>();
+        File[] kids = new File(sdmc(root), "extdata/00000000").listFiles(File::isDirectory);
+        if (kids != null)
+            for (File k : kids) if (io.github.popzol.heavenfall.OwnSave.idOf(k.getName()) > 0) out.add(k);
+        out.sort((a, b) -> a.getName().compareTo(b.getName()));
+        return out;
+    }
+
+    static File ownDir(File root, long id) {
+        return new File(sdmc(root), "extdata/00000000/" + io.github.popzol.heavenfall.OwnSave.folder(id));
+    }
+
+    /** The own extdata the installed mod plays on (its exheader's id), or -1 when it plays on MH4U's save. */
+    static long installedOwnId(Context c) {
+        long id = io.github.popzol.heavenfall.OwnSave.modExtdataId(
+                io.github.popzol.heavenfall.LauncherMod.modDir(home(c)));
+        return io.github.popzol.heavenfall.OwnSave.isOwn(id) ? id : -1;
+    }
+    // END heavenfall
+
     /**
      * The game the app runs, as its save's title folder is named (USA 00126300, Europe 00126100): the program id of the
      * game folder's exheader.bin (an update's counts as the game's), else the one with a save in the save folder, else
@@ -101,6 +128,21 @@ final class SaveFolder {
     }
 
     static Info describe(File root) {
+        // heavenfall: the own save first (the one the game plays when there is one; after a move MH4U's holds the same
+        // hunters, which are not counted twice)
+        Info own = new Info();
+        for (File d : ownDirs(root)) {
+            File user = new File(d, "user"), system = new File(user, "system");
+            if (system.length() != 512) continue;
+            long time = system.lastModified();
+            for (int u = 1; u <= 3; u++) {
+                File f = new File(user, "user" + u);
+                if (f.length() > 0) { own.hunters++; time = Math.max(time, f.lastModified()); }
+            }
+            own.valid = true;
+            own.time = Math.max(own.time, time);
+        }
+        if (own.valid) return own;
         Info i = new Info();
         for (String t : TITLES) {
             File d = dataDir(root, t), system = new File(d, "system");
@@ -245,6 +287,9 @@ final class SaveFolder {
             if (metaFile(from, t).isFile()) copyChecked(metaFile(from, t), new File(incoming, t + "/meta"));
             if (extDir(from, t).isDirectory()) copyTree(extDir(from, t), new File(incoming, t + "/extdata"));
         }
+        // heavenfall: the own extdata folders too, each whole (a root's own save the source lacks stays as it is)
+        List<File> owns = ownDirs(from);
+        for (File own : owns) copyTree(own, new File(incoming, OWN + "/" + own.getName()));
         for (String t : titles) {
             swap(new File(incoming, t + "/data"), dataDir(to, t), new File(old, t + "/data"));
             File meta = new File(incoming, t + "/meta");
@@ -252,6 +297,9 @@ final class SaveFolder {
             File ext = new File(incoming, t + "/extdata");
             if (ext.isDirectory()) swap(ext, extDir(to, t), new File(old, t + "/extdata"));
         }
+        for (File own : owns)
+            swap(new File(incoming, OWN + "/" + own.getName()), new File(sdmc(to), "extdata/00000000/" + own.getName()),
+                    new File(old, OWN + "/" + own.getName()));
         deleteTree(incoming);
         deleteTree(old);
     }
@@ -323,6 +371,10 @@ final class SaveFolder {
             if (extDir(root, t).isDirectory()) copyTree(extDir(root, t), new File(keep, t + "/extdata"));
             any = true;
         }
+        for (File own : ownDirs(root)) {   // heavenfall: and the own save, whole: <keep>/own/<id>/
+            copyTree(own, new File(keep, OWN + "/" + own.getName()));
+            any = true;
+        }
         return any;
     }
 
@@ -382,10 +434,21 @@ final class SaveFolder {
     }
 
     /** The other versions of the save's files a sync app left beside them ("user1.sync-conflict-...", "system (1)"...). */
+    /**
+     * heavenfall: the folders a save's own files (system, user1-3) are in, by the name a copy keeps them under: each title's
+     * save folder, and each own extdata's user/ (a sync app leaves its other versions there too).
+     */
+    static Map<String, File> fileDirs(File root) {
+        Map<String, File> m = new LinkedHashMap<>();
+        for (String t : TITLES) m.put(t, dataDir(root, t));
+        for (File own : ownDirs(root)) m.put(OWN + "/" + own.getName(), new File(own, "user"));
+        return m;
+    }
+
     static List<File> conflicts(File root) {
         List<File> out = new ArrayList<>();
-        for (String t : TITLES) {
-            File[] kids = dataDir(root, t).listFiles(File::isFile);
+        for (File dir : fileDirs(root).values()) {
+            File[] kids = dir.listFiles(File::isFile);
             if (kids == null) continue;
             Arrays.sort(kids, (a, b) -> a.getName().compareTo(b.getName()));
             for (File k : kids) if (base(k.getName()) != null) out.add(k);
@@ -395,7 +458,7 @@ final class SaveFolder {
 
     /** The save file a conflict copy is a version of ("user1" for "user1 (1)"), or null for a save file itself. */
     static String base(String name) {
-        if (name.endsWith(".mh4u-copy")) return null;
+        if (name.endsWith(".mh4u-copy") || name.endsWith(".hf-new")) return null;   // (heavenfall: the saves layer's writes)
         for (String f : FILES) if (name.startsWith(f) && name.length() > f.length()) return f;
         return null;
     }
@@ -407,8 +470,9 @@ final class SaveFolder {
     static void settleConflict(Context c, File root, boolean other) throws IOException {
         String stamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
         File keep = new File(backups(c), stamp + "-conflict");
-        for (String t : TITLES) {
-            File d = dataDir(root, t);
+        for (Map.Entry<String, File> at : fileDirs(root).entrySet()) {
+            String t = at.getKey();
+            File d = at.getValue();
             File[] kids = d.listFiles(File::isFile);
             if (kids == null) continue;
             Map<String, File> newest = new LinkedHashMap<>();
@@ -433,8 +497,8 @@ final class SaveFolder {
     /** The newest time of the save's own files, and of the other versions. */
     static long[] conflictTimes(File root) {
         long mine = 0, other = 0;
-        for (String t : TITLES) {
-            File[] kids = dataDir(root, t).listFiles(File::isFile);
+        for (File dir : fileDirs(root).values()) {
+            File[] kids = dir.listFiles(File::isFile);
             if (kids == null) continue;
             for (File k : kids) {
                 if (base(k.getName()) != null) other = Math.max(other, k.lastModified());

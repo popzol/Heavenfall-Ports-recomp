@@ -289,6 +289,10 @@ public final class UpdateService extends Service {
                 note(p);
             }).run(request, c);
             if (timedOut && end.phase == JobProgress.Phase.CANCELLED) end = end.interrupted();
+            // the first set on its own save: the hunters move into it now (the game is closed for an update); what it
+            // said waits for the next start, which also tries again a move that could not be made now
+            if (end.phase == JobProgress.Phase.DONE && !io.github.popzol.heavenfall.GameOpen.isOpen())
+                com.mh4u.port.SaveMove.afterUpdate(app);
         } catch (RuntimeException e) {
             Log.e(TAG, "update", e);
             end = failed(new UpdateException(UpdateFailure.UNEXPECTED, e.getClass().getSimpleName(), e));

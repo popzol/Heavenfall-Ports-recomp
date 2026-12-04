@@ -135,6 +135,20 @@ public class SaveActivity extends Activity {
                 else writeBytes(SaveFolder.metaFile(from, t), METADATA);
                 if (new File(src, "extdata").isDirectory()) SaveFolder.copyTree(new File(src, "extdata"), SaveFolder.extDir(from, t));
             }
+            // BEGIN heavenfall: the edition's own save the source had (save_import/own/<id>), whole; its hunters are the
+            // ones the game plays (an MH4U save beside it holds the same after a move: not counted twice)
+            File[] owns = new File(staged, SaveFolder.OWN).listFiles(File::isDirectory);
+            int ownHunters = 0, ownSaves = 0;
+            if (owns != null)
+                for (File own : owns) {
+                    if (io.github.popzol.heavenfall.OwnSave.idOf(own.getName()) < 0) continue;
+                    SaveFolder.copyTree(own, new File(SaveFolder.sdmc(from), "extdata/00000000/" + own.getName()));
+                    for (int u = 1; u <= 3; u++) if (new File(own, "user/user" + u).length() > 0) ownHunters++;
+                    ownSaves++;
+                }
+            if (ownSaves > 0) hunters = ownHunters;
+            titles += ownSaves;
+            // END heavenfall
             if (titles == 0) throw new IOException(es ? "no había nada preparado" : "nothing was staged");
             // BEGIN heavenfall: an undo (More's Undo the import) keeps the save it replaces as an undo's copy, never
             // offered by Undo again, and marks the import's copy it brought back as given back
@@ -346,6 +360,20 @@ public class SaveActivity extends Activity {
         File data, ext;
         String title, label, problem;  // problem: why it can't be brought in (null: it can)
         long time;
+        // heavenfall: the edition's own save beside it (its extdata folder, whole), or the own save alone (ownOnly: `data`
+        // is its user/ folder, and no MH4U save comes with it)
+        List<File> own = new ArrayList<>();
+        boolean ownOnly;
+    }
+
+    /** heavenfall: the own extdata folder of the installed mod's id beside an emulator tree's save, when it has one. */
+    private void ownFor(Source s) {
+        long id = SaveFolder.installedOwnId(this);
+        File d = s.data.getParentFile(), t = d != null ? d.getParentFile() : null, h = t != null ? t.getParentFile() : null;
+        File titles = h != null ? h.getParentFile() : null, id1 = titles != null ? titles.getParentFile() : null;
+        if (id < 0 || id1 == null || !titles.getName().equals("title")) return;
+        File own = new File(id1, "extdata/00000000/" + io.github.popzol.heavenfall.OwnSave.folder(id));
+        if (new File(own, "user/system").isFile()) s.own.add(own);
     }
 
     /** The save's files in dir by name (system, user1..user3, in any letter case). */
@@ -399,19 +427,29 @@ public class SaveActivity extends Activity {
         return null;
     }
 
-    /** The saves of an emulator's "Nintendo 3DS" folder: <id0>/<id1>/title/00040000/<t>/data/00000001, each game's. */
-    private static List<File> emulatorSaves(File n3ds) {
+    /**
+     * The saves of an emulator's "Nintendo 3DS" folder: <id0>/<id1>/title/00040000/<t>/data/00000001, each game's; and
+     * (heavenfall) where there is none, the installed mod's own save alone, <id1>/extdata/00000000/<own id>/user (a
+     * player who plays only Heavenfall there has no MH4U save).
+     */
+    private List<File> emulatorSaves(File n3ds) {
         List<File> out = new ArrayList<>();
+        long own = SaveFolder.installedOwnId(this);
         File[] ids0 = n3ds.listFiles(File::isDirectory);
         if (ids0 != null)
             for (File id0 : ids0) {
                 File[] ids1 = id0.listFiles(File::isDirectory);
                 if (ids1 == null) continue;
-                for (File id1 : ids1)
+                for (File id1 : ids1) {
+                    int before = out.size();
                     for (String t : new String[] {USA, EUR, JPN}) {
                         File d = new File(id1, "title/00040000/" + t + "/data/00000001");
                         if (quick(d)) out.add(d);
                     }
+                    File ownUser = own < 0 ? null
+                            : new File(id1, "extdata/00000000/" + io.github.popzol.heavenfall.OwnSave.folder(own) + "/user");
+                    if (out.size() == before && ownUser != null && quick(ownUser)) out.add(ownUser);
+                }
             }
         return out;
     }
@@ -423,8 +461,18 @@ public class SaveActivity extends Activity {
         if (hunterFiles(files) == 0) return null;
         Source s = new Source();
         s.data = dir;
-        s.title = titleOf(dir);
-        s.ext = extFor(dir, s.title);
+        // heavenfall: an own extdata's user/ is the own save alone; a title's save takes the own save beside it along
+        long ownId = dir.getName().equals("user") && dir.getParentFile() != null
+                ? io.github.popzol.heavenfall.OwnSave.idOf(dir.getParentFile().getName()) : -1;
+        if (ownId > 0) {
+            s.ownOnly = true;
+            s.own.add(dir.getParentFile());
+            s.title = io.github.popzol.heavenfall.OwnSave.region(ownId);
+        } else {
+            s.title = titleOf(dir);
+            s.ext = extFor(dir, s.title);
+            ownFor(s);
+        }
         for (File f : files.values()) s.time = Math.max(s.time, f.lastModified());
         s.label = describe(s, files);
         s.problem = problem(s, files);
@@ -457,7 +505,7 @@ public class SaveActivity extends Activity {
                         + ": no es una partida de MH4U, o la copia está dañada. No se cambió nada."
                       : "The system file in that folder is " + system.length() + " bytes and MH4U's is " + SYSTEM_SIZE
                         + ": it isn't an MH4U save, or the copy is damaged. Nothing was changed.";
-        if (system == null && !new File(saveDir(this, game), "system").isFile())
+        if (system == null && (s.ownOnly || !new File(saveDir(this, game), "system").isFile()))
             return es ? "En esa carpeta está el archivo del cazador pero no el archivo system que va con él. Cópialo también (está "
                         + "junto a user1 en la carpeta de la partida) y vuelve a importar."
                       : "That folder has the hunter's file but not the system file that goes with it. Copy that one too (it's next "
@@ -655,15 +703,21 @@ public class SaveActivity extends Activity {
         deleteTree(staged);
         File to = new File(staged, game);
         File data = new File(to, "data");
-        data.mkdirs();
         StringBuilder names = new StringBuilder();
         try {
-            for (Map.Entry<String, File> f : saveFiles(s.data).entrySet()) {
-                if (!f.getKey().equals("system") && f.getValue().length() == 0) continue;  // (an empty slot)
-                SaveFolder.copyChecked(f.getValue(), new File(data, f.getKey()));
-                names.append(' ').append(f.getKey()).append('=').append(f.getValue().length());
+            if (!s.ownOnly) {   // (heavenfall: the own save alone brings no MH4U save)
+                data.mkdirs();
+                for (Map.Entry<String, File> f : saveFiles(s.data).entrySet()) {
+                    if (!f.getKey().equals("system") && f.getValue().length() == 0) continue;  // (an empty slot)
+                    SaveFolder.copyChecked(f.getValue(), new File(data, f.getKey()));
+                    names.append(' ').append(f.getKey()).append('=').append(f.getValue().length());
+                }
+                if (s.ext != null) SaveFolder.copyTree(s.ext, new File(to, "extdata"));
             }
-            if (s.ext != null) SaveFolder.copyTree(s.ext, new File(to, "extdata"));
+            for (File own : s.own) {   // heavenfall: the edition's own save, whole (save_import/own/<id>)
+                SaveFolder.copyTree(own, new File(staged, SaveFolder.OWN + "/" + own.getName()));
+                names.append(" own ").append(own.getName());
+            }
         } catch (IOException e) {
             deleteTree(staged);
             record(this, false, "not copied: " + e.getMessage());
@@ -710,6 +764,13 @@ public class SaveActivity extends Activity {
                 if (ext.isDirectory()) SaveFolder.copyTree(ext, new File(staged, t + "/extdata"));
                 titles++;
             }
+            File[] owns = new File(copy, SaveFolder.OWN).listFiles(File::isDirectory);   // heavenfall: the own save kept
+            if (owns != null)
+                for (File own : owns) {
+                    if (io.github.popzol.heavenfall.OwnSave.idOf(own.getName()) < 0) continue;
+                    SaveFolder.copyTree(own, new File(staged, SaveFolder.OWN + "/" + own.getName()));
+                    titles++;
+                }
             if (titles == 0) throw new IOException("no save in " + copy.getName());
         } catch (IOException e) {
             SaveFolder.deleteTree(staged);
@@ -744,6 +805,8 @@ public class SaveActivity extends Activity {
     private boolean hasSave() {
         for (String t : new String[] {"00126300", "00126100"})
             if (new File(saveDir(this, t), "system").exists()) return true;
+        for (File own : SaveFolder.ownDirs(SaveFolder.active(this)))   // heavenfall: the own save alone is one too
+            if (new File(own, "user/system").isFile()) return true;
         return false;
     }
 
@@ -792,6 +855,12 @@ public class SaveActivity extends Activity {
             if (meta.exists()) copyOut(cr, meta, title);
             File ext = extDir(this, t);
             if (ext.isDirectory()) copyOut(cr, ext, dirs(cr, base, "extdata", "00000000"));
+            copied++;
+        }
+        // heavenfall: the edition's own save, whole, where an emulator's game playing on it finds it
+        for (File own : SaveFolder.ownDirs(SaveFolder.active(this))) {
+            if (!new File(own, "user/system").isFile()) continue;
+            copyOut(cr, own, dirs(cr, out, "sdmc", "Nintendo 3DS", ZEROS, ZEROS, "extdata", "00000000"));
             copied++;
         }
         if (copied == 0) throw new IOException(es ? "todavía no hay una partida" : "there is no save yet");
