@@ -47,11 +47,10 @@ public class YieldTest {
      *  of view. */
     private static final Set<String> NAMED = new HashSet<>(Arrays.asList(
             "hud_size", "damage_numbers", "monsters_on_map", "weapon_tree", "qol_hold_gather", "gather_all",
-            "rewards_send_all", "qol_flex_cancel", "qol_sharpen_cancel", "qol_rewards_no_limit", "skip_end", "fov",
-            "RightStick"));
+            "rewards_send_all", "qol_flex_cancel", "qol_sharpen_cancel", "qol_rewards_no_limit", "skip_end", "fov"));
 
-    /** The table's keys the app's own controls read (mh4u-app.ini, through TurnsPortCamera), not the hooks (B187). */
-    private static final Set<String> APP_KEYS = new HashSet<>(Arrays.asList("RightStick"));
+    /** The table's keys the app's own controls read (mh4u-app.ini), not the hooks: none since the Camera choice. */
+    private static final Set<String> APP_KEYS = new HashSet<>();
 
     /** What the app keeps (the player: its frame rate, bloom and 3D stay), and the ones with no Heavenfall twin. */
     private static final String[] KEPT = {"fps", "refresh_rate", "bloom", "motion_blur", "depth_of_field", "stereo_3d",
@@ -138,6 +137,19 @@ public class YieldTest {
     }
 
     @Test
+    public void theCameraChoiceIsARowOfThePanelWithItsSpeedAndInverts() throws Exception {
+        // Catches the Camera choice hidden again (a row of the table is left out of the panel), its two values not named in
+        // both languages, or its speed and invert rows greyed under Port's.
+        for (Entry e : table()) assertFalse(e.row.equals("RightStick") || e.key.equals("RightStick"));
+        for (String[] f : followers()) assertFalse(f[0].equals("StickSpeed") || f[0].equals("InvertX") || f[0].equals("InvertY"));
+        String panel = read(PANEL), locale = read("app_native/settings_locale.h");
+        assertTrue(panel.contains("add_choice(r, \"pad.stick\", \"Camera\", c.right_stick, {tr(\"Port's\"), tr(\"Game's (Better Camera)\")},"));
+        assertTrue(locale.contains("{\"Port's\", \"Del port\"},"));
+        assertTrue(locale.contains("{\"Game's (Better Camera)\", \"Del juego (Cámara mejorada)\"},"));
+        assertTrue(panel.contains("const bool turn = c.right_stick == 0;"));
+    }
+
+    @Test
     public void neutralValuesAreOffOrTheGamesOwnSize() throws Exception {
         // Catches a neutral value that would turn a feature on (the app's setting acting through the table) or a size that is
         // not the game's.
@@ -145,9 +157,8 @@ public class YieldTest {
             boolean size = e.key.equals("hud_size") || e.key.equals("fov");
             if (e.key.equals("hud_size")) assertEquals("100", e.neutral);
             else if (e.key.equals("fov")) assertEquals("1", e.neutral);
-            else if (e.key.equals("RightStick")) assertEquals("cstick", e.neutral);
             else assertEquals(e.key, "off", e.neutral);
-            assertTrue(size || e.neutral.equals("off") || e.key.equals("RightStick"));
+            assertTrue(size || e.neutral.equals("off"));
         }
     }
 
@@ -191,13 +202,17 @@ public class YieldTest {
 
     @Test
     public void theRightStickMouseDragAndGyroGoThroughTheRoutingFunction() throws Exception {
-        // Catches B187: the Radial Menu could not be aimed because the app's right stick (Camera) turned the port's camera
-        // instead of the game's C-stick, with Heavenfall on. Every source that feeds the port's camera turn asks
-        // Port::Yield::TurnsPortCamera, so with Heavenfall on none of them does.
-        String controls = read("app_native/controls.cpp"), touch = read("app_native/touch.cpp");
-        assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Stick, hook, g_set.cstick, Port::Yield::On())"));
-        assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, hook, g_set.cstick, Port::Yield::On())"));
-        assertTrue(touch.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, Port::Hooks::CameraTurnActive(), false, Port::Yield::On())"));
+        // Catches B187 (the Radial Menu could not be aimed: the stick turned the port's camera, never the game's C-stick) and
+        // its reverse (a player's report on 1.1.1: with every source the C-stick, the port's snappier turn was gone). Every
+        // source that feeds the port's camera turn asks Port::Yield::TurnsPortCamera with the player's Camera choice and
+        // whether the stick reaches the game now (L held, a menu), which android_main.cpp sets as it sends the input.
+        String controls = read("app_native/controls.cpp"), touch = read("app_native/touch.cpp"),
+                main = read("app_native/android_main.cpp");
+        assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Stick, hook, g_set.cstick, Port::Yield::On(), to_game)"));
+        assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, hook, g_set.cstick, Port::Yield::On(), to_game)"));
+        assertTrue(touch.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, Port::Hooks::CameraTurnActive(), controls_camera_cstick(),\n"
+                + "                                         Port::Yield::On(), Port::Yield::StickToGame())"));
+        assertTrue(main.contains("Port::Yield::SetStickToGame(Port::Yield::StickToGameNow(game_menu, (in.buttons & mh4n::kPadL) != 0));"));
         // no other place adds to the port's camera turn
         assertEquals(1, count(controls, "out.cam_yaw = "));
         assertEquals(1, count(touch, "out.cam_yaw += "));
@@ -264,7 +279,9 @@ public class YieldTest {
         String first = read("app_native/first_run.cpp"), hooks = read("mh4n/port/src/hooks.cpp");
         assertTrue(first.contains("lines = Port::Yield::NeutralIni(lines, &neutral);"));
         assertTrue(first.contains("for (const std::string& line : Port::Yield::NeutralIni({}, &unused)) ini << line << \"\\n\";"));
-        assertTrue(first.contains("app_setting_set(\"Controls\", \"RightStick\", e->neutral);"));
+        // (the Camera choice: once, the stick back to the port's turn that 1.1.0 and 1.1.1 overwrote at every start)
+        assertTrue(first.contains("if (!app_setting(\"Controls\", \"CameraChoice\").empty()) return;"));
+        assertTrue(first.contains("app_setting_set(\"Controls\", \"RightStick\", \"camera\");"));
         assertFalse(first.contains("{\"kick\", \"ZR\"}"));
         assertFalse(hooks.contains("kick_button"));
         assertFalse(hooks.contains("ACTION_KICK"));

@@ -184,6 +184,8 @@ static inline const char* settings_text(int language, const char* english) {
         {"Right stick", "Palanca derecha"},
         {"Camera", "Cámara"},
         {"C-stick", "Palanca C"},
+        {"Port's", "Del port"},                                     // heavenfall: the Camera choice
+        {"Game's (Better Camera)", "Del juego (Cámara mejorada)"},  // heavenfall
         {"Stick camera speed", "Velocidad de la cámara con la palanca"},
         {"Invert the camera across", "Invertir la cámara en horizontal"},
         {"Invert the camera up and down", "Invertir la cámara en vertical"},

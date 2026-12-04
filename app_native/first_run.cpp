@@ -208,12 +208,14 @@ void first_run_write(const std::string& ini_path, const FirstRunDevice& device) 
         std::to_string(kLowEndScale) + " %");
 }
 
-// BEGIN heavenfall: the right stick is Heavenfall's C-stick (B187); its row is gone from the panel, so mh4u-app.ini's value
-// is written as the yield's neutral one (yield_table.h)
-static void heavenfall_right_stick() {
-    const Port::Yield::Entry* e = Port::Yield::Find("RightStick");
-    if (!e || app_setting("Controls", "RightStick") == e->neutral) return;
-    app_setting_set("Controls", "RightStick", e->neutral);
+// BEGIN heavenfall: the Camera choice (yield_table.h TurnsPortCamera). 1.1.0 and 1.1.1 hid the right stick's row and wrote
+// RightStick = cstick at every start; its default is the port's turn again, so once, at the first start of a version
+// with the choice, the stick goes back to it ([Controls] CameraChoice = 1 says that was done; the player's choice from
+// then on stays)
+static void heavenfall_camera_choice() {
+    if (!app_setting("Controls", "CameraChoice").empty()) return;
+    app_setting_set("Controls", "RightStick", "camera");
+    app_setting_set("Controls", "CameraChoice", "1");
     std::string error;
     if (!app_settings_save(&error)) Log("mh4u-app.ini: " + error);
 }
@@ -251,7 +253,7 @@ void first_run_fill(const std::string& ini_path) {
     bool neutral = false;
     lines = Port::Yield::NeutralIni(lines, &neutral);
     if (neutral) std::fprintf(stderr, "[Info] App: mh4u.ini: the settings Heavenfall sets written at their neutral values\n");
-    heavenfall_right_stick();
+    heavenfall_camera_choice();
     // END heavenfall
     if (added.empty() && !neutral) return;
     std::ofstream out(ini_path, std::ios::trunc);

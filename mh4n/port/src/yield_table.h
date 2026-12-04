@@ -11,8 +11,8 @@
 // (QoL), Smithy View (Interface), the Cheats group's Instant Gather, Send All to Box, Interruptible Flex, Sharpening
 // Cancel, Skip Quest End Timer, No Rewards Time Limit and Autotracker; the HUD size is the Heavenfall page's (Mods & Cheats, Heavenfall). The app's frame rate, bloom and 3D
 // stay the app's (Heavenfall leaves its own rows out on Android).
-// The right stick (with its speed and inverts) is the game's C-stick (B187): the Radial Menu, Better Camera and Camera Speed read it
-// (Camera > Better Camera).
+// The right stick is the player's Camera choice (Port's, the default, or Game's: the C-stick and Heavenfall's Better Camera),
+// not a row of the table: TurnsPortCamera.
 //
 // Pure data and small functions (Apply, TurnsPortCamera): host-testable (tests/yield_test.cpp), no other header.
 #pragma once
@@ -66,16 +66,11 @@ inline constexpr Entry kTable[] = {
     {"skip_end", "off", "skip_end", "START, Mod Settings, Cheats, Skip Quest End Timer",
      "START, Ajustes del mod, Trucos, Saltar cuenta final"},
     {"fov", "1", "fov", "START, Mod Settings, Camera, Field of View", "START, Ajustes del mod, Cámara, Campo de visión"},
-    // B187: the right stick is the game's C-stick (the Radial Menu, Better Camera and Camera Speed read only that). The key is
-    // mh4u-app.ini's [Controls] RightStick, which the app's controls read through TurnsPortCamera, not the hooks.
-    {"RightStick", "cstick", "RightStick", "START, Mod Settings, Camera, Better Camera",
-     "START, Ajustes del mod, Cámara, Cámara mejorada"},
 };
 
 inline constexpr Follower kFollowers[] = {
     {"DamageNumberSize", "damage_numbers"}, {"DamageNumberColour", "damage_numbers"},
     {"DamageNumberStyle", "damage_numbers"}, {"skip_end_hold", "skip_end"},
-    {"StickSpeed", "RightStick"}, {"InvertX", "RightStick"}, {"InvertY", "RightStick"},
 };
 
 // Whether the app yields in this run: Heavenfall's code mod is on (set once at the game's start, before the options are
@@ -134,15 +129,30 @@ inline std::string Apply(const std::string& key, const std::string& value) {
     return e ? std::string(e->neutral) : value;
 }
 
-// B187: what turns the camera. The port's own turn (cam_yaw and cam_pitch, taken by the game's camera hook) goes in place of
-// the C-stick; the Radial Menu, Better Camera and Camera Speed read only the C-stick, so with Heavenfall's code mod on
-// nothing turns the port's camera: every source is the C-stick. Stick: the right stick and the camera keys, which obey the
-// player's "right stick" setting; Drag: the mouse, the touch drag and the gyro, which do not.
+// What turns the camera: the port's own turn (cam_yaw and cam_pitch, taken by the game's camera hook) or the game's C-stick.
+// B187 (app 1.1.0) made every source the C-stick with Heavenfall's code mod on, for the Radial Menu, Better Camera and
+// Camera Speed, which read only the C-stick; a player's report on 1.1.1 found the port's turn snappier than Better Camera's
+// glide, and the user chose (2026-12-04) the port's turn back as the default of a Camera choice, Port's or Game's (the
+// stick's row, mh4u-app.ini's [Controls] RightStick: camera or cstick). With Heavenfall on and Port's chosen, the stick
+// reaches the game as the C-stick only while it must point at something there: L held (the Radial Menu opens under L) or
+// a menu of the game's open (Edit Slots, whose cursor is the C-stick; StickToGameNow). Stick: the right stick and the
+// camera keys; Drag: the mouse, the touch drag and the gyro, which without Heavenfall turn the port's camera whatever the
+// stick's row says (upstream's).
 enum class Source { Stick, Drag };
-inline bool TurnsPortCamera(Source source, bool hook_active, bool setting_cstick, bool yield_on) {
-    if (yield_on || !hook_active) return false;
+inline bool TurnsPortCamera(Source source, bool hook_active, bool setting_cstick, bool yield_on, bool stick_to_game) {
+    if (!hook_active) return false;
+    if (yield_on && (setting_cstick || stick_to_game)) return false;
     return source == Source::Drag || !setting_cstick;
 }
+// Whether the stick reaches the game now (with Heavenfall on and the port's camera): L held or a menu of the game's open
+inline bool StickToGameNow(bool game_menu, bool l_held) { return game_menu || l_held; }
+// The last frame's answer (android_main.cpp sets it as it sends the game its input; the controls and the touch read it)
+inline std::atomic<bool>& StickToGameFlag() {
+    static std::atomic<bool> now{false};
+    return now;
+}
+inline void SetStickToGame(bool now) { StickToGameFlag().store(now, std::memory_order_relaxed); }
+inline bool StickToGame() { return StickToGameFlag().load(std::memory_order_relaxed); }
 
 // B187: the game reads the C-stick only through its extra pad (the Circle Pad Pro, which a New 3DS's C-stick also uses), which
 // it starts only while its Circle Pad Pro option (off by default) is on: the answer of sGameControl's button-layout read
@@ -193,8 +203,7 @@ inline std::string IniKey(const std::string& line) {
 // keys taken out; `*changed` says whether anything differs
 inline std::vector<std::string> NeutralIni(const std::vector<std::string>& lines, bool* changed) {
     std::vector<std::pair<std::string, std::string>> wanted;
-    for (const Entry& e : kTable)
-        if (std::strcmp(e.key, "RightStick") != 0) wanted.emplace_back(e.key, e.neutral);
+    for (const Entry& e : kTable) wanted.emplace_back(e.key, e.neutral);
     for (const IniValue& v : kIniExtra) wanted.emplace_back(v.key, v.value);
     std::vector<std::string> out;
     std::vector<bool> seen(wanted.size(), false);

@@ -3704,8 +3704,10 @@ void rows_controls_pad_30(std::vector<Row>& r) {
 MENU_ENTRY("controls/pad", 30, rows_controls_pad_30);
 void rows_controls_pad_40(std::vector<Row>& r) {
     Draft& c = s.draft;
-    add_choice(r, "pad.stick", "Right stick", c.right_stick, {tr("Camera"), tr("C-stick")}, [](int v) { s.draft.right_stick = v; },
-               "RightStick");
+    // heavenfall: the Camera choice, Port's (the port's own turn, the default) or Game's (the C-stick and Heavenfall's Better
+    // Camera); the key is still RightStick (yield_table.h TurnsPortCamera)
+    add_choice(r, "pad.stick", "Camera", c.right_stick, {tr("Port's"), tr("Game's (Better Camera)")},
+               [](int v) { s.draft.right_stick = v; }, "RightStick");
     const bool turn = c.right_stick == 0;  // (the C-stick: the game's own turn and its own options)
     {
         Row row;
@@ -5826,8 +5828,8 @@ const Help HELP[] = {
      "Cuánto gira la mira por cada giro del teléfono o del mando: 1.0x, el mismo ángulo."},
     {"FaceButtons", "How A, B, X and Y are read on a controller. Position: as on the 3DS, A is the right button and B the bottom one. Label: by the letter printed on each button (on a PlayStation controller, Cross is A). A controller you mapped is read as you mapped it.",
      "Cómo se leen A, B, X e Y en un mando. Posición: como en la 3DS, A es el botón derecho y B el de abajo. Etiqueta: por la letra impresa en cada botón (en un mando de PlayStation, la X es A). Un mando que mapeaste se lee como lo mapeaste."},
-    {"RightStick", "Camera: the right stick turns the camera smoothly, as far as you tilt it, without the game's Circle Pad Pro option. C-stick: it is the New 3DS's C-stick, which the game reads only with that option on and turns in steps.",
-     "Cámara: la palanca derecha gira la cámara con suavidad, tanto como la inclines, sin la opción Circle Pad Pro del juego. Palanca C: es la palanca C de la New 3DS, que el juego solo lee con esa opción activada y gira a saltos."},
+    {"RightStick", "Port's: the right stick, the touch drag and the gyro turn the camera at once, as far as you tilt, with the speed and invert rows below. Game's: the right stick is the New 3DS's C-stick and Heavenfall's Better Camera turns it (START, Mod Settings, Camera). Either way, while you hold L (the Radial Menu) or a menu is open the stick points there.",
+     "Del port: la palanca derecha, el arrastre táctil y el giroscopio giran la cámara al instante, tanto como inclines, con la velocidad y la inversión de abajo. Del juego: la palanca derecha es la palanca C de la New 3DS y la gira la Cámara mejorada de Heavenfall (START, Ajustes del mod, Cámara). En los dos, mientras mantienes L (la rueda) o hay un menú abierto, la palanca apunta ahí."},
     {"StickSpeed", "How fast the right stick turns the camera at full tilt. A small tilt turns it slowly, for aiming.",
      "Qué tan rápido gira la cámara la palanca derecha a fondo. Una inclinación leve la gira despacio, para apuntar."},
     {"InvertX", "The camera turns the other way when the right stick goes left or right.",

@@ -50,53 +50,54 @@ void table_is_well_formed() {
     for (const Y::Entry& e : Y::kTable) {
         ok = ok && keys.insert(e.key).second && rows.insert(e.row).second;
         ok = ok && *e.key && *e.neutral && *e.row && *e.place_en && *e.place_es;
-        ok = ok && (!std::strcmp(e.neutral, "off") || !std::strcmp(e.neutral, "100") || !std::strcmp(e.neutral, "1") ||
-                    !std::strcmp(e.neutral, "cstick"));
+        ok = ok && (!std::strcmp(e.neutral, "off") || !std::strcmp(e.neutral, "100") || !std::strcmp(e.neutral, "1"));
         ok = ok && std::strcmp(e.place_en, e.place_es) != 0;  // (a place named in both languages)
     }
     report("the table lists each key and row once, with its neutral value and its place in both languages", ok);
-    report("the table has the twelve rows the player named and the right stick", sizeof Y::kTable / sizeof Y::kTable[0] == 13);
+    report("the table has the twelve rows the player named", sizeof Y::kTable / sizeof Y::kTable[0] == 12);
 }
 
-// B187: the right stick's row yields with its three followers (the camera's speed and its two inverts), which mean
-// something only while the port turns the camera; the place is the Better Camera page of Heavenfall's Mod Settings
-void right_stick_row_yields_with_its_followers() {
-    const Y::Entry* e = Y::Find("RightStick");
-    report("the right stick is a row of the table that takes the C-stick", e && !std::strcmp(e->neutral, "cstick") &&
-                                                                              !std::strcmp(e->row, "RightStick"));
-    report("its place names Heavenfall's Better Camera in both languages",
-           e && std::strstr(e->place_en, "Camera, Better Camera") && std::strstr(e->place_es, "Cámara, Cámara mejorada"));
+// The camera choice (a player's report on 1.1.1: the port's own turn was snappier than the game's C-stick through Better
+// Camera, which glides): the right stick's row is the player's again, Camera: Port's / Game's (Better Camera), with the
+// stick's speed and its two inverts; none of them yields
+void camera_row_is_the_players() {
+    report("the right stick is no row of the table (it is the Camera choice)",
+           Y::Find("RightStick") == nullptr && Y::FindRow("RightStick") == nullptr);
     bool ok = true;
-    for (const char* row : {"StickSpeed", "InvertX", "InvertY"}) ok = ok && Y::FindRow(row) == e && e != nullptr;
-    report("the stick's speed and its two inverts follow it", ok);
+    for (const char* row : {"StickSpeed", "InvertX", "InvertY"}) ok = ok && Y::FindRow(row) == nullptr;
+    report("the stick's speed and its two inverts are the player's rows again", ok);
     Y::SetOn(true);
-    report("with Heavenfall the setting reads as the C-stick whatever the player set",
-           Y::Apply("RightStick", "camera") == "cstick");
+    report("with Heavenfall the setting stays the player's", Y::Apply("RightStick", "camera") == "camera");
     Y::SetOn(false);
-    report("without it the setting is the player's", Y::Apply("RightStick", "camera") == "camera");
 }
 
-// B187: where the right stick, the keys, the mouse, the touch drag and the gyro go. The port's camera turn only while the
-// game's camera hook runs, the player chose Camera for the stick and Heavenfall is off; with Heavenfall on all of them
-// are the game's C-stick (the Radial Menu, Better Camera and Camera Speed read only that)
+// Where the right stick, the keys, the mouse, the touch drag and the gyro go (TurnsPortCamera's arguments: the source,
+// the game's camera hook running, the Camera choice is the game's (C-stick), Heavenfall's code mod on, the stick
+// reaching the game now: L held or a menu of the game's open)
 void routing_of_the_camera_turn() {
     using Y::Source;
-    auto camera = [](Source s, bool hook, bool cstick, bool yield) { return Y::TurnsPortCamera(s, hook, cstick, yield); };
-    report("stick on Camera, hook running, no Heavenfall: the port's camera", camera(Source::Stick, true, false, false));
-    report("stick on Camera, hook running, Heavenfall on: the C-stick (the break: the Radial Menu could not be aimed)",
-           !camera(Source::Stick, true, false, true));
-    report("stick on C-stick: never the port's camera", !camera(Source::Stick, true, true, false));
-    report("no hook (a menu, a town): the C-stick", !camera(Source::Stick, false, false, false));
-    report("the mouse and the touch drag turn the camera without Heavenfall, whatever the stick's setting",
-           camera(Source::Drag, true, false, false) && camera(Source::Drag, true, true, false));
-    report("the mouse, the drag and the gyro go as the C-stick with Heavenfall",
-           !camera(Source::Drag, true, false, true) && !camera(Source::Drag, true, true, true));
-    report("the drag without the hook is the C-stick", !camera(Source::Drag, false, false, false));
-    // every combination: with Heavenfall on, the port's camera never turns
-    bool never = true;
-    for (int bits = 0; bits < 8; bits++)
-        for (Source s : {Source::Stick, Source::Drag}) never = never && !camera(s, bits & 1, bits & 2, true);
-    report("with Heavenfall on nothing turns the port's camera", never);
+    auto camera = [](Source s, bool hook, bool cstick, bool yield, bool to_game) {
+        return Y::TurnsPortCamera(s, hook, cstick, yield, to_game);
+    };
+    report("Port's camera, hook running, Heavenfall on: the port's own turn (the report: the game's glided)",
+           camera(Source::Stick, true, false, true, false));
+    report("the touch drag, the mouse and the gyro too", camera(Source::Drag, true, false, true, false));
+    report("Port's camera with L held or a menu open: the C-stick (the Radial Menu and Edit Slots are aimed with it, B187)",
+           !camera(Source::Stick, true, false, true, true) && !camera(Source::Drag, true, false, true, true));
+    report("Game's camera with Heavenfall: everything is the C-stick (Better Camera)",
+           !camera(Source::Stick, true, true, true, false) && !camera(Source::Drag, true, true, true, false));
+    report("no hook (a town, the scope): the C-stick",
+           !camera(Source::Stick, false, false, true, false) && !camera(Source::Drag, false, false, true, false));
+    report("without Heavenfall, stick on Camera: the port's", camera(Source::Stick, true, false, false, false));
+    report("without Heavenfall, stick on C-stick: the C-stick, the drag still the port's (upstream's)",
+           !camera(Source::Stick, true, true, false, false) && camera(Source::Drag, true, true, false, false));
+    report("without Heavenfall L and the menus change nothing", camera(Source::Stick, true, false, false, true));
+}
+
+void the_stick_reaches_the_game_with_l_or_a_menu() {
+    report("L held (the Radial Menu): the stick reaches the game", Y::StickToGameNow(false, true));
+    report("a menu of the game's open (Edit Slots, the lists): too", Y::StickToGameNow(true, false));
+    report("neither: the port's turn", !Y::StickToGameNow(false, false));
 }
 
 void followers_follow_a_listed_leader() {
@@ -151,7 +152,6 @@ void the_start_writes_the_neutral_values() {
               lines.count("hud_map = 0 0") && lines.count("supply_box_wait = on") && !lines.count("kick = ZR") &&
               out.front() == in.front();
     for (const Y::Entry& e : Y::kTable) {
-        if (!std::strcmp(e.key, "RightStick")) continue;  // (mh4u-app.ini's)
         ok = ok && lines.count(std::string(e.key) + " = " + e.neutral) == 1;
     }
     report("each start writes every key Heavenfall sets at its neutral value and drops the kick", ok);
@@ -208,7 +208,8 @@ int main() {
     passes_through_without_the_mod();
     takes_the_neutral_value_with_the_mod();
     table_is_well_formed();
-    right_stick_row_yields_with_its_followers();
+    camera_row_is_the_players();
+    the_stick_reaches_the_game_with_l_or_a_menu();
     routing_of_the_camera_turn();
     extra_pad_is_always_on_with_heavenfall();
     followers_follow_a_listed_leader();
