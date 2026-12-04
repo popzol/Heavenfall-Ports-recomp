@@ -289,7 +289,7 @@ public class YieldTest {
     public void eachStartTurnsWhatHeavenfallSetsOffAndTheKickIsGone() throws Exception {
         // Catches a value a player had set before staying on, unseen, in the files (the rows are gone), the app's own kick
         // still hooked (it took ZR, so Heavenfall's item wheel's trigger ZR did nothing), the touch controls' ZR button still
-        // the kick, the weapon tree's button or the HUD map part still offered.
+        // the kick, the weapon tree's button still offered, or the HUD map part offered as the app's own map.
         String first = read("app_native/first_run.cpp"), hooks = read("mh4n/port/src/hooks.cpp");
         assertTrue(first.contains("lines = Port::Yield::NeutralIni(lines, &neutral);"));
         assertTrue(first.contains("for (const std::string& line : Port::Yield::NeutralIni({}, &unused)) ini << line << \"\\n\";"));
@@ -303,8 +303,32 @@ public class YieldTest {
         String touch = read("app_native/touch.cpp");
         assertTrue(touch.contains("{\"zr\", \"ZR\", I_LETTER, \"ZR\", BTN_ZR, true, .075f, .78f, .045f},"));
         assertTrue(touch.contains("if (i == C_TREE) return false;"));
-        assertTrue(touch.contains("if (k == HP_MAP) return false;"));
+        // (the HUD map part: offered again as Heavenfall's HUD Layout minimap, theMapPieceIsHeavenfallsHudLayoutMinimap)
+        assertTrue(touch.contains("if (k == HP_MAP) return hl_map();"));
         assertFalse(read(PANEL).contains("add_button(r, \"kick\""));
+    }
+
+    @Test
+    public void theMapPieceIsHeavenfallsHudLayoutMinimap() throws Exception {
+        // Catches the HUD editor's map piece moving the app's own map again (hud_map, which every start puts back at 0 0:
+        // the move lost, two places for one map), the piece offered with a set that takes no requests or out of a quest,
+        // drawn where the app's fixed box says rather than where the game draws HUD Layout's minimap, a size control
+        // that still sizes the app's own map, and Cancel not putting HUD Layout's choice back.
+        String touch = read("app_native/touch.cpp");
+        assertTrue(touch.contains("bool hl_map() { return Port::Yield::On() && hfms::live_hud_layout().now.shown; }"));
+        assertTrue(touch.contains("if (k == HP_MAP && hl_map()) return hl_map_rect(p);  // heavenfall"));
+        assertTrue(touch.contains("if (k == HP_MAP && hl_map()) {  // heavenfall: HUD Layout's move"));
+        assertTrue(touch.contains("if (!keep && s.hl_opened && !hl_same(hl_current(), s.hl_open)) hl_ask(s.hl_open);"));
+        assertTrue(touch.contains("if (k == HP_MAP && Port::Yield::On()) v = map;"));
+        assertTrue(touch.contains("if (k == HP_MAP && hl_map()) {\n        const hfms::HudLayout l = hfms::live_hud_layout();"));
+        assertFalse("every size control goes through part_size_set", touch.contains("hud_size_set(s, part,"));
+        assertFalse(touch.contains("hud_size_set(s, c - ZONE_SEL"));
+        assertFalse(touch.contains("hud_size_set(s, target - ZONE_SEL"));
+        assertEquals("- / +, the pinch, the wheel", 3, touch.split("part_size_set\\(s, ", -1).length - 1);
+        String live = read("app_native/heavenfall_modset_live.cpp");
+        assertTrue(live.contains("g_frames.hud_request = rows.hud_request;"));
+        assertTrue(live.contains("if (g_hud_pending && now.applied == g_hud_serial) g_hud_pending = false;"));
+        assertTrue(read(TABLE).contains("{\"hud_map\", \"0 0\"}"));  // (the app's own move of the map stays none)
     }
 
     @Test

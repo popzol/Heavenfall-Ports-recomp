@@ -1526,7 +1526,10 @@ struct State {
     // pixels; the game shows it there while it is dragged), and where it was when the editor opened (Cancel)
     float hud_at[UiGameState::HUD_PARTS][HUD_V], hud_open[UiGameState::HUD_PARTS][HUD_V];  // (1.0.2: and size, hidden)
     float hud_drag_rest[2];  // (a drag's fraction of a pixel not given to the game yet)
-    bool bow_aim, bow_x;     // (1.0.2) a bow's aiming mode with Bow Controls Type 2, as followed here; X held last frame
+    // heavenfall: HUD Layout's minimap (the map piece, hl_map) as it was when the editor opened, which Cancel puts back
+    bool hl_opened;
+    hfms::HudAsk hl_open;
+    bool bow_aim, bow_x;    // (1.0.2) a bow's aiming mode with Bow Controls Type 2, as followed here; X held last frame
     uint64_t bow_aim_ns;     // (when X last turned it)
     bool stick_on;
     float bx, by, kx, ky;    // the stick's base and knob, pixels
@@ -2125,6 +2128,8 @@ void unlatch(State &s, uint64_t which, const char *why) {
     fprintf(stderr, "[touch] held buttons let go (%s)\n", why);
 }
 void hud_load(State &s);
+bool hl_map();                  // heavenfall: the map piece is HUD Layout's minimap (below)
+hfms::HudAsk hl_current();
 // (1.0.2) The map's button: the map the game draws on the main screen (the HUD's Area map) shown or hidden, as the editor's
 // Hide does (hud_map's fourth number in mh4u.ini, kept). While the game hasn't drawn it there since it started (the map is
 // among the player's touch panels), a line says how to have it there, and nothing changes
@@ -2152,6 +2157,9 @@ void edit_begin(State &s) {
     s.user_hidden = false, s.hide_note_until = 0;  // (the editor shows them all, and they stay shown after it)
     g_town_edit = true;
     hud_load(s);
+    // heavenfall: HUD Layout's minimap as the game has it now, which Cancel puts back
+    s.hl_opened = hl_map();
+    if (s.hl_opened) s.hl_open = hl_current(), s.hl_open.exact = true;
     g_edit_set = g_ranged != 0;  // (the layout in use; the panel's button changes it)
     s.saved = s.layout, s.epanel_open = g_epanel, s.rep_btn = -1;
     s.open_slot = s.layout.profile, s.prof_open = s.img_open = false, s.note_until = 0;
@@ -2166,9 +2174,31 @@ void edit_begin(State &s) {
 // game's own layout objects: hud_<key> in mh4u.ini, live while dragged), and stay there in every hunt
 // The part where the editor shows it: its art at the game's own place (where the hooks say it is, less the offset it is
 // drawn with) moved by the offset the editor has for it now (the game may show the new one a frame later)
+// heavenfall: the map piece is Heavenfall's HUD Layout minimap (the set's hud_request; Heavenfall's docs/interface/
+// hud_elements.md, "The app's HUD editor"): offered while the game says it has it (in a quest), moved and sized there,
+// the same place and size as HUD Layout's in the game (START, Mod Settings). The app's own hud_map stays 0 0 (yield_table.h
+// kIniExtra); its hidden flag is still the touch controls' Map button's and the editor's Hide
+bool hl_map() { return Port::Yield::On() && hfms::live_hud_layout().now.shown; }
+// The point the app sizes the map about (hooks.cpp HUD_ANCHOR's map: the top screen's top right corner), which the part's
+// `anchor` gives in the window
+const float MAP_CORNER[2] = {400.0f, 0.0f};
+// The map piece where the game draws HUD Layout's minimap (the game's box, with a request it has not applied yet), as the
+// app draws the map: at the part's size about its anchor. The app's own measure of the map (the part's `r`) is a fixed box
+// at the game's place and size, without Heavenfall's HUD size or HUD Layout's choice
+Rect hl_map_rect(const UiGameState::HudPart &p) {
+    if (g_top.w <= 0 || g_top.h <= 0) return {0, 0, 0, 0, false};
+    const hfms::HudLayout l = hfms::live_hud_layout();
+    const std::array<float, 4> b = hfms::hud_box(l.now, l.pending ? &l.want : nullptr);
+    if (b[2] <= b[0] || b[3] <= b[1]) return {0, 0, 0, 0, false};
+    const float k = p.scale > 0 ? p.scale : 1.0f;
+    const float sx = g_top.w / (float)std::max(g_game.top_width, 1) * k, sy = g_top.h / 240.0f * k;
+    return {p.anchor.x + (b[0] - MAP_CORNER[0]) * sx, p.anchor.y + (b[1] - MAP_CORNER[1]) * sy,
+            p.anchor.x + (b[2] - MAP_CORNER[0]) * sx, p.anchor.y + (b[3] - MAP_CORNER[1]) * sy, true};
+}
 // (1.0.2: at the size the editor has for it, toward its corner, which the hooks give: the game draws it so a frame later)
 Rect hud_rect(const State &s, int k) {
     const UiGameState::HudPart &p = g_game.hud[k];
+    if (k == HP_MAP && hl_map()) return hl_map_rect(p);  // heavenfall
     if (p.r.w <= 0 || p.r.h <= 0 || g_top.w <= 0 || g_top.h <= 0) return {0, 0, 0, 0, false};
     float sx = g_top.w / (float)std::max(g_game.top_width, 1), sy = g_top.h / 240.0f;
     float dx = s.edit ? (s.hud_at[k][0] - p.dx) * sx : 0, dy = s.edit ? (s.hud_at[k][1] - p.dy) * sy : 0;
@@ -2185,7 +2215,7 @@ Rect hud_rect(const State &s, int k) {
 // mod draws it on the top screen only with the map among the touch screen's panels, and the Arena has none); not the
 // target camera (the single-screen mod's) until it is seen
 bool hud_offered(int k) {
-    if (k == HP_MAP) return false;  // (heavenfall: Heavenfall's HUD Layout places and sizes the minimap; hud_map stays 0 0)
+    if (k == HP_MAP) return hl_map();  // (heavenfall: Heavenfall's HUD Layout's minimap, while the game has it; hl_map)
     const UiGameState::HudPart &p = g_game.hud[k];
     return p.shown || p.seen || (g_game.place >= 0 && k != HP_TARGET);
 }
@@ -2200,6 +2230,16 @@ void hud_preview(State &s, int k) {
     g_hud_moved_ns = SDL_GetTicksNS();  // (the game draws it there: touch_editor_holds)
     game_option_preview(std::string("hud_") + HUD_KEY[k], hud_value(s.hud_at[k]));
 }
+// heavenfall: the map piece's request to HUD Layout's minimap that a change starts from (the one the game has not applied
+// yet, else what it has), and a new one (the game runs a moment to apply it and draw the map there: touch_editor_holds)
+hfms::HudAsk hl_current() {
+    const hfms::HudLayout l = hfms::live_hud_layout();
+    return l.pending ? l.want : hfms::hud_ask_of(l.now);
+}
+void hl_ask(const hfms::HudAsk &a) {
+    if (hfms::live_hud_ask(a)) g_hud_moved_ns = SDL_GetTicksNS();
+}
+bool hl_same(const hfms::HudAsk &a, const hfms::HudAsk &b) { return a.percent == b.percent && a.dx == b.dx && a.dy == b.dy; }
 // A part dragged by (dx, dy) window pixels: in the top screen's pixels, kept on the top screen's picture
 void hud_drag(State &s, int k, float dx, float dy) {
     Rect r = hud_rect(s, k);
@@ -2207,6 +2247,17 @@ void hud_drag(State &s, int k, float dx, float dy) {
     float sx = g_top.w / (float)std::max(g_game.top_width, 1), sy = g_top.h / 240.0f;
     dx = std::max(g_top.x - r.x0, std::min(g_top.x + g_top.w - r.x1, dx));
     dy = std::max(g_top.y - r.y0, std::min(g_top.y + g_top.h - r.y1, dy));
+    if (k == HP_MAP && hl_map()) {  // heavenfall: HUD Layout's move, in the minimap's own pixels (the app draws it at its size)
+        const float size = g_game.hud[HP_MAP].scale > 0 ? g_game.hud[HP_MAP].scale : 1.0f;
+        s.hud_drag_rest[0] += dx / (sx * size), s.hud_drag_rest[1] += dy / (sy * size);
+        hfms::HudAsk a = hl_current();
+        const float wx = truncf(s.hud_drag_rest[0]), wy = truncf(s.hud_drag_rest[1]);
+        s.hud_drag_rest[0] -= wx, s.hud_drag_rest[1] -= wy;
+        if (wx == 0 && wy == 0) return;
+        a.dx += (int)wx, a.dy += (int)wy, a.exact = false;
+        hl_ask(a);
+        return;
+    }
     float before[2] = {s.hud_at[k][0], s.hud_at[k][1]};
     s.hud_drag_rest[0] += dx / sx, s.hud_drag_rest[1] += dy / sy;  // (whole pixels to the game; the rest kept)
     for (int a = 0; a < 2; a++) {
@@ -2230,19 +2281,40 @@ void hud_size_set(State &s, int k, float v) {
     v = std::clamp(roundf(v * 100.0f) / 100.0f, HUD_K_MIN, HUD_K_MAX);
     if (v != s.hud_at[k][2]) s.hud_at[k][2] = v, hud_preview(s, k);
 }
+// A part's own size as - / +, a pinch and the wheel see it and change it. heavenfall: the map piece's is HUD Layout's
+// minimap's, in percent (the game takes the nearest of its sizes)
+float part_size(const State &s, int k) {
+    if (k != HP_MAP || !hl_map()) return s.hud_at[k][2];
+    const hfms::HudLayout l = hfms::live_hud_layout();
+    return (l.pending && l.want.percent > 0 ? l.want.percent : l.now.percent) / 100.0f;
+}
+void part_size_set(State &s, int k, float v) {
+    if (k != HP_MAP || !hl_map()) return hud_size_set(s, k, v);
+    hfms::HudAsk a = hl_current();
+    const int percent = std::clamp((int)lroundf(v * 100.0f), 1, 255);
+    if (percent != (int)lroundf(part_size(s, k) * 100.0f)) a.percent = percent, a.exact = false, hl_ask(a);
+}
 void hud_hide(State &s, int k) {
     s.hud_at[k][3] = s.hud_at[k][3] != 0 ? 0.0f : 1.0f;
     hud_preview(s, k);
     fprintf(stderr, "[touch] layout editor: the HUD's %s %s\n", HUD_KEY[k], s.hud_at[k][3] != 0 ? "hidden" : "shown");
 }
-// The part back at the game's place and size, shown
+// The part back at the game's place and size, shown (heavenfall: the map, HUD Layout's minimap at its installed place
+// and size too)
 void hud_reset(State &s, int k) {
     const float none[HUD_V] = {0, 0, 1.0f, 0};
     if (!std::equal(none, none + HUD_V, s.hud_at[k])) std::copy(none, none + HUD_V, s.hud_at[k]), hud_preview(s, k);
+    if (k == HP_MAP && hl_map()) {
+        const hfms::HudLayout l = hfms::live_hud_layout();
+        if (l.pending || !l.now.installed || l.now.dx != 0 || l.now.dy != 0) hl_ask(hfms::HudAsk{});
+    }
 }
 // Save: each part moved to mh4u.ini (the item bar's under its older key too, which an earlier version wrote); Cancel:
-// each back where it was
+// each back where it was (heavenfall: HUD Layout's minimap, which the game keeps itself, as it was when the editor opened:
+// its choice as made, not kept inside this picture)
 void hud_end(State &s, bool keep) {
+    if (!keep && s.hl_opened && !hl_same(hl_current(), s.hl_open)) hl_ask(s.hl_open);
+    s.hl_opened = false;
     for (int k = 0; k < UiGameState::HUD_PARTS; k++) {
         if (std::equal(s.hud_at[k], s.hud_at[k] + HUD_V, s.hud_open[k])) continue;
         if (!keep) {
@@ -2349,6 +2421,9 @@ void slot_into_editor(State &s, int n, const Layout &l) {
     for (int k = 0; k < HUD_N; k++) {
         const float none[HUD_V] = {0, 0, 1.0f, 0};
         const float *v = l.has_hud ? l.hud[k] : none;
+        // heavenfall: the map's own move and size stay 0 0 and 1 (Heavenfall's HUD Layout places it); its hidden flag
+        const float map[HUD_V] = {0, 0, 1.0f, v[3]};
+        if (k == HP_MAP && Port::Yield::On()) v = map;
         if (!std::equal(v, v + HUD_V, s.hud_at[k])) std::copy(v, v + HUD_V, s.hud_at[k]), hud_preview(s, k);
     }
     fprintf(stderr, "[touch] layout editor: profile %d (%s)\n", n, s.layout.kind == KIND_EMU ? "emulator-style" : "the port's own");
@@ -2591,7 +2666,7 @@ void edit_button(State &s, int i, const Rect *btn, uint64_t now, int again) {
     case E_BIGGER: {
         float by = i == E_BIGGER ? .1f : -.1f;
         if (c >= 0) s.layout.scale[c] += by, clamp_place(s, c);
-        else if (part >= 0) hud_size_set(s, part, s.hud_at[part][2] + by);  // (1.0.2: a part's size; the item bar's too)
+        else if (part >= 0) part_size_set(s, part, part_size(s, part) + by);  // (1.0.2: a part's size; the item bar's too)
         else if (s.sel == SEL_BARS) bars_size(s, s.layout.bars_k + by);
         else if (s.sel == SEL_ITEMS) items_size(s, s.layout.items_k + by);
         else if (s.sel == SEL_CHAT) chat_size(s, s.layout.chat_k + by);
@@ -2696,7 +2771,7 @@ void edit_event(State &s, const SDL_Event &e, float x, float y) {
                          : drag->ctl == SEL_ITEMS ? s.layout.items_k
                          : drag->ctl == SEL_CHAT ? s.layout.chat_k
                          : drag->ctl == ZONE_SEL + HP_ITEMS ? s.layout.item_zone  // (the item bar: its touch area)
-                         : drag->ctl >= ZONE_SEL ? s.hud_at[drag->ctl - ZONE_SEL][2] : s.layout.scale[drag->ctl];
+                         : drag->ctl >= ZONE_SEL ? part_size(s, drag->ctl - ZONE_SEL) : s.layout.scale[drag->ctl];
             f->kind = F_EDIT;
             return;
         }
@@ -2794,7 +2869,7 @@ void edit_event(State &s, const SDL_Event &e, float x, float y) {
             float by = a && b ? hypotf(a->x - b->x, a->y - b->y) / s.pinch_d0 : 1.0f;
             if (a && b && c >= 0 && c < C_COUNT) s.layout.scale[c] = s.pinch_s0 * by, clamp_place(s, c);
             if (a && b && c == ZONE_SEL + HP_ITEMS) item_zone_set(s, s.pinch_s0 * by);
-            else if (a && b && c >= ZONE_SEL) hud_size_set(s, c - ZONE_SEL, s.pinch_s0 * by);  // (1.0.2: a part's size)
+            else if (a && b && c >= ZONE_SEL) part_size_set(s, c - ZONE_SEL, s.pinch_s0 * by);  // (1.0.2: a part's size)
             if (a && b && c == SEL_BARS) bars_size(s, s.pinch_s0 * by);
             if (a && b && c == SEL_ITEMS) items_size(s, s.pinch_s0 * by);
             if (a && b && c == SEL_CHAT) chat_size(s, s.pinch_s0 * by);
@@ -4728,7 +4803,7 @@ void draw_editor(ImDrawList *dl, ImFont *font, ImFont *title, const State &s, fl
         dashed_rect(dl, f, sel ? fade(GLOW, .65f + .35f * sinf(pulse_t * 6)) : IM_COL32(222, 186, 96, hid ? 110 : 210), (sel ? .005f : .0035f) * h);
         char own[96];
         if (sel) snprintf(own, sizeof own, "%s%s%s  %d%%", T(HUD_NAME[k]), hid ? " " : "", hid ? T("(hidden)") : "",
-                          (int)lroundf(s.hud_at[k][2] * 100));
+                          (int)lroundf(part_size(s, k) * 100));
         else snprintf(own, sizeof own, "%s%s%s", T(HUD_NAME[k]), hid ? " " : "", hid ? T("(hidden)") : "");
         const char *t = own;
         float fs = .022f * h, tw = font->CalcTextSizeA(fs, FLT_MAX, 0, t).x;
@@ -4915,7 +4990,7 @@ void draw_editor(ImDrawList *dl, ImFont *font, ImFont *title, const State &s, fl
                         : ctl >= 0 && hideable(ctl) && (s.layout.off >> ctl & 1) ? "Hidden: Show brings it back"
                         : part >= 0 && s.hud_at[part][3] != 0 ? "Hidden: Show brings it back"
                         : s.sel == ZONE_SEL + HP_ITEMS ? "Drag it where you want it  -  - / + for its size, a pinch for the area a tap uses it in"
-                        : s.sel == ZONE_SEL + HP_MAP ? "Drag it where you want it  -  to see the map here, take the Map off your panels: Customize Panels (quest menu)"
+                        : s.sel == ZONE_SEL + HP_MAP ? "Drag it, pinch or use - / + for its size (Heavenfall's HUD Layout)  -  to see the map here, take the Map off your panels: Customize Panels (quest menu)"
                         : s.sel >= ZONE_SEL ? "Drag it where you want it in your hunts  -  pinch or use - / + for its size"
                         : s.sel == C_MPAD   ? "Shows while a menu of the game's is open - drag to move, pinch or use - / + for its size"
                         : s.sel >= 0        ? "Drag to move  -  pinch or use - / + for its size"
@@ -4931,7 +5006,9 @@ void draw_editor(ImDrawList *dl, ImFont *font, ImFont *title, const State &s, fl
     else if (part >= 0 && s.hud_at[part][3] != 0) {}  // (a hidden part of the HUD: "Hidden: Show brings it back", as above)
     else if (s.sel == ZONE_SEL + HP_ITEMS) say = pc_say("Drag it where you want it  -  - / + for its size, the wheel for the area a click uses it in",
                                                         "Arrástrala adonde la quieras  -  - / + para su tamaño, la rueda para el área donde un clic la usa");
-    else if (s.sel == ZONE_SEL + HP_MAP) {}  // (the map: how to see it on the main screen, as above)
+    else if (s.sel == ZONE_SEL + HP_MAP)  // (the map, Heavenfall's HUD Layout minimap: how to see it on the main screen too)
+        say = pc_say("Drag it, the wheel or - / + for its size (Heavenfall's HUD Layout)  -  to see the map here, take the Map off your panels: Customize Panels (quest menu)",
+                     "Arrástralo, la rueda o - / + para su tamaño (Diseño del HUD de Heavenfall)  -  para ver el mapa aquí, quita el Mapa de tus paneles: Personalizar paneles (menú de misión)");
     else if (part >= 0) say = pc_say("Drag it where you want it in your hunts  -  the wheel or - / + for its size",
                                      "Arrástralo adonde lo quieras en tus cacerías  -  la rueda o - / + para su tamaño");
     else if (s.sel >= 0 && s.sel < C_COUNT) say = pc_say("Drag to move  -  the wheel or - / + for its size", "Arrastra para moverlo  -  la rueda o - / + para su tamaño");
@@ -5370,7 +5447,7 @@ bool touch_edit_wheel(float x, float y, int notches) {
     if (target == -1000) target = s.sel;
     if (target >= 0 && target < C_COUNT) s.layout.scale[target] += by, clamp_place(s, target);
     else if (target == ZONE_SEL + HP_ITEMS) item_zone_set(s, s.layout.item_zone + by);
-    else if (target >= ZONE_SEL && target < ZONE_SEL + HUD_N) hud_size_set(s, target - ZONE_SEL, s.hud_at[target - ZONE_SEL][2] + by);
+    else if (target >= ZONE_SEL && target < ZONE_SEL + HUD_N) part_size_set(s, target - ZONE_SEL, part_size(s, target - ZONE_SEL) + by);
     else if (target == SEL_BARS) bars_size(s, s.layout.bars_k + by);
     else if (target == SEL_ITEMS) items_size(s, s.layout.items_k + by);
     else if (target == SEL_PANEL) panel_resize(s, g_epanel.k + by, x, y);

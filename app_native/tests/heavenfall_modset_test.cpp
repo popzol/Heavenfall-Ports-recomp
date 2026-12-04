@@ -262,6 +262,64 @@ int main() {
         CHECK(p(0) == 0 && p(2) == 400 && p(4) == 0 && p(6) == 400 && p(7) == 240);   // the console's 400: as installed
     }
 
+    // The HUD editor's map piece is Heavenfall's HUD Layout minimap: where the app asks for it (the rows file's own key
+    // `hud_request`, with the minimap's number and the exact bit) read when it is there and right, else none (an older
+    // set: the editor offers no map piece), and the set's Mod Settings still read whole either way
+    {
+        std::string with = rows_v2_text();
+        const std::string rows_key = "\"rows\": [";
+        with.insert(with.find(rows_key),
+                    "\"hud_request\": {\"address\": 18554904, \"size\": 24, \"minimap\": 0, \"exact\": 128}, ");
+        const Rows v = parse_rows(with);
+        CHECK(v.ok && v.hud_request == 18554904u && v.hud_minimap == 0 && v.hud_exact == 128);
+        CHECK(parse_rows(rows_v2_text()).ok && parse_rows(rows_v2_text()).hud_request == 0);    // an older set: none
+        auto broken = [&](const char* from, const char* to) {
+            std::string odd = with;
+            odd.replace(odd.find(from), std::strlen(from), to);
+            const Rows o = parse_rows(odd);
+            return o.ok && o.hud_request == 0;
+        };
+        CHECK(broken("\"size\": 24", "\"size\": 16"));             // another shape
+        CHECK(broken("18554904", "18554906"));                     // unaligned
+        CHECK(broken("\"minimap\": 0", "\"minimap\": 8"));         // past HUD Layout's 8 elements
+        CHECK(broken("\"exact\": 128", "\"exact\": 3"));           // not one bit past the element's number
+    }
+    // What the app writes and reads there. Breaks if the game reads another size, move or element than the editor
+    // shows, a new request carries the serial the game saw last (it would never be applied), or the piece is drawn
+    // elsewhere than the game draws the map
+    {
+        HudAsk a;
+        a.percent = 80, a.dx = -50, a.dy = 300;
+        std::array<uint8_t, kHudAskSize> b = hud_ask_bytes(7, 0, 128, a);
+        CHECK(b[0] == 7 && b[1] == 0 && b[2] == 80 && b[3] == 0);
+        CHECK(static_cast<int16_t>(b[4] | b[5] << 8) == -50 && static_cast<int16_t>(b[6] | b[7] << 8) == 300);
+        a.exact = true, a.percent = 999, a.dx = -40000;
+        b = hud_ask_bytes(8, 0, 128, a);
+        CHECK(b[1] == 128 && b[2] == 255 && static_cast<int16_t>(b[4] | b[5] << 8) == -32768);
+        CHECK(hud_next_serial(0, 0) == 1 && hud_next_serial(3, 3) == 4 && hud_next_serial(255, 9) == 1);
+        CHECK(hud_next_serial(0, 1) == 2 && hud_next_serial(255, 1) == 2);   // never the serial the game saw last
+
+        // the game's part: applied 7, shown, 80 %, a choice, its move (-50, 30), drawn at 248, 46 - 350, 164
+        const uint8_t game[16] = {7, 1, 80, 0, 0xCE, 0xFF, 30, 0, 248, 0, 46, 0, 0x5E, 0x01, 164, 0};
+        const HudNow now = hud_now(game);
+        CHECK(now.applied == 7 && now.shown && now.percent == 80 && !now.installed && now.dx == -50 && now.dy == 30);
+        CHECK(now.box[0] == 248 && now.box[1] == 46 && now.box[2] == 350 && now.box[3] == 164);
+        const HudAsk same = hud_ask_of(now);
+        CHECK(same.percent == 80 && same.dx == -50 && same.dy == 30 && !same.exact);
+        std::array<float, 4> box = hud_box(now, nullptr);
+        CHECK(box[0] == 248 && box[1] == 46 && box[2] == 350 && box[3] == 164);
+        HudAsk moved = same;                                        // dragged 10 right and 5 up, then 100 %
+        moved.dx += 10, moved.dy -= 5, moved.percent = 100;
+        box = hud_box(now, &moved);
+        CHECK(box[2] == 360 && box[1] == 41);                       // the corner moved
+        CHECK(box[2] - box[0] > 127.0f && box[2] - box[0] < 128.0f && box[3] - box[1] > 147.0f && box[3] - box[1] < 148.0f);
+        HudAsk installed;                                           // Reset: the installed size, which the app does not know
+        box = hud_box(now, &installed);
+        CHECK(box[2] == 400 && box[1] == 16 && box[2] - box[0] == 102);   // moved back, its size kept until the game says
+        uint8_t at_installed[16] = {7, 1, 70, 1};
+        CHECK(hud_now(at_installed).installed && hud_ask_of(hud_now(at_installed)).percent == 0);
+    }
+
     // version 2: a set made after the wide options and B235 reads whole, and a version 1 set still does (above).
     // Heavenfall's damage multipliers (23 values) broke the whole page before: their codes past 15 were refused
     {
