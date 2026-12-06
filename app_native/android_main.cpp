@@ -764,6 +764,10 @@ int main(int argc, char* argv[]) {
             std::string dir = m.path;
             while (!dir.empty() && (dir.back() == '/' || dir.back() == '\\')) dir.pop_back();
             hfms::paths().mod_dir = dir;
+            // (B434: the letters' page from a pack made on the game's update, mh4n gpu/native/hf_hd_recut.h)
+            if (FileExists(dir + "/hd_font.json") && !std::getenv("MH4N_HD_RECUT")) {
+                setenv("MH4N_HD_RECUT", (dir + "/hd_font.json").c_str(), 1);
+            }
         }
         hfms::paths().save_root = save_folder.empty() ? user : save_folder;
         // END heavenfall

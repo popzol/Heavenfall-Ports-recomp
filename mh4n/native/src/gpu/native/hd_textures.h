@@ -49,10 +49,12 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
+#include "gpu/native/hf_hd_recut.h"  // (heavenfall: B434)
 #include "gpu/native/ktx2.h"
 #include "gpu/texture/formats.h"
 #include "mh4n/types.h"
@@ -126,6 +128,9 @@ private:
         HdFormat format = HdFormat::Rgba8;  // what its texture gets (a KTX2's: Ktx2Target, when Sized)
         u32 width = 0, height = 0;          // the image's size
         u32 file_width = 0, file_height = 0;  // the PNG's own (its header)
+        // BEGIN heavenfall (B434): the update's font page drawn as the mod's (hf_hd_recut.h): recut_ applied once decoded
+        bool recut = false;
+        // END heavenfall
     };
     struct Answer {
         bool found = false;
@@ -146,6 +151,7 @@ private:
     u64 ktx2_bc7_ = 0, ktx2_rgba8_ = 0;  // the KTX2 files sized so far, by what their textures get
     u64 halved_ = 0;                  // the files drawn at half their size
     std::vector<File> files_;
+    std::optional<hf::HdRecut> recut_;  // (heavenfall: B434, MH4N_HD_RECUT)
     std::unordered_map<u64, u32> by_hash_[2];  // old hash, new hash -> file
     std::unordered_map<u64, Answer> answers_;  // by content hash (and size, format)
     std::string dump_dir_;

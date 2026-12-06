@@ -25,6 +25,7 @@ mh4n_module(
         compose.cpp
         default_provider.cpp
         hd_textures.cpp
+        hf_hd_recut.cpp  # (heavenfall: B434)
         ktx2.cpp
         memory_budget.cpp
         native_gpu.cpp

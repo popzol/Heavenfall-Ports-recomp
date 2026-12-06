@@ -4,6 +4,10 @@
 
 ## Heavenfall for Android
 
+### Unreleased
+
+- Texture packs made for the game's update now sharpen Heavenfall's letters too.
+
 ### 1.1.2
 
 - The camera turns at once again, by touch or stick: Controls, Camera picks Port's (the default) or Game's.
@@ -855,6 +859,10 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 ## Español
 
 ## Heavenfall para Android
+
+### Sin publicar
+
+- Los packs de texturas hechos para la actualización del juego ahora también afinan las letras de Heavenfall.
 
 ### 1.1.2
 

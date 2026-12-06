@@ -106,10 +106,16 @@ bool ReadPng(const std::string& path, bool flip, u32 width, u32 height, std::vec
 }
 
 // A pack file read and decoded as `format` (a KTX2's, ktx2.h: RGBA8 or BC7 blocks; a PNG's: RGBA8), at half its size when
-// `half` (RGBA8 only)
+// `half` (RGBA8 only); a PNG then recut when `recut` (heavenfall: B434, hf_hd_recut.h)
 bool ReadFile(const std::string& path, bool ktx2, HdFormat format, bool flip, u32 width, u32 height, std::vector<u8>& out,
-              std::string& error, bool half) {
-    if (!ktx2) return ReadPng(path, flip, width, height, out, error, half);
+              std::string& error, bool half, const hf::HdRecut* recut = nullptr) {
+    // BEGIN heavenfall (B434)
+    if (!ktx2) {
+        if (!ReadPng(path, flip, width, height, out, error, half)) return false;
+        if (recut != nullptr) hf::ApplyHdRecut(*recut, out, half ? width / 2 : width, half ? height / 2 : height);
+        return true;
+    }
+    // END heavenfall
     if (!ReadKtx2(path, format, width, height, out, error)) return false;
     if (half && format == HdFormat::Rgba8) HalveRgba8(out, width, height);
     return true;
@@ -155,6 +161,7 @@ struct HdTextures::Loader {
         bool ktx2 = false;
         HdFormat format = HdFormat::Rgba8;
         u32 width = 0, height = 0;  // the file's own size
+        const hf::HdRecut* recut = nullptr;  // (heavenfall: B434)
     };
     struct Done {
         bool ok = false;
@@ -214,7 +221,8 @@ struct HdTextures::Loader {
             lock.unlock();
             const auto t0 = Clock::now();
             Done done;
-            done.ok = ReadFile(job.path, job.ktx2, job.format, job.flip, job.width, job.height, done.rgba, done.error, job.half);
+            done.ok = ReadFile(job.path, job.ktx2, job.format, job.flip, job.width, job.height, done.rgba, done.error, job.half,
+                               job.recut);
             done.at = Clock::now();
             const double ms = std::chrono::duration<double, std::milli>(done.at - t0).count();
             lock.lock();
@@ -297,7 +305,8 @@ HdTextures::Take HdTextures::TakePixels(const Replacement& r, std::vector<u8>& r
     w->second = now;
     if (asked) {
         const File& f = files_[r.file];
-        l.queue.push_back(Loader::Job{r.file, f.path, f.flip, f.half, f.ktx2, f.format, f.file_width, f.file_height});
+        l.queue.push_back(Loader::Job{r.file, f.path, f.flip, f.half, f.ktx2, f.format, f.file_width, f.file_height,
+                                      f.recut ? &*recut_ : nullptr});
         l.cv.notify_one();
     }
     return Take::Pending;
@@ -419,6 +428,26 @@ void HdTextures::Load(const std::string& root, bool sync, bool bc7) {
                          : "RGBA8 (this device has no BC7: the same memory as a PNG)");
         }
     }
+    // BEGIN heavenfall (B434): a pack with the update's font page and none of the mod's: the update's file drawn as the
+    // mod's page, recut once decoded (hf_hd_recut.h), in each naming the packs use
+    if ((recut_ = hf::ReadHdRecut())) {
+        for (int mode = 0; mode < 2; ++mode) {
+            const auto source = by_hash_[mode].find(recut_->source[mode]);
+            if (source == by_hash_[mode].end() || by_hash_[mode].count(recut_->target[mode]) != 0) continue;
+            if (files_[source->second].ktx2) {
+                MH4N_LOG(Info, kLog, "the update's letters' page is a KTX2 file: not recut (PNG only)");
+                continue;
+            }
+            File f = files_[source->second];
+            f.recut = true;
+            MH4N_LOG(Info, kLog, "the game's letters' page ({} hash {:016X}) drawn from {}, recut", mode ? "new" : "old",
+                     recut_->target[mode], f.path);
+            by_hash_[mode][recut_->target[mode]] = static_cast<u32>(files_.size());
+            files_.push_back(std::move(f));
+            ++total_files;
+        }
+    }
+    // END heavenfall
     if (total_files) {
         MH4N_LOG(Info, kLog, "HD textures: {} in all, the packs read in {} ms; each file is read when the game first draws its "
                              "texture, {}, and takes GPU memory as it is (4 bytes a pixel: a 1024x1024 texture 4 MB)", total_files,
@@ -477,7 +506,8 @@ bool HdTextures::Pixels(const Replacement& r, std::vector<u8>& rgba) {
     const File& f = files_[r.file];
     std::string error;
     const auto t0 = std::chrono::steady_clock::now();
-    const bool ok = ReadFile(f.path, f.ktx2, f.format, f.flip, f.file_width, f.file_height, rgba, error, f.half);
+    const bool ok = ReadFile(f.path, f.ktx2, f.format, f.flip, f.file_width, f.file_height, rgba, error, f.half,
+                             f.recut ? &*recut_ : nullptr);
     ++sync_reads_;
     sync_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (!ok) {
