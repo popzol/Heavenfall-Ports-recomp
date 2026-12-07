@@ -72,11 +72,12 @@ inline constexpr Entry kTable[] = {
     // options 57 Caravan quests in the Hall, 58 Scene skip, 59 Eat and drink faster, and Heavenfall's difficulty engine for
     // the monsters' health). Their rows are gone; the hooks take the neutral values, and online.cpp's health code and the
     // host's health message do not act (MonsterHealthActs, HostHealthMessages)
-    {"event_skip", "off", "event_skip", "START, Mod Settings, Scene Skip", "START, Ajustes del mod, Saltar escenas"},
-    {"eat_fast", "off", "eat_fast", "START, Mod Settings, Eat and Drink Faster",
-     "START, Ajustes del mod, Comer y beber más rápido"},
-    {"village_in_hub", "off", "village_in_hub", "START, Mod Settings, Caravan Quests in the Hall",
-     "START, Ajustes del mod, Misiones de la Caravana en el Hall"},
+    {"event_skip", "off", "event_skip", "START, Mod Settings, QoL, Scene Skip",
+     "START, Ajustes del mod, QoL, Saltar escenas"},
+    {"eat_fast", "off", "eat_fast", "START, Mod Settings, Cheats, Eat and Drink Faster",
+     "START, Ajustes del mod, Trucos, Comer y beber rápido"},
+    {"village_in_hub", "off", "village_in_hub", "START, Mod Settings, Gameplay, Caravan in the Hall",
+     "START, Ajustes del mod, Jugabilidad, Caravana en la sala"},
     {"monster_hp_1", "1.00", "monster_hp_1", "its difficulty engine (Heavenfall's monster health)",
      "su motor de dificultad (la vida de monstruos de Heavenfall)"},
     {"monster_hp_2", "1.00", "monster_hp_2", "its difficulty engine (Heavenfall's monster health)",
