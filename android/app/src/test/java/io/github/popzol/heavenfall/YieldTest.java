@@ -56,6 +56,12 @@ public class YieldTest {
             "hud_size", "damage_numbers", "monsters_on_map", "weapon_tree", "qol_hold_gather", "gather_all",
             "rewards_send_all", "qol_flex_cancel", "qol_sharpen_cancel", "qol_rewards_no_limit", "skip_end", "fov"));
 
+    /** 4u-native 1.0.2.6's features that Heavenfall's own code does (the user's decision): Skip scenes with A, Eat and drink
+     *  faster, Caravan quests in the Gathering Hall, and the Monster health page's five factors. */
+    private static final Set<String> INTERNAL = new HashSet<>(Arrays.asList(
+            "event_skip", "eat_fast", "village_in_hub", "monster_hp_1", "monster_hp_2", "monster_hp_3", "monster_hp_4",
+            "monster_hp_village"));
+
     /** The table's keys the app's own controls read (mh4u-app.ini), not the hooks: none since the Camera choice. */
     private static final Set<String> APP_KEYS = new HashSet<>();
 
@@ -99,16 +105,21 @@ public class YieldTest {
 
     private static String hooksSources() throws IOException {
         return read("mh4n/port/src/hooks.cpp") + read("mh4n/port/src/hunt_aids.cpp") + read("mh4n/port/src/gather.cpp")
-                + read("mh4n/port/src/weapon_tree.cpp");
+                + read("mh4n/port/src/weapon_tree.cpp") + read("mh4n/port/src/online.cpp");
     }
 
     @Test
-    public void theTableHoldsTheTwelveSettingsThePlayerNamedAndNoOther() throws Exception {
+    public void theTableHoldsTheTwelveSettingsThePlayerNamedAndTheInternalOnesOfFourUNativeOneZeroTwoSix() throws Exception {
         // Catches a row dropped from the table (the app's setting would keep acting beside Heavenfall's), or one added that the
-        // player did not name (the frame rate, bloom, 3D... stop acting for a player with Heavenfall).
+        // player did not name (the frame rate, bloom, 3D... stop acting for a player with Heavenfall), or one of 1.0.2.6's
+        // features that Heavenfall does itself (Skip scenes, Eat and drink faster, the Caravan in the Hall, Monster health)
+        // missing, or Sync small monsters (the app's own) in.
         Set<String> keys = new HashSet<>();
         for (Entry e : table()) assertTrue("a key twice: " + e.key, keys.add(e.key));
-        assertEquals(NAMED, keys);
+        Set<String> wanted = new HashSet<>(NAMED);
+        wanted.addAll(INTERNAL);
+        assertEquals(wanted, keys);
+        assertFalse(keys.contains("sync_small_monsters"));
         for (String kept : KEPT) assertFalse(kept + " must stay the app's", keys.contains(kept));
     }
 
@@ -118,6 +129,12 @@ public class YieldTest {
         // its key (it would not be greyed).
         String hooks = hooksSources(), panel = panelSources(), live = read("app_native/game_options.cpp");
         for (Entry e : table()) {
+            if (e.key.startsWith("monster_hp_")) {  // (online.cpp builds the four names from "monster_hp_" and a digit)
+                assertTrue(e.key, hooks.contains("\"monster_hp_\"") && hooks.contains("\"monster_hp_village\""));
+                assertTrue(e.row, panel.contains("\"" + e.row + "\"") || panel.contains("\"monster_hp_\""));
+                assertTrue(e.key, live.contains("\"" + e.key + "\""));
+                continue;
+            }
             if (APP_KEYS.contains(e.key)) {
                 assertTrue(e.row + " is not a row of the panel", panel.contains("\"" + e.row + "\""));
                 continue;
@@ -171,8 +188,9 @@ public class YieldTest {
             boolean size = e.key.equals("hud_size") || e.key.equals("fov");
             if (e.key.equals("hud_size")) assertEquals("100", e.neutral);
             else if (e.key.equals("fov")) assertEquals("1", e.neutral);
+            else if (e.key.startsWith("monster_hp_")) assertEquals("the game's own health", "1.00", e.neutral);
             else assertEquals(e.key, "off", e.neutral);
-            assertTrue(size || e.neutral.equals("off"));
+            assertTrue(size || e.neutral.equals("off") || e.key.startsWith("monster_hp_"));
         }
     }
 
@@ -181,7 +199,11 @@ public class YieldTest {
         // Catches a row greyed with a place in one language only, or a place that does not lead to Heavenfall's setting.
         for (Entry e : table()) {
             assertNotEquals(e.key, e.en, e.es);
-            if (e.key.equals("hud_size")) {
+            if (e.key.startsWith("monster_hp_")) {
+                // (no row of Mod Settings: Heavenfall's difficulty engine sets the health)
+                assertTrue(e.en, e.en.contains("difficulty engine"));
+                assertTrue(e.es, e.es.contains("motor de dificultad"));
+            } else if (e.key.equals("hud_size")) {
                 // (the page's path: the section, the Heavenfall page, the row; the page is in settings_panel.cpp)
                 assertTrue(e.en, e.en.contains("Heavenfall") && e.en.contains("HUD size"));
                 assertTrue(e.es, e.es.contains("Heavenfall") && e.es.contains("HUD"));
@@ -283,6 +305,27 @@ public class YieldTest {
         assertTrue(inc.contains("rows.erase("));
         assertFalse("no row is greyed any more", inc.contains("Heavenfall sets this: "));
         assertTrue(inc.contains("bool heavenfall_yields() { return Port::Yield::On(); }"));
+    }
+
+    @Test
+    public void the1026FeaturesHeavenfallDoesItselfAreGoneAndSmallMonstersAreOffByDefault() throws Exception {
+        // 4u-native 1.0.2.6 (the user's decisions). Catches: the app's monster health writing the difficulty table, or the hall
+        // host sending its message, with Heavenfall's difficulty engine on; an old eating cheat turning Eat and drink faster
+        // on beside Heavenfall's; Sync small monsters on by default (every default of it: the native one, the draft, Reset),
+        // or a default it would still be on through; the Monster health page or the Caravan's row left in the panel.
+        String online = read("mh4n/port/src/online.cpp"), main = read("app_native/android_main.cpp"), panel = read(PANEL);
+        assertTrue(online.contains("Port::Yield::MonsterHealthActs(Port::Yield::On())"));
+        assertTrue(online.contains("Port::Yield::HostHealthMessages(Port::Yield::On())"));
+        assertTrue(online.contains("bool sync_small = false;"));
+        assertFalse(online.contains("sync_small = true"));
+        assertTrue(panel.contains("d.sync_small_monsters = \"off\";"));
+        assertFalse(panel.contains("d.sync_small_monsters = \"on\""));
+        assertTrue(main.contains("Port::Yield::EatFastCarried(heavenfall_mod, eat_fast)"));
+        assertFalse(main.contains("if (!eat_fast.empty()) game_option_set(\"eat_fast\", eat_fast);"));
+        // the rows stay in the source (the panel's entries go through yield_drop, the table lists their keys)
+        for (String key : new String[] {"event_skip", "eat_fast", "village_in_hub", "monster_hp_village"}) {
+            assertTrue(key, panel.contains("\"" + key + "\""));
+        }
     }
 
     @Test

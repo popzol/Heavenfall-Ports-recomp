@@ -24,7 +24,8 @@ namespace Port::Online {
 /// and the quest's start). False for another key.
 bool SetOption(const std::string& key, const std::string& value);
 
-/// A new boot: the options back to their defaults (1.0 each, the village factor 2.0) and nothing remembered.
+/// A new boot: the options back to their defaults (1.0 each, the village factor 2.0, small monsters not synced) and
+/// nothing remembered.
 void Reset();
 
 /// hooks.cpp's Install: the platform (the local wireless's role, the host's messages) and where the lines go.

@@ -66,6 +66,25 @@ inline constexpr Entry kTable[] = {
     {"skip_end", "off", "skip_end", "START, Mod Settings, Cheats, Skip Quest End Timer",
      "START, Ajustes del mod, Trucos, Saltar cuenta final"},
     {"fov", "1", "fov", "START, Mod Settings, Camera, Field of View", "START, Ajustes del mod, Cámara, Campo de visión"},
+    // 4u-native 1.0.2.6's features that Heavenfall's own code does (the user decided, 2026-12-07; Heavenfall's Mod Settings
+    // options 57 Caravan quests in the Hall, 58 Scene skip, 59 Eat and drink faster, and Heavenfall's difficulty engine for
+    // the monsters' health). Their rows are gone; the hooks take the neutral values, and online.cpp's health code and the
+    // host's health message do not act (MonsterHealthActs, HostHealthMessages)
+    {"event_skip", "off", "event_skip", "START, Mod Settings, Scene Skip", "START, Ajustes del mod, Saltar escenas"},
+    {"eat_fast", "off", "eat_fast", "START, Mod Settings, Eat and Drink Faster",
+     "START, Ajustes del mod, Comer y beber más rápido"},
+    {"village_in_hub", "off", "village_in_hub", "START, Mod Settings, Caravan Quests in the Hall",
+     "START, Ajustes del mod, Misiones de la Caravana en el Hall"},
+    {"monster_hp_1", "1.00", "monster_hp_1", "its difficulty engine (Heavenfall's monster health)",
+     "su motor de dificultad (la vida de monstruos de Heavenfall)"},
+    {"monster_hp_2", "1.00", "monster_hp_2", "its difficulty engine (Heavenfall's monster health)",
+     "su motor de dificultad (la vida de monstruos de Heavenfall)"},
+    {"monster_hp_3", "1.00", "monster_hp_3", "its difficulty engine (Heavenfall's monster health)",
+     "su motor de dificultad (la vida de monstruos de Heavenfall)"},
+    {"monster_hp_4", "1.00", "monster_hp_4", "its difficulty engine (Heavenfall's monster health)",
+     "su motor de dificultad (la vida de monstruos de Heavenfall)"},
+    {"monster_hp_village", "1.00", "monster_hp_village", "its difficulty engine (Heavenfall's monster health)",
+     "su motor de dificultad (la vida de monstruos de Heavenfall)"},
 };
 
 inline constexpr Follower kFollowers[] = {
@@ -121,6 +140,16 @@ inline bool SelectShownByDefault(bool yield_on, bool one_screen) { return yield_
 inline bool SelectKicks(bool heavenfall_one_screen, bool in_quest, bool menu, int kick_row, int start_option) {
     return heavenfall_one_screen && in_quest && !menu && kick_row != 0 && start_option != 1;
 }
+
+// 4u-native 1.0.2.6's Monster health (online.cpp: the difficulty table's health floats scaled for a quest by its hunters,
+// and the hall host's values sent to its guests): Heavenfall's own difficulty engine sets the monsters' health, so with
+// Heavenfall's code mod the app never writes the table and the host never sends its message
+inline bool MonsterHealthActs(bool yield_on) { return !yield_on; }
+inline bool HostHealthMessages(bool yield_on) { return !yield_on; }
+
+// The one of the app's two old eating cheats (up to 1.0.2.5) that was on, carried over as the row Eat and drink faster
+// ("on", "faster", "" none): with Heavenfall's code mod (its own Eat and Drink Faster) nothing is carried over
+inline std::string EatFastCarried(bool yield_on, const std::string& value) { return yield_on ? std::string() : value; }
 
 // The value the hooks take for `key`: the neutral one while the app yields, else the one given
 inline std::string Apply(const std::string& key, const std::string& value) {

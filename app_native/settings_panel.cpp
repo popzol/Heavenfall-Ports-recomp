@@ -224,8 +224,8 @@ struct Draft {
     std::string net_sync;    // (Multiplayer: wait for a player who stalls, mh4n netsync_native.h, 1.0.2)
     // (Multiplayer > Monster health, MHGU's [Monster HP] rows: mh4n port/src/online.cpp; factors as text, "1.00")
     std::string monster_hp[4], monster_hp_village;
-    std::string sync_small_monsters;  // (MHGU's SyncSmallMonsters, mh4n port/src/online.cpp: on as MHGU's comes)
-    std::string village_in_hub;  // (MHGU's VillageQuestsInHub, mh4n port/src/online.cpp: on as MHGU's comes)
+    std::string sync_small_monsters;  // (MHGU's SyncSmallMonsters, mh4n port/src/online.cpp: off by default here; MHGU's is on)
+    std::string village_in_hub;  // (MHGU's VillageQuestsInHub: Heavenfall's own code does it, so the row is gone: yield_table.h)
     std::string qol_gather, qol_flex, qol_sharpen, qol_rewards;  // (the Cheats page's comforts: hooks.cpp Qol*)
     std::string rewards_send_all;  // (Gameplay, After a quest: hooks.cpp QolRewardsSendAll, S43)
     std::string dlc_flags;  // (DLC and event quests: the installed DLC in every save, mh4n hooks.cpp DlcFlagsStep, 1.0.1)
@@ -379,17 +379,17 @@ Draft defaults() {
     d.target = "ZL", d.skip = "ZR", d.skip_end = "ZL+ZR", d.skip_end_hold = "1.0";
     d.gather_all = "off";
     d.net_sync = "off";
-    for (std::string& f : d.monster_hp) f = "1.00";  // (the game's health, as MHGU's come)
-    d.monster_hp_village = "2.00";                    // (MHGU's HubHP)
-    d.village_in_hub = "on";
-    d.sync_small_monsters = "on";
+    for (std::string& f : d.monster_hp) f = "1.00";  // (the game's health; the page is gone with Heavenfall: yield_table.h)
+    d.monster_hp_village = "1.00";                    // (the game's too)
+    d.village_in_hub = "off";                         // (Heavenfall's code does it: yield_table.h)
+    d.sync_small_monsters = "off";                    // (the user's decision for this app: off by default)
     d.qol_gather = d.qol_flex = d.qol_sharpen = d.qol_rewards = "off";
     d.rewards_send_all = "off";
     d.dlc_flags = "on";
     d.effects = "on";
     d.grass = "on";
-    d.event_skip = "on";  // (as MHXX's and the MHGU port's)
-    d.eat_fast = "off";   // (as the app's eating cheats came, up to 1.0.2.5)
+    d.event_skip = "off";  // (Heavenfall's code does it: yield_table.h)
+    d.eat_fast = "off";    // (as the app's eating cheats came, up to 1.0.2.5)
     d.monsters_on_map = d.damage_numbers = "off";  // (the owner's: in the app, off)
     d.monster_health_bar = "off";  // (the same)
     d.quick_items = "off";         // (the owner's: optional, off)
@@ -4691,6 +4691,16 @@ void heavenfall_rows(std::vector<Row>& r) {
                   "gave (1500z and the starting armor, worn). Characters made before do not change.",
                   "Un personaje nuevo empieza al llegar a Val Habar, sin el prólogo en el barco de arena. Recibe lo que daba el "
                   "prólogo (1500z y la armadura inicial puesta). Los personajes creados antes no cambian."));
+    hf_switch(r, "hf.caravan_hall", say("Caravan quests in the Hall", "Misiones de la Caravana en el Hall"), &o.caravan_in_hall,
+              hfopt::Needs::nothing,
+              say("In the Gathering Hall, the counter also lists the Caravan's quests your save has unlocked, to play them with "
+                  "others (Mod Settings has the row too). Off: the Hall lists only its own quests.",
+                  "En el Gathering Hall, el mostrador también lista las misiones de la Caravana que tu partida tiene desbloqueadas, "
+                  "para jugarlas con otros (Ajustes del mod tiene también la opción). Apagado: el Hall lista solo sus misiones."));
+    hf_switch(r, "hf.scene_skip", say("Skip scenes", "Saltar escenas"), &o.scene_skip, hfopt::Needs::nothing,
+              say("Lets you skip the game's scenes in a moment (Mod Settings has the row too). Off: scenes play to the end.",
+                  "Permite saltar las escenas del juego en un momento (Ajustes del mod tiene también la opción). Apagado: las "
+                  "escenas se reproducen hasta el final."));
     hf_switch(r, "hf.qol", say("Other and quality of life", "Otros y calidad de vida"), &o.quality_of_life, hfopt::Needs::nothing,
               say("Holding A, fast text, the camera's options, the item boxes, damage numbers and the other options of Mod Settings "
                   "(START menu) that the mod adds, with the Radial Menu, the Jukebox and skipping the prologue. Off: the game stays "

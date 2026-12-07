@@ -22,7 +22,13 @@
 // port message (platform.h's SendHostMessage); each of its guests uses them while it is in that hall, and its own again
 // once it leaves. A console without this port (Azahar, an older version) sets up the game's health.
 //
-// Small monsters synced (sync_small_monsters, on as MHGU's and MHXX's). The game syncs its large monsters: a monster's
+// Heavenfall (this app's fork): with Heavenfall's code mod on, Heavenfall's own difficulty engine sets the monsters' health
+// and its Mod Settings has the Caravan's quests in the hall, so the health code here never writes the difficulty table and
+// the host's message is neither sent nor taken (yield_table.h MonsterHealthActs, HostHealthMessages), and village_in_hub
+// takes its neutral value (off). The health options and the Caravan's quests in the hall are 4u-native 1.0.2.6's
+// (khorne-hub); the findings above are theirs.
+//
+// Small monsters synced (sync_small_monsters; on as MHGU's and MHXX's, off by default in this app). The game syncs its large monsters: a monster's
 // status block has its network id (+ 0x1c4, u16) and flags (+ 0x1b4: 8, synced), the player number of its master
 // (+ 0x1da) and whether this console is it (+ 0x1d9); the master's game runs it and sends its actions
 // (0x00917e4c(monster, kind, data), only with 8), the others replay what arrives (the per-monster receive,
@@ -37,6 +43,7 @@
 
 #include "game_addr.h"
 #include "platform.h"
+#include "yield_table.h"  // heavenfall: with Heavenfall's code mod the monster health is its difficulty engine's
 
 #include <algorithm>
 #include <array>
@@ -150,7 +157,7 @@ struct State {
     u32 pad_held = 0;            // (sMhPad's held word at the last PadStep)
     std::array<u32, ENEMY_SLOT_COUNT> seen{};  // (trace: the status blocks already described)
     // the small monsters' sync
-    bool sync_small = true;
+    bool sync_small = false;  // heavenfall: off by default (4u-native's is on as MHGU's comes)
     int area = -1;            // this console's area while it takes part (-1: not)
     bool master = false;      // master of the area's small monsters
     bool claiming = false;    // our claim (kept while we stay in the area)
@@ -513,7 +520,7 @@ bool Decode(const std::vector<std::uint8_t>& m, Settings* out) {
 }
 
 void Messages() {
-    if (st.platform == nullptr) return;
+    if (st.platform == nullptr || !Port::Yield::HostHealthMessages(Port::Yield::On())) return;  // heavenfall
     const int role = st.platform->LocalWirelessRole();
     if (role == 1) {
         const double now = NowS();
@@ -770,7 +777,7 @@ void Install(Platform* platform, void (*log)(const std::string& line)) {
 
 void Describe(std::vector<std::string>& log) {
     const Settings& s = st.own;
-    if (!(s == Settings{})) {
+    if (Port::Yield::MonsterHealthActs(Port::Yield::On()) && !(s == Settings{})) {  // (heavenfall: the health is its engine's)
         log.push_back(fmt::format("monster health in the hall's quests: x{:.2f} / {:.2f} / {:.2f} / {:.2f} for 1-4 hunters, "
                                   "Caravan quests in the hall x{:.2f} first",
                                   s.hp[0], s.hp[1], s.hp[2], s.hp[3], s.village));
@@ -822,6 +829,7 @@ void PadStep(RCtx* ctx, u32 held) {
 }
 
 void QuestStarting(RCtx* ctx, u32 quest) {
+    if (!Port::Yield::MonsterHealthActs(Port::Yield::On())) return;  // heavenfall: the difficulty table is never written
     const u32 gc = rd32(ctx, GAME_CONTROL);
     const u8 town = HeapPointer(gc) ? rd8(ctx, gc + GC_AREA_TYPE) : 0;
     const bool hall = town == 1 || town == 0xc || town == 0xe || town == 0xf;

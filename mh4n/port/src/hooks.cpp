@@ -619,7 +619,8 @@ Options LoadOptions(std::vector<std::string>& log) {
         for (const Port::Yield::Entry& e : Port::Yield::kTable) Set(o, e.key, e.neutral);
         log.push_back("Heavenfall's code mod is on: the app's settings it also has (HUD size, damage numbers, monsters on the map, "
                       "weapon tree, hold to gather, gather everything, send all, flexible cancel, sharpen cancel, rewards "
-                      "without limit, skip the quest's end, field of view) do not act");
+                      "without limit, skip the quest's end, field of view, skip scenes, eat and drink faster, Caravan quests in the hall, "
+                      "the monsters' health) do not act");
     }
     // END heavenfall
     if (Gather::On()) log.push_back("gather everything in one press: on");

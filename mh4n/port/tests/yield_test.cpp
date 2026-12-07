@@ -50,11 +50,62 @@ void table_is_well_formed() {
     for (const Y::Entry& e : Y::kTable) {
         ok = ok && keys.insert(e.key).second && rows.insert(e.row).second;
         ok = ok && *e.key && *e.neutral && *e.row && *e.place_en && *e.place_es;
-        ok = ok && (!std::strcmp(e.neutral, "off") || !std::strcmp(e.neutral, "100") || !std::strcmp(e.neutral, "1"));
+        ok = ok && (!std::strcmp(e.neutral, "off") || !std::strcmp(e.neutral, "100") || !std::strcmp(e.neutral, "1") ||
+                    !std::strcmp(e.neutral, "1.00"));  // (the monster health's factors: the game's)
         ok = ok && std::strcmp(e.place_en, e.place_es) != 0;  // (a place named in both languages)
     }
     report("the table lists each key and row once, with its neutral value and its place in both languages", ok);
-    report("the table has the twelve rows the player named", sizeof Y::kTable / sizeof Y::kTable[0] == 12);
+    // the twelve the player named, then the 1.0.2.6 features Heavenfall's own code does (Skip scenes with A, Eat and drink
+    // faster, Caravan quests in the Gathering Hall) and the Monster health page's five factors
+    report("the table has the twelve rows the player named and eight of 4u-native 1.0.2.6's",
+           sizeof Y::kTable / sizeof Y::kTable[0] == 20);
+}
+
+// 4u-native 1.0.2.6's Skip scenes with A, Eat and drink faster, Caravan quests in the Gathering Hall and Monster health are
+// Heavenfall's own code's (the three comforts: Mod Settings' options 57 to 59; the health: Heavenfall's difficulty engine):
+// each key takes its neutral value with the mod (the break: both the app's feature and Heavenfall's acting at once: scenes
+// skipped twice, a hall's list built twice, the monsters' health scaled by two engines), and without the mod the player's
+// value passes. Small monsters synced is the app's own and stays.
+void the_internal_features_of_1026_yield() {
+    struct Want {
+        const char* key;
+        const char* neutral;
+    };
+    const Want wanted[] = {{"event_skip", "off"},     {"eat_fast", "off"},       {"village_in_hub", "off"},
+                           {"monster_hp_1", "1.00"},  {"monster_hp_2", "1.00"},  {"monster_hp_3", "1.00"},
+                           {"monster_hp_4", "1.00"},  {"monster_hp_village", "1.00"}};
+    bool ok = true;
+    for (const Want& w : wanted) {
+        const Y::Entry* e = Y::Find(w.key);
+        ok = ok && e && std::strcmp(e->neutral, w.neutral) == 0 && std::strcmp(e->row, w.key) == 0;
+        Y::SetOn(true);
+        ok = ok && Y::Apply(w.key, "3.00") == w.neutral && Y::Apply(w.key, "faster") == w.neutral;
+        Y::SetOn(false);
+        ok = ok && Y::Apply(w.key, "3.00") == "3.00";
+    }
+    report("Skip scenes, Eat and drink faster, the Caravan in the Hall and the monsters' health yield to Heavenfall", ok);
+    Y::SetOn(true);
+    report("Sync small monsters stays the app's", Y::Find("sync_small_monsters") == nullptr &&
+                                                      Y::Apply("sync_small_monsters", "on") == "on");
+    Y::SetOn(false);
+}
+
+// The app's monster health (the difficulty table scaled by the hunters of a quest, the hall host's values told to its
+// guests) only acts without Heavenfall's code mod: with it Heavenfall's difficulty engine sets the health and the table is
+// never written (the break: two engines on the same table)
+void the_monster_health_never_acts_with_heavenfall() {
+    report("the app's monster health acts only without Heavenfall's mod", !Y::MonsterHealthActs(true) && Y::MonsterHealthActs(false));
+    report("the hall host's health message goes only without Heavenfall's mod", !Y::HostHealthMessages(true) && Y::HostHealthMessages(false));
+}
+
+// The two old eating cheats (the app's own up to 1.0.2.5) become Eat and drink faster when they were on: with Heavenfall's
+// mod nothing is carried over (the break: a player's old cheat turning the app's eating speed on beside Heavenfall's)
+void the_old_eating_cheats_turn_nothing_on() {
+    report("with Heavenfall's mod the old eating cheats turn nothing on",
+           Y::EatFastCarried(true, "on").empty() && Y::EatFastCarried(true, "faster").empty());
+    report("without it the one that was on is carried over", Y::EatFastCarried(false, "on") == "on" &&
+                                                                 Y::EatFastCarried(false, "faster") == "faster" &&
+                                                                 Y::EatFastCarried(false, "").empty());
 }
 
 // The camera choice (a player's report on 1.1.1: the port's own turn was snappier than the game's C-stick through Better
@@ -208,6 +259,9 @@ int main() {
     passes_through_without_the_mod();
     takes_the_neutral_value_with_the_mod();
     table_is_well_formed();
+    the_internal_features_of_1026_yield();
+    the_monster_health_never_acts_with_heavenfall();
+    the_old_eating_cheats_turn_nothing_on();
     camera_row_is_the_players();
     the_stick_reaches_the_game_with_l_or_a_menu();
     routing_of_the_camera_turn();
