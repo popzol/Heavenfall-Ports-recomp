@@ -798,10 +798,11 @@ int main(int argc, char* argv[]) {
         }
         verify_files_init(VerifyPaths{ext, game, code, user, save_folder.empty() ? user : save_folder, wanted});
     }
-    {  // the app's own cheats (faster eating and drinking, as MHGU's), off, the first time
+    std::string eat_fast;  // the app's own cheats (faster eating and drinking) an earlier build added, taken out: the
+    {                      // one that was on becomes the Comforts' row (eat_fast, written below)
         size_t size = 0;
         if (void* data = SDL_LoadFile("cheats/comer_rapido.txt", &size)) {  // (the APK's assets)
-            content_add_port_cheats(std::string(static_cast<const char*>(data), size));
+            eat_fast = content_take_port_cheats(std::string(static_cast<const char*>(data), size));
             SDL_free(data);
         }
     }
@@ -810,6 +811,10 @@ int main(int argc, char* argv[]) {
     // file only gets a key the settings show with the app's default that the app's own file lacks (first_run_fill)
     if (!FileExists(user + "/mh4u.ini")) first_run_write(user + "/mh4u.ini", first_run_probe());
     else first_run_fill(user + "/mh4u.ini");
+    {  // (the cheat that was on, as the row; heavenfall: nothing with Heavenfall's code mod, whose own Eat and Drink Faster rules)
+        const std::string carried = Port::Yield::EatFastCarried(heavenfall_mod, eat_fast);
+        if (!carried.empty()) game_option_set("eat_fast", carried);
+    }
     // one screen (S45, mh4u.ini's single_screen: mh4n port/src/onescreen.cpp puts the touch screen's menus on the top
     // screen): the touch screen's corner starts hidden too (its button brings it back). Off for the game while a code mod
     // is on: a single-screen mod (jM5557's, Heavenfall) moves the same menus with its own code (the hooks read the

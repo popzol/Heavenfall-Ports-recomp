@@ -29,6 +29,7 @@ mh4n_module(
         ktx2.cpp
         memory_budget.cpp
         native_gpu.cpp
+        pica_front.cpp
         pipeline_builder.cpp
         process_memory.cpp
         provider_select.cpp
