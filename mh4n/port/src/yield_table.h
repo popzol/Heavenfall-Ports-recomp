@@ -12,7 +12,7 @@
 // Cancel, Skip Quest End Timer, No Rewards Time Limit and Autotracker; the HUD size is the Heavenfall page's (Mods & Cheats, Heavenfall). The app's frame rate, bloom and 3D
 // stay the app's (Heavenfall leaves its own rows out on Android). 4u-native 1.0.2.6's Skip scenes with A, Eat and drink
 // faster, Caravan quests in the Gathering Hall and Monster health (the page's five factors) are Heavenfall's own code's:
-// Mod Settings' options 59, 58 and 57, and Heavenfall's difficulty engine for the health.
+// Mod Settings' options 58, 59 and 57, and Heavenfall's difficulty engine for the health.
 // The right stick is the player's Camera choice (Port's, the default, or Game's: the C-stick and Heavenfall's Better Camera),
 // not a row of the table: TurnsPortCamera.
 //
