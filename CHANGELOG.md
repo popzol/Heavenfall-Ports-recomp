@@ -7,6 +7,13 @@
 ### Unreleased
 
 - Texture packs made for the game's update now sharpen Heavenfall's letters too.
+- Heavenfall's page has two new switches, on by default: Caravan quests in the Hall and Skip scenes.
+- Mipmaps, in Graphics (on): far textures are drawn from the game's own smaller copies.
+- Grass, in Graphics under Effects (on): turn it off to skip the grass fields on weak phones.
+- Sync small monsters, in Multiplayer (off by default): in a quest, everyone sees the same small monsters.
+- The graphics need less processor work and build fewer programs again.
+- The default hub server now hosts this game's hubs, and one that does not says so instead of "did not answer".
+- The game code is built again once after this update.
 
 ### 1.1.2
 
@@ -863,6 +870,13 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 ### Sin publicar
 
 - Los packs de texturas hechos para la actualización del juego ahora también afinan las letras de Heavenfall.
+- La página de Heavenfall tiene dos interruptores nuevos, activados: Misiones de la Caravana en el Hall y Saltar escenas.
+- Mipmaps, en Gráficos (activado): las texturas lejanas se dibujan con las copias más pequeñas del propio juego.
+- Hierba, en Gráficos, en Efectos (activada): desactívala para no dibujar los campos de hierba en teléfonos flojos.
+- Sincronizar monstruos chicos, en Multijugador (desactivado): en una misión, todos ven los mismos monstruos chicos.
+- Los gráficos necesitan menos trabajo del procesador y vuelven a construir menos programas.
+- El servidor de hubs predeterminado ahora tiene los hubs de este juego, y uno que no los tiene lo dice en vez de «no respondió».
+- El código del juego se construye de nuevo una vez tras esta actualización.
 
 ### 1.1.2
 
