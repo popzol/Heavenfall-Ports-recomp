@@ -144,8 +144,16 @@ inline std::string& files_dir() {
     static std::string dir;
     return dir;
 }
+// The folder installed.json is in: "" its files folder's heavenfall/ (Android's); the PC's is the options file's own
+// folder, <home>/heavenfall (pc_home.h), set once by pc_main.cpp
+inline std::string& installed_dir() {
+    static std::string dir;
+    return dir;
+}
 inline std::string options_path() { return files_dir() + "/" + kFile; }
-inline std::string installed_path() { return files_dir() + "/heavenfall/installed.json"; }
+inline std::string installed_path() {
+    return (installed_dir().empty() ? files_dir() + "/heavenfall" : installed_dir()) + "/installed.json";
+}
 
 inline const char* json_bool(bool on) { return on ? "true" : "false"; }
 

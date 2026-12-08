@@ -1,0 +1,267 @@
+// Heavenfall for PC: the mod's install and update, what the Android app's Java side does for Heavenfall Beta (Editions,
+// Variants, Installed, UpdatePlan, UpdateRunner, ModBuilder, ModSwap, ModCode, UpdateBackups, HeavenfallFlags, ModOrder)
+// in C++, with no SDL so a host test builds it (tests/pc_home_test.cpp). The program runs it at each start, before the
+// code library and the game (pc_main.cpp, its start screen in pc_launcher.cpp), and `--mount` runs the same update with
+// no window (an installer's).
+//
+//   <home>/heavenfall/                 Heavenfall's own files
+//       heavenfall_options.json        the settings panel's Heavenfall page (heavenfall_options.h)
+//       installed.json                 what is installed, format 2 of Installed.java (the same keys, the same rules)
+//       xx_path.txt                    MH XX's .3ds the player gave (one UTF-8 line; none: the sets without MH XX)
+//       downloads/                     the release's files while an update runs (<name>.part goes on after a cut)
+//   <home>/user/load/mods/Heavenfall   the mod (content.h kLauncherMod), always on in load_order.txt
+//       .heavenfall-staging, .heavenfall-old beside it: the new mod made aside, the old one set aside while they swap
+//   <save backups>/update/             the save's copy before an update (UpdateBackups.java: one kept, latest.txt)
+//   the save's extdata user/ folders   hfcheat and hfoption, written from the options at each start (HeavenfallFlags.java)
+//
+// An update: the edition's latest release (pc_release.h), the plan (a newer release, MH XX added or gone, another
+// variant, a mod that is missing or not the one recorded), the save copied, the sets downloaded, the applier
+// (heavenfall/jni/hf_core.h) making the mod in the staging folder, its code checked, the swap, installed.json. The code
+// library is the caller's (pc_builder.h): library_state says whether it is good for the installed mod, record_library
+// writes the library made into installed.json.
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "heavenfall_options.h"
+#include "pc_release.h"
+
+namespace hfhome {
+
+// ---- the editions table (Editions.java): the app's editions.json, bundled in the program (pc.cmake makes a header of it)
+inline constexpr const char* kRegion = "usa";  // (USA 1.3.0 only on the PC)
+struct Edition {
+    std::string id, name, repository, title, update_title, shared_file, release_file;  // shared_file "" none
+    std::vector<std::pair<std::string, std::string>> sets;                               // key (usa, usa_xx.HUD80...), file
+    // The file of a set key ("" when the edition has none)
+    std::string set(const std::string& key) const;
+    std::string set_name(bool xx, const std::string& variant = "") const;
+    // Every file a release of this edition may carry: the sets, then the shared file
+    std::vector<std::string> wanted_names() const;
+};
+struct Editions {
+    std::string app_repository, app_apk, app_release_file;
+    std::vector<Edition> list;
+    const Edition* by_id(const std::string& id) const;
+};
+// The table in `json`; false with the reason when it is not one (the same checks as Editions.parse)
+bool editions_parse(const std::string& json, Editions* out, std::string* error);
+// The bundled table (the edition is its first: Heavenfall Beta)
+const Editions& editions();
+
+// ---- variants (Variants.java): "" the default set, HUD90..HUD60, TwoScreens
+std::string variant_set_key(const std::string& region, bool xx, const std::string& variant);
+bool variant_known(const std::string& variant);
+// The variant applied: the one wanted when the release carries its set, else the default
+std::string variant_effective(const std::string& wanted, bool carried);
+// The options that ask for `variant` (Single Screen and the HUD size; the rest kept)
+hfopt::Options options_for_variant(hfopt::Options options, const std::string& variant);
+
+// ---- installed.json (Installed.java, format 2)
+struct LibraryFile {
+    std::string sha256;
+    int64_t size = 0;
+    int64_t modified_ms = 0;
+};
+struct Installed {
+    std::string edition, mod_version, set_name, set_sha256;
+    bool xx = false;
+    std::string code_sha256, mod_code_sha256;
+    std::string library_id, library_code_sha256;  // "" while no library was built
+    bool has_library = false;                      // library_file is the built one's
+    LibraryFile library_file;
+    std::string library_key;   // a hint, "" when not known
+    int64_t full_build_s = 0;  // a hint, 0 when none
+    std::string variant;       // "" the default set's
+    // The record in Installed.toJson's form: the same keys in the same order, compact, '/' written \/ (org.json)
+    std::string to_json() const;
+    // The record after a new mod was applied (the library's record kept: library_state finds it stale when the code
+    // changed); a first install's has no library
+    Installed applied(const std::string& version, const std::string& set, const std::string& set_sha, bool with_xx,
+                      const std::string& code, const std::string& mod_code, const std::string& variant_name) const;
+    static Installed fresh(const std::string& edition, const std::string& version, const std::string& set,
+                           const std::string& set_sha, bool with_xx, const std::string& code, const std::string& mod_code,
+                           const std::string& variant_name);
+    Installed with_library(const std::string& id, const std::string& built_from, const LibraryFile& file) const;
+};
+constexpr int kInstalledFormat = 2;
+// The record's rules (Installed's constructor): "" when it keeps them, else why not. Hashes are lower-cased on the way.
+std::string installed_check(Installed* in);
+// The record in `json`; false with the reason when it is not one (tryParse: nothing installed)
+bool installed_parse(const std::string& json, Installed* out, std::string* error = nullptr);
+
+// The code library's state for the installed mod (HomeModel.Library)
+enum class Library { none, unknown, other_tools, other_mod, good };
+const char* library_name(Library state);
+// `in` null: no record. present: the library is in the game folder; on_disk_id: its id ("" none); wanted_id: the one
+// this program runs with; file_matches: it is the file the record names (library_matches)
+Library library_state(const Installed* in, bool present, const std::string& on_disk_id, const std::string& wanted_id,
+                      bool file_matches);
+bool library_file_of(const std::string& path, LibraryFile* out);
+// The size and time match (no hash read), or the size and the SHA-256 do
+bool library_matches(const LibraryFile& file, const std::string& path);
+
+// ---- the update's plan (UpdatePlan.java, without the app's own steps: the program's update is pc_updates.cpp's)
+enum class Step { set, variant, shared, apply };
+enum class Refusal { none, bad_tag, no_release, no_set, no_shared };
+const char* step_name(Step step);  // the @@stage word: set, variant, shared, apply
+const char* refusal_name(Refusal refusal);
+struct PlanInput {
+    const Installed* installed = nullptr;  // null: nothing installed
+    bool has_release = false;               // the release is known (latest_mod its tag)
+    std::string latest_mod;
+    const pcrel::Asset* set_asset = nullptr;
+    const pcrel::Asset* variant_asset = nullptr;
+    const pcrel::Asset* shared_asset = nullptr;
+    bool xx = false;               // the sets with MH XX (the player gave MH XX and the release has them)
+    bool set_names_shared = false; // the edition names a shared file
+    std::string variant;           // the variant the options ask for
+    bool force_mod = false;        // made again whatever the record says (--mount, a mod not the one recorded)
+};
+struct PlanStep {
+    Step kind;
+    pcrel::Asset asset;  // the file of a download
+    int64_t weight_ms;
+};
+struct Plan {
+    enum Status { up_to_date, steps, refused } status = up_to_date;
+    Refusal refusal = Refusal::none;
+    std::vector<PlanStep> list;
+    std::string mod_target;  // the release's tag
+    bool xx = false;
+    std::string variant;     // the variant applied
+    bool has(Step kind) const;
+    // How far the update is, 0..1000, in step `index` at `fraction` of it (by the steps' weights)
+    int permille(size_t index, double fraction) const;
+};
+// The bar's weights, the Android app's tuning.json's (download_kib_s, apply_kib_s)
+constexpr int64_t kDownloadKibPerSecond = 3000, kApplyKibPerSecond = 25000;
+Plan plan_make(const PlanInput& in);
+
+// ---- the mod's code (ModCode.java): the digest of the files outside romfs/ and of romfs/packs/ (mod_settings_rows.json
+// at the top left out); false when the folder has no exefs/code.bin or a file can't be read
+bool mod_code_digest(const std::string& mod_dir, std::string* hex);
+
+// ---- the swap (ModSwap.java): the mod made in `staging`, put in place by renames in one folder
+struct Swap {
+    std::string installed, staging, old;
+};
+enum class Recovery { nothing, old_restored, old_removed };
+// A swap cut short put right: the old mod back when the new one is not in place, else the old one deleted
+bool swap_recover(const Swap& s, Recovery* what = nullptr);
+bool swap_begin(const Swap& s);  // recover, then an empty staging folder
+bool swap_commit(const Swap& s); // the old mod aside, the new one in place, the old one deleted (put back on a failure)
+void swap_discard(const Swap& s);
+
+// ---- the save's copy before an update (UpdateBackups.java): <dir>/<yyyy-MM-dd_HH-mm-ss>_mod-<v>_app-<v> with the
+// marker, latest.txt naming it, the copy before it deleted (only one with an intact marker). The save: each title's data,
+// its metadata and its extdata in `save_root` (sdmc/), as SaveFolder.copySaveInto. Returns the folder made, "" when there
+// was no save (nothing to copy) or it failed (`error` says why)
+std::string backup_make(const std::string& dir, const std::string& save_root, const std::string& mod_version,
+                        const std::string& app_version, int64_t time_ms, std::string* error);
+std::string backup_expected(const std::string& dir);  // the folder latest.txt names, when its marker is intact
+std::string backup_clean(const std::string& version);
+
+// ---- the flag files (HeavenfallFlags.java): 16 bytes each into the extdata user/ folders that are there
+std::array<uint8_t, 16> cheat_bytes(bool allowed);
+std::array<uint8_t, 16> option_bytes(const hfopt::Options& o);
+int write_flags(const std::string& save_root, const hfopt::Options& o);  // the folders written
+
+// ---- the places (above)
+struct Places {
+    std::string home, dir, mods, mod, staging, old, save_root, backups;
+    std::string installed_file() const { return dir + "/installed.json"; }
+    std::string options_file() const { return dir + "/" + hfopt::kFile; }
+    std::string xx_file() const { return dir + "/xx_path.txt"; }
+    std::string downloads() const { return dir + "/downloads"; }
+    Swap swap() const { return Swap{mod, staging, old}; }
+};
+// `user`: the program's user folder (mods in its load/mods); `save_root`: the folder with sdmc/; `save_backups`: the
+// program's save_backups (the update's copies in its update/)
+Places places_of(const std::string& home, const std::string& user, const std::string& save_root,
+                 const std::string& save_backups);
+// heavenfall_options.h's files there (hfopt::files_dir, hfopt::installed_dir) and the folder made
+void use_places(const Places& p);
+std::string xx_path(const Places& p);
+bool set_xx_path(const Places& p, const std::string& path);  // "" forgets it
+// The mod on in load_order.txt ("# off: Heavenfall" taken out; a mod the file does not name is on)
+bool keep_mod_on(const std::string& mods_dir);
+bool read_installed(const Places& p, Installed* out);
+bool write_installed(const Places& p, const Installed& in);
+
+// ---- the update (UpdateRunner.java)
+// What a run says as it goes: a step's word (@@stage) and its line in the player's language, the bar (0..1000), the log
+class Report {
+public:
+    virtual ~Report() = default;
+    virtual void stage(const char* word, const std::string& line) { (void)word, (void)line; }
+    virtual void progress(int permille) { (void)permille; }
+    virtual void log(const std::string& line) { (void)line; }
+};
+// The game folder's code library, as pc_look_at_folder found it
+struct LibraryOnDisk {
+    std::string path;    // "" none
+    std::string id;      // its id ("" none)
+    std::string wanted;  // the id this program runs with (pcb_wanted_id)
+};
+struct Request {
+    Places places;
+    const Edition* edition = nullptr;  // null: the bundled table's first
+    std::string base, update, xx;      // the game, its 1.3.0 update and MH XX ("" none)
+    std::string variant;               // the variant the options ask for
+    bool force_mod = false;
+    bool es = false;
+    std::string app_version;           // (the save copy's name)
+};
+enum class Result { up_to_date, updated, failed, cancelled };
+const char* result_name(Result r);
+struct Outcome {
+    Result result = Result::failed;
+    bool offline = false;     // the release could not be had (no network, GitHub refused): what is installed plays
+    std::string error;        // the player's line ("" when it did not fail)
+    std::string detail;       // the log's
+    bool installed = false;   // a mod is in place with its record (after this)
+};
+Outcome update(const Request& request, Report& report, const std::atomic<bool>* cancel = nullptr);
+// The library's state for what is installed now
+Library library_now(const Places& p, const LibraryOnDisk& lib);
+// After the code library was built (by the installed mod's code, as it is in the mod's folder now): its record in
+// installed.json. False with the reason when nothing is installed or the library is not there.
+bool record_library(const Places& p, const LibraryOnDisk& lib, std::string* error);
+
+// ---- the applier's codes in words (ApplyError.java)
+std::string apply_failure(int code, int stage, bool es);
+
+// ---- --mount (no window): `--mount --game-folder <dir> [--variant <v>] [--xx <MH XX .3ds>]`
+struct MountArgs {
+    std::string game_folder, xx;
+    bool has_variant = false, has_xx = false;
+    std::string variant;
+};
+// The arguments after the program's name; false with the reason when they are wrong (exit code 2)
+bool mount_args(const std::vector<std::string>& args, MountArgs* out, std::string* error);
+// The lines the contract names on `out`: @@stage <word>, @@progress <0-100>, @@error <line>; the log into `log` (may be
+// null) and stderr
+class LineReport : public Report {
+public:
+    LineReport(std::FILE* out, std::FILE* log) : out_(out), log_(log) {}
+    void stage(const char* word, const std::string& line) override;
+    void progress(int permille) override;
+    void log(const std::string& line) override;
+    void error(const std::string& line);
+private:
+    std::FILE* out_;
+    std::FILE* log_;
+    int last_percent_ = -1;
+};
+// The mount: the variant (asked, else the options'), the MH XX path kept (or forgotten), the options set to the
+// variant, then update() with the mod made again. `base`/`update`: the game folder's game and update ("" when the
+// folder lacks one: an error). Exit code: 0 done, 1 failed.
+int mount(const MountArgs& args, const Places& p, const std::string& base, const std::string& update, bool es,
+          const std::string& app_version, LineReport& report);
+
+}  // namespace hfhome
