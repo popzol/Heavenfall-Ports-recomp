@@ -6,7 +6,7 @@
 //   <files>/heavenfall_options.json:
 //   {"format":1,"single_screen":true,"hud_size":100,"layered_gear":true,"jukebox":true,"cheats":false,
 //    "layered_by_rank":true,"rare_exchange":true,"jukebox_xx":true,"skip_intro":false,"quality_of_life":true,
-//    "caravan_in_hall":true,"scene_skip":true}
+//    "caravan_in_hall":false,"scene_skip":true}
 //
 // Single Screen Mode and the HUD size are in the mod itself: they need another version of it (a variant of the set,
 // applied by Home). The others (Layered Gear, its unlocking by rank, the Rare Materials Exchange, the Jukebox, MH XX's songs,
@@ -43,8 +43,9 @@ struct Options {
     int hud_size = kHudDefault;  // kept while Single Screen is off: it has no effect then
     bool layered_gear = true, jukebox = true, cheats = false;
     bool layered_by_rank = true, rare_exchange = true, jukebox_xx = true, skip_intro = false, quality_of_life = true;
-    // Heavenfall's Caravan quests in the Hall (Mod Settings option 57, off-bit 0x40) and Scene skip (58, off-bit 0x80): on
-    bool caravan_in_hall = true, scene_skip = true;
+    // Heavenfall's Caravan quests in the Hall (Mod Settings option 57, off-bit 0x40): off, as in the installer; Scene skip
+    // (58, off-bit 0x80): on
+    bool caravan_in_hall = false, scene_skip = true;
     // the options the game reads at its start (all but Single Screen and the HUD size) are the same
     bool same_run_time(const Options& o) const {
         return layered_gear == o.layered_gear && jukebox == o.jukebox && cheats == o.cheats &&

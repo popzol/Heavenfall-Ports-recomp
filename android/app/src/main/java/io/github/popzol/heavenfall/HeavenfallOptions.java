@@ -67,10 +67,10 @@ public final class HeavenfallOptions {
 
     /**
      * Single Screen on, HUD 100, Layered Gear on, Jukebox on, Cheats off, by rank on, the Exchange on, MH XX's songs on,
-     * the prologue's skip off, the quality-of-life options on, the Caravan's quests in the Hall on, Scene skip on.
+     * the prologue's skip off, the quality-of-life options on, the Caravan's quests in the Hall off, Scene skip on.
      */
     public static HeavenfallOptions defaults() {
-        return new HeavenfallOptions(true, Variants.HUD_DEFAULT, true, true, false, true, true, true, false, true, true, true);
+        return new HeavenfallOptions(true, Variants.HUD_DEFAULT, true, true, false, true, true, true, false, true, false, true);
     }
 
     /** The variant of the mod these options need ({@link Variants#of}). */
