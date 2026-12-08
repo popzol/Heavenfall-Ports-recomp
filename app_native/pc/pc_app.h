@@ -1,31 +1,34 @@
 // MH4U for PC: the PC program's own parts (pc/*.cpp), between its main (pc_main.cpp), the game folder screen
 // (pc_launcher.cpp) and what the Android app's Java side does (pc_platform.cpp).
 //
-// The program's folders. Its home, MH4U_HOME or else the folder MH4U.exe is in (as MHGU for PC's), holds what Android
+// The program's folders. Its home, MH4U_HOME or else the folder MH4UHeavenfallPC.exe is in (as MHGU for PC's), holds what Android
 // keeps in the app's external folder: mh4u-app.ini (the app's settings), log.txt (and the two before it), game_folder.txt
 // (the game folder chosen), game/ (the small files read from the game and its update: exheader, code, icon, source.txt;
 // the RomFS is read in place from the player's files) and user/ (mh4u.ini, the system's data, the caches, the DLC
-// imported). The save (the console's SD card, sdmc/) is in the save folder: the game's own, %APPDATA%\MH4U (the player's
-// own folder whatever folder MH4U.exe is unpacked to, as MHGU for PC's %APPDATA%\MHGURecomp), or the one chosen in the
+// imported). The save (the console's SD card, sdmc/) is in the save folder: the game's own, %APPDATA%\MH4UHeavenfallPC (the player's
+// own folder whatever folder MH4UHeavenfallPC.exe is unpacked to, as MHGU for PC's %APPDATA%\MHGURecomp), or the one chosen in the
 // settings (Save folder: save_folder.txt in the home names it, as on Android); the saves an import or a change of save
-// folder replaces are kept in %APPDATA%\MH4U\save_backups. Tests: with MH4U_HOME the game's own save folder is
+// folder replaces are kept in %APPDATA%\MH4UHeavenfallPC\save_backups. Tests: with MH4U_HOME the game's own save folder is
 // <home>/user and the backups <home>/save_backups; MH4U_SAVE_FOLDER stands in for a folder chosen.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
 
 struct PcPaths {
-    std::string exe_dir;      // MH4U.exe's folder (UTF-8, no slash at the end)
+    std::string exe_dir;      // MH4UHeavenfallPC.exe's folder (UTF-8, no slash at the end)
     std::string home;         // the program's own files (above)
     std::string game_files;   // <home>/game
     std::string user;         // <home>/user
     std::string save_folder;  // the folder that holds sdmc/ (the game's own or the one chosen)
-    std::string own_saves;    // the game's own save folder (%APPDATA%/MH4U)
+    std::string own_saves;    // the game's own save folder (%APPDATA%/MH4UHeavenfallPC)
     std::string backups;      // save_backups (in the game's own save folder)
 };
 const PcPaths& pc_paths();
+// The program's name, as a window's title and a message's say it
+constexpr const char* kPcTitle = "MH4U Heavenfall PC";
 // The save folder read again (after a change of save folder was applied: pc_files.cpp)
 void pc_paths_reload_saves();
 // The game folder the game runs from (UTF-8; "" before one is chosen)
@@ -68,10 +71,28 @@ bool pc_files_action(const std::string& method);
 // (each waits for the next start, as on Android), and the game folder's mods/ into the user folder. What the player has to
 // be told: {title, text} pairs.
 std::vector<std::pair<std::string, std::string>> pc_files_before_game(const std::string& game_folder);
-// The update notice, as Android's (pc_updates.cpp): at the start, GitHub's latest release asked at most once a day on a
-// thread of its own ([Interface] Updates); before the game, a newer one said at most once a day (View opens its page)
-void pc_updates_check(const std::string& home);
-void pc_update_notice(bool spanish);
+// BEGIN heavenfall: the modes with no window and no game, run before SDL starts (pc_files.cpp). `find_paths` makes pc_paths()
+// ready; it is called only by the modes that need the program's folders. Each mode writes `@@stage <word>`, `@@progress <0-100>`
+// and `@@error <one line>` lines on the standard output and returns 0 (done), 1 (failed) or 2 (bad arguments); -1: no
+// such mode in the arguments, the program goes on to its window.
+//   --version             the program's version
+//   --import-save <dir>   Import save without its questions: the save in <dir> (the folders the menu accepts) in place of
+//                         the current one, which is copied to save_backups first
+//   --undo-import         Undo the import without its question: the newest save_backups copy an import kept comes back
+int pc_cli(int argc, char** argv, void (*find_paths)());
+// Undo the import (System, Your game): true while a copy an import kept can be given back
+bool pc_save_undo_available();
+// END heavenfall
+// BEGIN heavenfall: the program's own update (pc_updates.cpp, pc_selfupdate.h), replacing upstream's notice that only opened
+// its page. Called once, at the start, before the mod's update and before anything of the game: an update the power cut is
+// undone and the leftovers deleted; then, unless [Interface] Updates is off, the latest release of the app's repository
+// replaces the program's files if it is newer and the new program answers --version with its tag. Returns true when the
+// program started itself again as the new version: the caller ends at once, doing nothing else. Offline or any failure:
+// false, the program goes on as it is, the log says why. `progress` (none: nothing shown) gets what the start screen shows,
+// in the player's language, and a percent; it is called on the calling thread.
+using PcStartProgress = std::function<void(const std::string& text, int percent)>;
+bool pc_self_update(bool spanish, const PcStartProgress& progress);
+// END heavenfall
 // The game folder screen was asked for from the settings (Game folder): the game closes and the program starts again on it
 bool pc_restart_requested();
 // Frame generation's cadence (pc_platform.cpp's present_pacing_cadence): the vsyncs a game frame takes, set each frame by
@@ -80,7 +101,7 @@ void pc_set_cadence(int n);
 
 // The error screen when the game crashes (pc_crash.cpp; crash_screen.h's on the PC): the handlers (crash_screen_install),
 // a lost GPU device (crash_screen_device_lost), the game's own end with an error (pc_crash_open), each opening the screen
-// as MH4U.exe --crashed=<why>, which pc_crash_screen shows for the session's log.txt
+// as MH4UHeavenfallPC.exe --crashed=<why>, which pc_crash_screen shows for the session's log.txt
 void pc_crash_install();
 void pc_crash_device_lost(const char* where);
 void pc_crash_open(const char* why);

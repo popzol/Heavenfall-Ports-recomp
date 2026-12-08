@@ -1,4 +1,4 @@
-// MH4U for PC: the game's code library made inside MH4U.exe (pc_builder.cpp), the Windows counterpart of the Android
+// MH4U for PC: the game's code library made inside MH4UHeavenfallPC.exe (pc_builder.cpp), the Windows counterpart of the Android
 // app's on-phone builder (BuilderService, BuilderTools) and the same as MHGU for PC's (runtime/pc_builder.c). The game
 // folder screen (pc_launcher.cpp) shows it and works its buttons; F1, System, Game code, Build the game code opens that
 // screen again (the program starts over into it).
@@ -35,7 +35,7 @@ struct PcbInfo {
     int64_t free = 0;         // free space where the builder works
     bool half_done = false;   // something to Start over from: a work folder, a run cut, failed or cancelled
     bool interrupted = false; // a run was going on when the program closed (state.txt)
-    bool scripts_ok = false;  // builder_tools.zip and zigcc.exe are beside MH4U.exe
+    bool scripts_ok = false;  // builder_tools.zip and zigcc.exe are beside MH4UHeavenfallPC.exe
     char where[600] = "";     // the builder's folder (UTF-8), for the texts
 };
 

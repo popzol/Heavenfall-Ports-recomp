@@ -4,7 +4,7 @@
 // the main thread) or, for what is applied before the game starts, in a message box then. The same rules, texts and file
 // layouts as Android's:
 //   - Log folder (Share log on Android): File Explorer on the program's folder, log.txt picked.
-//   - Licenses: the licenses folder beside MH4U.exe, in File Explorer.
+//   - Licenses: the licenses folder beside MH4UHeavenfallPC.exe, in File Explorer.
 //   - Cheats and mods (ImportActivity.java): a .txt, or a mod's .zip or folder, into the user folder; the outcome in
 //     import_result.txt, which content.cpp reads as on Android.
 //   - The game folder's mods/ into the user folder's load/mods at each start (GameFolderActivity.syncMods).
@@ -26,11 +26,14 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <regex>
 #include <set>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "app_settings.h"
+#include "app_version.h"
 #include "common/utf8.h"
 #include "pc_app.h"
 #include "settings_panel.h"
@@ -255,7 +258,7 @@ bool TaskDialogAsk(AskArg* a) {
     if (SDL_Window* w = GameWindow())
         c.hwndParent = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(w), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
     c.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
-    c.pszWindowTitle = L"MH4U";
+    c.pszWindowTitle = L"MH4U Heavenfall PC";
     c.pszMainInstruction = title.c_str();
     c.pszContent = text.c_str();
     c.pButtons = buttons.data();
@@ -849,7 +852,14 @@ std::string NothingHere(const fs::path& dir, bool es) {
     return zip ? base + (es ? " Si tu partida está en un .zip, descomprímelo primero." : " If your save is in a .zip, unzip it first.") : base;
 }
 
-void ImportSave(const std::string& picked) {
+// What a refused or failed import tells: {title, text} in the player's language ({} none)
+struct Refusal {
+    std::string title, text;
+};
+// The save in the folder `picked` staged in save_import/ for the next apply (the dialog-less half of Import save: the menu's
+// ImportSave and the command line's --import-save). `label` gets what was found. `confirm` (none: yes) is asked once a save
+// is found, before anything is copied; false leaves nothing changed (`*declined`). Returns the reason it wasn't staged.
+Refusal StageSave(const std::string& picked, std::string* label, const std::function<bool(const std::string&)>& confirm, bool* declined) {
     const bool es = Spanish();
     const std::string game = GameTitle();
     std::vector<Source> found;
@@ -861,28 +871,23 @@ void ImportSave(const std::string& picked) {
     if (best == nullptr && !found.empty()) best = &found[0];
     const fs::path staged = Home() / "save_import";
     std::string record = Stamp("%Y-%m-%d %H:%M:%S") + " chosen folder " + picked + ": ";
-    const std::string cant = es ? "NO SE PUEDE IMPORTAR" : "IT CAN'T BE IMPORTED", ok = es ? "Entendido" : "OK";
+    const std::string cant = es ? "NO SE PUEDE IMPORTAR" : "IT CAN'T BE IMPORTED";
     if (best == nullptr) {
         const std::string why = NothingHere(P(picked), es);
         WriteText(Home() / "save_import.txt", record + why + "\n");
-        Ask(cant, why, {ok});
-        return;
+        return {cant, why};
     }
     record += "from " + U(best->data) + " (" + best->label + "), the place says " + (best->title.empty() ? "nothing of the game" : best->title) +
               ", the game is " + game + (best->ext.empty() ? ", no extdata" : ", extdata " + U(best->ext));
     if (!best->problem.empty()) {
         WriteText(Home() / "save_import.txt", record + "\nrefused: " + best->problem + "\n");
-        Ask(cant, best->problem, {ok});
-        return;
+        return {cant, best->problem};
     }
-    const int sure = Ask(es ? "IMPORTAR PARTIDA" : "IMPORT SAVE",
-                         (es ? "Se encontró: " : "Found: ") + best->label + "\n\n" +
-                             (es ? "La partida actual queda guardada en save_backups antes de reemplazarla. El juego se reinicia: "
-                                   "guarda antes lo que no quieras perder."
-                                 : "The current save is kept in save_backups before it is replaced. The game restarts: save first "
-                                   "if you have progress to keep."),
-                         {es ? "Importar y reiniciar" : "Import and restart", es ? "Cancelar" : "Cancel"});
-    if (sure != 0) return;
+    if (label != nullptr) *label = best->label;
+    if (confirm && !confirm(best->label)) {
+        if (declined != nullptr) *declined = true;
+        return {};
+    }
     DeleteTree(staged);
     const fs::path to = staged / game, data = to / "data";
     std::string names;
@@ -896,24 +901,127 @@ void ImportSave(const std::string& picked) {
     } catch (const Fail& f) {
         DeleteTree(staged);
         WriteText(Home() / "save_import.txt", record + "\nnot copied: " + f.detail + "\n");
-        Ask(es ? "NO SE IMPORTÓ LA PARTIDA" : "THE SAVE WASN'T IMPORTED",
-            es ? "No se pudo copiar esa partida (" + f.detail + "). No se cambió nada." : "That save could not be copied (" + f.detail + "). Nothing was changed.",
-            {ok});
-        return;
+        return {es ? "NO SE IMPORTÓ LA PARTIDA" : "THE SAVE WASN'T IMPORTED",
+                es ? "No se pudo copiar esa partida (" + f.detail + "). No se cambió nada." : "That save could not be copied (" + f.detail + "). Nothing was changed."};
     }
     WriteText(staged / "from.txt", best->label.substr(0, best->label.find(" · ")));
     WriteText(staged / "ready", "");
     WriteText(Home() / "save_import.txt", record + "\nstaged:" + names + (best->ext.empty() ? "" : " + extdata") + "\n");
-    Log("save import staged from " + U(best->data) + ": the game restarts");
+    return {};
+}
+
+void ImportSave(const std::string& picked) {
+    const bool es = Spanish();
+    const std::string ok = es ? "Entendido" : "OK";
+    bool declined = false;
+    const Refusal no = StageSave(
+        picked, nullptr,
+        [&](const std::string& label) {
+            return Ask(es ? "IMPORTAR PARTIDA" : "IMPORT SAVE",
+                       (es ? "Se encontró: " : "Found: ") + label + "\n\n" +
+                           (es ? "La partida actual queda guardada en save_backups antes de reemplazarla (Deshacer la importación la devuelve). "
+                                 "El juego se reinicia: guarda antes lo que no quieras perder."
+                               : "The current save is kept in save_backups before it is replaced (Undo the import brings it back). The game "
+                                 "restarts: save first if you have progress to keep."),
+                       {es ? "Importar y reiniciar" : "Import and restart", es ? "Cancelar" : "Cancel"}) == 0;
+        },
+        &declined);
+    if (declined) return;
+    if (!no.title.empty()) {
+        Ask(no.title, no.text, {ok});
+        return;
+    }
+    Log("save import staged from " + picked + ": the game restarts");
+    Restart();
+}
+
+// ---- Undo the import (SaveTransfer.undoCopy, SaveActivity's undo): the newest save_backups/<date>-import copy that wasn't
+// given back yet is staged as an import of its own; the next start applies it as any import, keeping the save it replaces
+// as <date>-undo (never offered here), and marks the copy "restored". The row shows only while such a copy is there.
+constexpr const char* kRestored = "restored";
+std::string ImportCopyOrder(const std::string& name) {  // (-import-2 was made after -import in the same second)
+    const size_t dash = name.find("-import");
+    const std::string tail = name.substr(dash + 7);
+    char n[16];
+    std::snprintf(n, sizeof n, "%06d", tail.empty() ? 1 : std::atoi(tail.c_str() + 1));
+    return name.substr(0, dash) + n;
+}
+bool IsImportCopyName(const std::string& n) {
+    static const std::regex kName("[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-import(-[0-9]+)?");
+    return std::regex_match(n, kName);
+}
+fs::path UndoCopy() {
+    fs::path best;
+    for (const fs::path& k : Kids(Backups(), true)) {
+        if (!IsImportCopyName(Name(k)) || IsFile(k / kRestored)) continue;
+        bool holds = false;
+        for (const char* t : TITLES) holds |= IsFile(k / t / "data" / "system");
+        if (holds && (best.empty() || ImportCopyOrder(Name(k)) > ImportCopyOrder(Name(best)))) best = k;
+    }
+    return best;
+}
+// What a backup copy holds, as a line: hunters and when
+std::string CopyLine(const fs::path& copy, bool es) {
+    SaveInfo i;
+    for (const char* t : TITLES) {
+        const fs::path d = copy / t / "data";
+        if (SizeOf(d / "system") != kSystemSize) continue;
+        i.valid = true;
+        i.time = std::max(i.time, TimeOf(d / "system"));
+        for (int u = 1; u <= 3; u++)
+            if (const fs::path f = d / ("user" + std::to_string(u)); SizeOf(f) > 0) i.hunters++, i.time = std::max(i.time, TimeOf(f));
+    }
+    return SaveLine(i, es);
+}
+// Stages the copy as an import (save_import/undo names it); "" staged, else why not
+std::string StageUndo(const fs::path& copy) {
+    const bool es = Spanish();
+    const fs::path staged = Home() / "save_import";
+    DeleteTree(staged);
+    try {
+        for (const char* t : TITLES) {
+            if (!IsFile(copy / t / "data" / "system")) continue;
+            CopyTree(copy / t / "data", staged / t / "data");
+            if (IsDir(copy / t / "extdata")) CopyTree(copy / t / "extdata", staged / t / "extdata");
+        }
+    } catch (const Fail& f) {
+        DeleteTree(staged);
+        return es ? "No se pudo copiar esa partida (" + f.detail + "). No se cambió nada." : "That save could not be copied (" + f.detail + "). Nothing was changed.";
+    }
+    WriteText(staged / "from.txt", CopyLine(copy, es).substr(0, CopyLine(copy, es).find(" · ")));
+    WriteText(staged / "undo", Name(copy));
+    WriteText(staged / "ready", "");
+    return {};
+}
+void UndoImport() {
+    const bool es = Spanish();
+    const fs::path copy = UndoCopy();
+    const std::string title = es ? "DESHACER LA IMPORTACIÓN" : "UNDO THE IMPORT", ok = es ? "Entendido" : "OK";
+    if (copy.empty()) {
+        Ask(title, es ? "No hay una importación que deshacer." : "There is no import to undo.", {ok});
+        return;
+    }
+    if (Ask(title,
+            (es ? "Vuelve la partida que tenías antes de importar: " : "The save you had before importing comes back: ") + CopyLine(copy, es) + "\n\n" +
+                (es ? "La partida actual queda guardada en save_backups. El juego se reinicia: guarda antes lo que no quieras perder."
+                    : "The current save is kept in save_backups. The game restarts: save first if you have progress to keep."),
+            {es ? "Deshacer y reiniciar" : "Undo and restart", es ? "Cancelar" : "Cancel"}) != 0)
+        return;
+    if (const std::string error = StageUndo(copy); !error.empty()) {
+        Ask(title, error, {ok});
+        return;
+    }
+    Log("undo of the import staged from " + U(copy) + ": the game restarts");
     Restart();
 }
 
 // Before the game starts: the staged save in place of the current one (SaveActivity.applyPending). {title, text} or {}
-std::pair<std::string, std::string> ApplySaveImport(bool es) {
+std::pair<std::string, std::string> ApplySaveImport(bool es, bool* applied = nullptr) {
     const fs::path staged = Home() / "save_import";
     if (!IsFile(staged / "ready")) return {};
     const fs::path root = SaveRoot(), from = staged / "root";
     const std::string where = ReadText(staged / "from.txt");
+    const std::string undo = ReadText(staged / "undo");  // (the import's copy this one gives back: Undo the import)
     int hunters = 0;
     fs::path backup;
     std::string error;
@@ -936,14 +1044,16 @@ std::pair<std::string, std::string> ApplySaveImport(bool es) {
             if (IsDir(src / "extdata")) CopyTree(src / "extdata", ExtDir(from, t));
         }
         if (titles == 0) throw Fail{"", es ? "no había nada preparado" : "nothing was staged"};
-        if (DescribeSave(root).valid) backup = Backup(root, "import");
+        if (DescribeSave(root).valid) backup = Backup(root, undo.empty() ? "import" : "undo");
         CopySave(from, root);
+        if (!undo.empty()) WriteText(Backups() / undo / kRestored, "");  // (not offered again)
         Log("save import applied in " + U(root) + (backup.empty() ? " (there was no save before)" : ", the old save kept in " + U(backup)));
     } catch (const Fail& f) {
         error = f.detail;
         Log("save import NOT applied, the save stays as it was: " + error);
     }
     DeleteTree(staged);
+    if (applied != nullptr) *applied = error.empty();
     if (!error.empty())
         return {es ? "NO SE IMPORTÓ LA PARTIDA" : "THE SAVE WASN'T IMPORTED",
                 (es ? "No se pudo traer la partida: " : "The save couldn't be brought in: ") + error + ".\n\n" +
@@ -954,6 +1064,9 @@ std::pair<std::string, std::string> ApplySaveImport(bool es) {
     const std::string kept = backup.empty() ? ""
                              : es           ? "\n\nLa partida que tenías quedó guardada en " + U(backup) + "."
                                             : "\n\nThe save you had is kept in " + U(backup) + ".";
+    if (!undo.empty())
+        return {es ? "IMPORTACIÓN DESHECHA" : "IMPORT UNDONE",
+                (es ? "Volvió la partida que tenías antes de importar (" + who + ")" : "The save you had before importing is back (" + who + ")") + "." + kept};
     return {es ? "PARTIDA IMPORTADA" : "SAVE IMPORTED",
             (es ? "Se trajo la partida (" + who + ")" : "The save was brought in (" + who + ")") +
                 (where.empty() ? "" : (es ? " desde " : " from ") + where) + ". " +
@@ -1882,7 +1995,7 @@ bool pc_files_action(const std::string& m) {
     if (m == "showLicenses") {
         const fs::path licenses = P(pc_paths().exe_dir) / "licenses";
         if (IsDir(licenses)) Explore(licenses, false);
-        else Notice("The licenses are in the licenses folder of the MH4U-PC zip.", "Las licencias están en la carpeta licenses del zip MH4U-PC.");
+        else Notice("The licenses are in the licenses folder of the MH4UHeavenfallPC zip.", "Las licencias están en la carpeta licenses del zip MH4UHeavenfallPC.");
         return true;
     }
     if (m == "showCheatImport") {
@@ -1917,6 +2030,10 @@ bool pc_files_action(const std::string& m) {
         PickFolder(ImportSave);
         return true;
     }
+    if (m == "showSaveUndo") {
+        std::thread(UndoImport).detach();
+        return true;
+    }
     if (m == "showSaveExport") {
         bool any = false;
         for (const char* t : TITLES) any |= IsFile(DataDir(SaveRoot(), t) / "system");
@@ -1942,4 +2059,99 @@ bool pc_files_action(const std::string& m) {
         return true;
     }
     return false;
+}
+
+// ---- the modes with no window and no game (pc_app.h pc_cli)
+namespace {
+
+// A line on the program's standard output, which a program of the window kind has only when it was started with it
+// redirected (an installer reading it) or from a console (attached to the parent's)
+void CliLine(const std::string& line) {
+    static HANDLE out = [] {
+        HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (h == nullptr || h == INVALID_HANDLE_VALUE) {
+            if (AttachConsole(ATTACH_PARENT_PROCESS))
+                h = CreateFileW(L"CONOUT$", GENERIC_WRITE, FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        }
+        return h;
+    }();
+    if (out == nullptr || out == INVALID_HANDLE_VALUE) return;
+    const std::string text = line + "\n";
+    DWORD wrote = 0;
+    WriteFile(out, text.data(), static_cast<DWORD>(text.size()), &wrote, nullptr);
+}
+void CliStage(const char* word, int percent) {
+    CliLine(std::string("@@stage ") + word);
+    CliLine("@@progress " + std::to_string(percent));
+}
+int CliError(const std::string& why, int code) {
+    CliLine("@@error " + OneLine(why));
+    return code;
+}
+
+// --import-save <folder>: the menu's Import save without its questions. The save in the folder is staged as the menu does,
+// then applied at once (nothing is running: the menu applies it at the next start), the save it replaces copied to
+// save_backups first (ApplySaveImport)
+int CliImportSave(const std::string& folder) {
+    const bool es = Spanish();
+    std::error_code ec;
+    if (!fs::is_directory(P(folder), ec))
+        return CliError(es ? "Esa carpeta no existe: " + folder : "That folder doesn't exist: " + folder, 1);
+    CliStage("find", 5);
+    std::string label;
+    const Refusal no = StageSave(folder, &label, {}, nullptr);
+    if (!no.title.empty()) return CliError(no.text, 1);
+    CliStage("copy", 50);
+    bool applied = false;
+    const auto done = ApplySaveImport(es, &applied);
+    if (!applied) return CliError(done.second.empty() ? (es ? "No se pudo importar la partida." : "The save couldn't be imported.") : done.second, 1);
+    CliStage("apply", 100);
+    return 0;
+}
+
+// --undo-import: Undo the import without its question (the same copy and rules as the menu's row)
+int CliUndoImport() {
+    const bool es = Spanish();
+    CliStage("find", 5);
+    const fs::path copy = UndoCopy();
+    if (copy.empty()) return CliError(es ? "No hay una importación que deshacer." : "There is no import to undo.", 1);
+    CliStage("copy", 50);
+    if (const std::string error = StageUndo(copy); !error.empty()) return CliError(error, 1);
+    bool applied = false;
+    const auto done = ApplySaveImport(es, &applied);
+    if (!applied) return CliError(done.second.empty() ? (es ? "No se pudo deshacer la importación." : "The import couldn't be undone.") : done.second, 1);
+    CliStage("apply", 100);
+    return 0;
+}
+
+}  // namespace
+
+bool pc_save_undo_available() {
+    static Uint64 read_at = 0;
+    static bool found = false;
+    const Uint64 now = SDL_GetTicks();
+    if (read_at == 0 || now - read_at > 3000) found = !UndoCopy().empty(), read_at = now;
+    return found;
+}
+
+int pc_cli(int argc, char** argv, void (*find_paths)()) {
+    for (int i = 1; i < argc; i++) {
+        const std::string arg = argv[i];
+        if (arg == "--version") {
+            CliLine(MH4U_APP_VERSION);
+            return 0;
+        }
+        if (arg == "--undo-import") {
+            find_paths();
+            app_settings_init(pc_paths().home);
+            return CliUndoImport();
+        }
+        if (arg == "--import-save") {
+            if (i + 1 >= argc || argv[i + 1][0] == '\0') return CliError("--import-save needs the folder with the save", 2);
+            find_paths();
+            app_settings_init(pc_paths().home);
+            return CliImportSave(argv[i + 1]);
+        }
+    }
+    return -1;
 }

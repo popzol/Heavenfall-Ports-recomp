@@ -32,6 +32,7 @@
 #include "pc_display.h"  // (MH4U for PC: its own rows, pc/settings_pc.inc)
 #include "pc_hdr.h"
 #include "settings_pc.h"
+#include "pc/pc_app.h"  // (heavenfall: Undo the import row)
 #endif
 #include <strings.h>
 
@@ -5018,6 +5019,9 @@ void rows_system_game_10(std::vector<Row>& r) {
     action(r, "save.folder", tr("Save folder"), []() { app_call_activity("showSaveFolder"); }, true, "savefolder");
     action(r, "save.import", tr("Import save"), []() { app_call_activity("showSaveImport"); }, true, "import");
     action(r, "save.export", tr("Export save"), []() { app_call_activity("showSaveExport"); }, true, "export");
+#ifndef __ANDROID__
+    pc_undo_import_row(r);  // heavenfall: Undo the import (the Android launcher has it in More)
+#endif
 #ifdef __ANDROID__
     action(r, "log.share", tr("Share log"), []() { app_call_activity("showShareLog"); }, true, "log");
 #else
