@@ -6,11 +6,11 @@
 //   <files>/heavenfall_options.json:
 //   {"format":1,"single_screen":true,"hud_size":100,"layered_gear":true,"jukebox":true,"cheats":false,
 //    "layered_by_rank":true,"rare_exchange":true,"jukebox_xx":true,"skip_intro":false,"quality_of_life":true,
-//    "caravan_in_hall":false,"scene_skip":true}
+//    "scene_skip":true}
 //
 // Single Screen Mode and the HUD size are in the mod itself: they need another version of it (a variant of the set,
 // applied by Home). The others (Layered Gear, its unlocking by rank, the Rare Materials Exchange, the Jukebox, MH XX's songs,
-// skipping the prologue, the quality-of-life options, the Caravan's quests in the Hall, skipping scenes, Cheats) are read by the game at its start from two small files in its
+// skipping the prologue, the quality-of-life options, skipping scenes, Cheats) are read by the game at its start from two small files in its
 // extra data that the Java side writes from this file (HeavenfallFlags.java). Each starts as Heavenfall Beta's installer has
 // it; the game turns off what depends on a switch that is off (needs(), which the page greys).
 #pragma once
@@ -43,14 +43,15 @@ struct Options {
     int hud_size = kHudDefault;  // kept while Single Screen is off: it has no effect then
     bool layered_gear = true, jukebox = true, cheats = false;
     bool layered_by_rank = true, rare_exchange = true, jukebox_xx = true, skip_intro = false, quality_of_life = true;
-    // Heavenfall's Caravan quests in the Hall (Mod Settings option 57, off-bit 0x40): off, as in the installer; Scene skip
-    // (58, off-bit 0x80): on
-    bool caravan_in_hall = false, scene_skip = true;
+    // Scene skip (Mod Settings option 58, off-bit 0x80): on. (The Caravan quests in the Hall are gone from this page: the
+    // game's Seamless Co-op row has them, off-bit 0x40 is reserved and a file that names "caravan_in_hall" is read as
+    // if it did not)
+    bool scene_skip = true;
     // the options the game reads at its start (all but Single Screen and the HUD size) are the same
     bool same_run_time(const Options& o) const {
         return layered_gear == o.layered_gear && jukebox == o.jukebox && cheats == o.cheats &&
                layered_by_rank == o.layered_by_rank && rare_exchange == o.rare_exchange && jukebox_xx == o.jukebox_xx &&
-               skip_intro == o.skip_intro && quality_of_life == o.quality_of_life && caravan_in_hall == o.caravan_in_hall &&
+               skip_intro == o.skip_intro && quality_of_life == o.quality_of_life &&
                scene_skip == o.scene_skip;
     }
     bool operator==(const Options& o) const {
@@ -153,10 +154,10 @@ inline std::string to_json(const Options& o) {
     std::snprintf(text, sizeof text,
                   "{\"format\":%d,\"single_screen\":%s,\"hud_size\":%d,\"layered_gear\":%s,\"jukebox\":%s,\"cheats\":%s,"
                   "\"layered_by_rank\":%s,\"rare_exchange\":%s,\"jukebox_xx\":%s,\"skip_intro\":%s,\"quality_of_life\":%s,"
-                  "\"caravan_in_hall\":%s,\"scene_skip\":%s}",
+                  "\"scene_skip\":%s}",
                   kFormat, json_bool(o.single_screen), o.hud_size, json_bool(o.layered_gear), json_bool(o.jukebox),
                   json_bool(o.cheats), json_bool(o.layered_by_rank), json_bool(o.rare_exchange), json_bool(o.jukebox_xx),
-                  json_bool(o.skip_intro), json_bool(o.quality_of_life), json_bool(o.caravan_in_hall),
+                  json_bool(o.skip_intro), json_bool(o.quality_of_life),
                   json_bool(o.scene_skip));
     return text;
 }
@@ -193,7 +194,6 @@ inline Options parse(const std::string& json) {
     flag("jukebox_xx", o.jukebox_xx);
     flag("skip_intro", o.skip_intro);
     flag("quality_of_life", o.quality_of_life);
-    flag("caravan_in_hall", o.caravan_in_hall);
     flag("scene_skip", o.scene_skip);
     const std::string hud = value_of(json, "hud_size");
     if (!hud.empty()) {

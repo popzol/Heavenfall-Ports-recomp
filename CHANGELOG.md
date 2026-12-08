@@ -7,7 +7,7 @@
 ### Unreleased
 
 - Texture packs made for the game's update now sharpen Heavenfall's letters too.
-- Heavenfall's page has two new switches: Caravan quests in the Hall (off by default) and Skip scenes (on).
+- Heavenfall's page has a new switch: Skip scenes (on).
 - Mipmaps, in Graphics (on): far textures are drawn from the game's own smaller copies.
 - Grass, in Graphics under Effects (on): turn it off to skip the grass fields on weak phones.
 - Sync small monsters, in Multiplayer (off by default): in a quest, everyone sees the same small monsters.
@@ -870,7 +870,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 ### Sin publicar
 
 - Los packs de texturas hechos para la actualización del juego ahora también afinan las letras de Heavenfall.
-- La página de Heavenfall tiene dos interruptores nuevos: Misiones de la Caravana en el Hall (desactivado por defecto) y Saltar escenas (activado).
+- La página de Heavenfall tiene un interruptor nuevo: Saltar escenas (activado).
 - Mipmaps, en Gráficos (activado): las texturas lejanas se dibujan con las copias más pequeñas del propio juego.
 - Hierba, en Gráficos, en Efectos (activada): desactívala para no dibujar los campos de hierba en teléfonos flojos.
 - Sincronizar monstruos chicos, en Multijugador (desactivado): en una misión, todos ven los mismos monstruos chicos.
