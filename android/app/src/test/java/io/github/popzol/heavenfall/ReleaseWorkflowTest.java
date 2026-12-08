@@ -39,7 +39,12 @@ public class ReleaseWorkflowTest {
         assertTrue(build.contains("contents: read"));
         assertFalse("the build job writes no key", build.contains("base64 -d") || build.contains("> android/keystore.properties"));
         assertTrue(release.contains("environment: release"));
-        assertTrue(release.contains("needs: build"));
+        assertTrue(release.contains("needs: [build, pc]"));
+        String pc = job(all, "pc");
+        assertFalse("the PC job sees no secret", pc.contains("secrets."));
+        assertTrue(pc.contains("contents: read"));
+        assertTrue("the PC job is gated by the tag too", pc.contains("heavenfall/VERSION"));
+        assertFalse("the PC job signs and publishes nothing", pc.contains("gh release") || pc.contains("environment:"));
         assertTrue(release.contains("git merge-base --is-ancestor \"$GITHUB_SHA\" origin/main"));
         for (String building : new String[] {"gradlew", "build_apk", "build_sdl3", "pip install", "run_tests"}) {
             assertFalse("the release job builds nothing: " + building, release.contains(building));
@@ -67,6 +72,28 @@ public class ReleaseWorkflowTest {
         assertTrue("attached", release.contains("gh release create \"$TAG\" Heavenfall-android.apk "
                 + "Heavenfall-android.apk.sha256 " + BuildInfo.ASSET_NAME));
         assertTrue("the Python test of the asset maker runs", all.contains("python -m unittest discover -s heavenfall/tools"));
+    }
+
+    /**
+     * Catches a release without the PC zip, one whose legacy release file is not under the repository's old name (the
+     * installed APKs 1.1.x would refuse every address in it: ReleaseRules.urlOk), a release file attached under another
+     * name, and a toolchain downloaded without its SHA-256 pinned.
+     */
+    @Test
+    public void thePcZipAndBothReleaseFilesAreInOneRelease() {
+        String all = workflow();
+        String pc = job(all, "pc");
+        String release = job(all, "release");
+        assertTrue(pc.contains("PACK=1 bash scripts/build_pc.sh"));
+        assertTrue("llvm-mingw pinned by SHA-256", pc.matches("(?s).*20241217.*\\$expected = '[0-9a-f]{64}'.*"));
+        assertTrue(pc.contains("MH4UHeavenfallPC-windows.zip.sha256"));
+        assertTrue(release.contains("--legacy-repository popzol/heavenfall-recomp-android "
+                + "--legacy-out Heavenfall-android-release.json"));
+        assertTrue(release.contains("--out Heavenfall-release.json"));
+        assertTrue("the release carries the PC zip and both release files", release.contains(
+                "MH4UHeavenfallPC-windows.zip MH4UHeavenfallPC-windows.zip.sha256 \\\n"
+                + "            Heavenfall-release.json Heavenfall-android-release.json"));
+        assertTrue(release.contains("sha256sum -c MH4UHeavenfallPC-windows.zip.sha256"));
     }
 
     /** Catches an action, a Python package or the Gradle wrapper that can change under the same name. */
