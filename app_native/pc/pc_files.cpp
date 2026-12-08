@@ -2109,6 +2109,21 @@ int CliImportSave(const std::string& folder) {
     return 0;
 }
 
+// --undo-import: Undo the import without its question (the same copy and rules as the menu's row)
+int CliUndoImport() {
+    const bool es = Spanish();
+    CliStage("find", 5);
+    const fs::path copy = UndoCopy();
+    if (copy.empty()) return CliError(es ? "No hay una importación que deshacer." : "There is no import to undo.", 1);
+    CliStage("copy", 50);
+    if (const std::string error = StageUndo(copy); !error.empty()) return CliError(error, 1);
+    bool applied = false;
+    const auto done = ApplySaveImport(es, &applied);
+    if (!applied) return CliError(done.second.empty() ? (es ? "No se pudo deshacer la importación." : "The import couldn't be undone.") : done.second, 1);
+    CliStage("apply", 100);
+    return 0;
+}
+
 }  // namespace
 
 bool pc_save_undo_available() {
@@ -2125,6 +2140,11 @@ int pc_cli(int argc, char** argv, void (*find_paths)()) {
         if (arg == "--version") {
             CliLine(MH4U_APP_VERSION);
             return 0;
+        }
+        if (arg == "--undo-import") {
+            find_paths();
+            app_settings_init(pc_paths().home);
+            return CliUndoImport();
         }
         if (arg == "--import-save") {
             if (i + 1 >= argc || argv[i + 1][0] == '\0') return CliError("--import-save needs the folder with the save", 2);

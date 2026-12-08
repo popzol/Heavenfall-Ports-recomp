@@ -78,6 +78,7 @@ std::vector<std::pair<std::string, std::string>> pc_files_before_game(const std:
 //   --version             the program's version
 //   --import-save <dir>   Import save without its questions: the save in <dir> (the folders the menu accepts) in place of
 //                         the current one, which is copied to save_backups first
+//   --undo-import         Undo the import without its question: the newest save_backups copy an import kept comes back
 int pc_cli(int argc, char** argv, void (*find_paths)());
 // Undo the import (System, Your game): true while a copy an import kept can be given back
 bool pc_save_undo_available();
