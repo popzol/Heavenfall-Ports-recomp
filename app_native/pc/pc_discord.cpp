@@ -369,6 +369,7 @@ void make_activity() {
 }  // namespace
 
 void pc_discord_start() {
+    if (!kPcDiscordAvailable) return;  // heavenfall: off (pc_discord.h)
     if (g_started) return;
     g_started = true;
     const char* env = std::getenv("MH4U_LOG_DISCORD");

@@ -1,4 +1,4 @@
-# MH4U for PC (Windows x64): MH4U.exe, included by ../CMakeLists.txt when the target isn't Android. The same app as the
+# MH4U for PC (Windows x64): MH4UHeavenfallPC.exe, included by ../CMakeLists.txt when the target isn't Android. The same app as the
 # Android one's libmain.so: the native runtime (mh4n, with its app modules: SDL3 audio, input), the app's shared sources
 # (the settings, the touch controls, the controllers and the keyboard...) and the PC's own parts in this folder: the
 # program's main (pc_main.cpp), the game folder screen (pc_launcher.cpp), the screens drawn with SDL's renderer
@@ -7,7 +7,7 @@
 #
 #   cmake -S app_native -B <build> -G Ninja -DMH4N_DIR=<mh4n> -DSDL3_DIR=<SDL3 for Windows>/lib/cmake/SDL3
 #         -DMH4U_PC_CODE_ID=<mh4n tools/build_game.py --print-id --pc> (llvm-mingw's clang: scripts/build_pc.sh)
-set(MH4U_PC_CODE_ID "" CACHE STRING "the code library id MH4U.exe runs with (mh4n tools/build_game.py --print-id --pc)")
+set(MH4U_PC_CODE_ID "" CACHE STRING "the code library id MH4UHeavenfallPC.exe runs with (mh4n tools/build_game.py --print-id --pc)")
 if(NOT MH4U_PC_CODE_ID MATCHES "^[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$")
   message(FATAL_ERROR "MH4U_PC_CODE_ID is '${MH4U_PC_CODE_ID}': give it mh4n's tools/build_game.py --print-id --pc")
 endif()
@@ -58,9 +58,9 @@ target_link_libraries(MH4U PRIVATE mh4n::app mh4n_imgui SDL3::SDL3 ws2_32 iphlpa
 # libc++ and the C runtime inside the program (only SDL3.dll beside it), and a bigger stack for the main thread
 target_link_options(MH4U PRIVATE -static -Wl,--stack,8388608)
 # (beside the runtime's own programs: <build>/bin)
-set_target_properties(MH4U PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set_target_properties(MH4U PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin" OUTPUT_NAME MH4UHeavenfallPC)
 
-# MH4U.exe's icon (pc/MH4U.ico: the Android app's launcher icon) and version (pc/MH4U.rc): app_version.h's
+# MH4UHeavenfallPC.exe's icon (pc/MH4U.ico: the Android app's launcher icon) and version (pc/MH4U.rc): app_version.h's
 # MH4U_APP_VERSION and its numbers, 1.0.1.1 -> 1,0,1,1, unquoted (MH4U.rc makes the text a string). The release's flags
 # (optimised, ThinLTO, stripped) are scripts/build_pc.sh's TYPE.
 file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/app_version.h MH4U_VERSION_LINE REGEX "^#define MH4U_APP_VERSION ")
@@ -74,7 +74,7 @@ set_source_files_properties(pc/MH4U.rc PROPERTIES
                             COMPILE_DEFINITIONS "MH4U_RC_NUMBERS=${MH4U_RC_NUMBERS};MH4U_RC_TEXT=${MH4U_VERSION}"
                             OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/pc/MH4U.ico;${CMAKE_CURRENT_SOURCE_DIR}/pc/MH4U.manifest")
 
-# zigcc.exe, beside MH4U.exe: Zig's C compiler for the builder (pc/zigcc.c; pc_builder.cpp gives it to mh4n's
+# zigcc.exe, beside MH4UHeavenfallPC.exe: Zig's C compiler for the builder (pc/zigcc.c; pc_builder.cpp gives it to mh4n's
 # tools/pc_build.py as build_game.py's --cc). A console program of its own, with nothing of the app in it
 add_executable(zigcc pc/zigcc.c)
 target_compile_definitions(zigcc PRIVATE UNICODE _UNICODE)

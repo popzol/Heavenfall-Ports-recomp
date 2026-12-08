@@ -1,11 +1,11 @@
-// MH4U for PC: the game's code library made inside MH4U.exe (pc_builder.h), the Android app's on-phone builder for
+// MH4U for PC: the game's code library made inside MH4UHeavenfallPC.exe (pc_builder.h), the Android app's on-phone builder for
 // Windows, as MHGU for PC's runtime/pc_builder.c (whose downloads, unpacking, job and resume this follows). The player's
 // own game and update in the game folder become mh4u_code_native.dll and its .id beside them, with no Python or compiler
 // of their own: the first time, it downloads them from their official sources and checks each one against its SHA-256
 // (python.org's embeddable Python for Windows; Zig, a C compiler, from PyPI's ziglang wheel, or from ziglang.org when PyPI
 // can't be reached) and keeps them in builder\ beside the settings. Never anything of the game. Then mh4n's
-// tools/pc_build.py (tools/build_game.py --pc, with Zig through zigcc.exe beside MH4U.exe), from builder_tools.zip beside
-// MH4U.exe, runs in a process of its own: below normal priority, all the processor's cores but one, in a job object that
+// tools/pc_build.py (tools/build_game.py --pc, with Zig through zigcc.exe beside MH4UHeavenfallPC.exe), from builder_tools.zip beside
+// MH4UHeavenfallPC.exe, runs in a process of its own: below normal priority, all the processor's cores but one, in a job object that
 // ends it and its compilers with Cancel or with this program. Its "@@" lines move the stages; builder_log.txt keeps all
 // of it.
 //
@@ -692,7 +692,7 @@ Result install_tool(const Tool* t) {
     return r;
 }
 
-// builder_tools.zip beside MH4U.exe (mh4n's tools/ and config/, the very ones this program was built from) into
+// builder_tools.zip beside MH4UHeavenfallPC.exe (mh4n's tools/ and config/, the very ones this program was built from) into
 // builder\scripts, again whenever it changes
 Result install_scripts() {
     Result r;
@@ -701,7 +701,7 @@ Result install_scripts() {
     wjoin(zig_cc, MAX_PATH, g_exe_dir, L"zigcc.exe");
     WIN32_FILE_ATTRIBUTE_DATA a;
     if (!GetFileAttributesExW(zip, GetFileExInfoStandard, &a) || !exists(zig_cc)) {
-        why(&r, "builder_tools.zip or zigcc.exe is not beside MH4U.exe: unzip all of the program's zip again");
+        why(&r, "builder_tools.zip or zigcc.exe is not beside MH4UHeavenfallPC.exe: unzip all of the program's zip again");
         return r;
     }
     char stamp[200], text[200];
@@ -988,7 +988,7 @@ void finish(int status, const char* stage, const char* text, int jobs) {
 }
 
 // Before anything is downloaded or built: the room the tools still missing and the work folder need, on the disk of the
-// builder's folder (beside MH4U.exe and its settings, never the system's temporary folder)
+// builder's folder (beside MH4UHeavenfallPC.exe and its settings, never the system's temporary folder)
 Result room_check() {
     Result r;
     int64_t need = 0;

@@ -1,7 +1,7 @@
 #!/bin/bash
-# Builds MH4U for PC from this tree: MH4U.exe (Windows x64) with llvm-mingw, its builder's zigcc.exe, and the program's
-# folder as a player unpacks it, build/pc/MH4U (app_native/pc/make_folder.sh); with PACK=1 also the release's zip,
-# build/pc/MH4U-PC-<version>.zip, and its .sha256. SDL 3.4.18 is built from its release the first time (build/sdl3-win).
+# Builds MH4U for PC from this tree: MH4UHeavenfallPC.exe (Windows x64) with llvm-mingw, its builder's zigcc.exe, and the program's
+# folder as a player unpacks it, build/pc/MH4UHeavenfallPC (app_native/pc/make_folder.sh); with PACK=1 also the release's zip,
+# build/pc/MH4UHeavenfallPC-windows.zip, and its .sha256. SDL 3.4.18 is built from its release the first time (build/sdl3-win).
 #
 #   bash scripts/build_pc.sh            (in Git Bash on Windows)
 #   PACK=1 bash scripts/build_pc.sh

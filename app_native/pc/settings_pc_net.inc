@@ -30,7 +30,7 @@ void pc_switch(std::vector<Row>& r, const char* id, const char* en, const char* 
 }
 
 // ---- Multiplayer > Discord (1.0.2: the last page, after How to play online, as MHGU for PC's)
-MENU_PAGE("multiplayer/discord", "Discord", "multiplayer", 100, {}, [](Row& r) {
+MENU_PAGE("multiplayer/discord", "Discord", "multiplayer", 100, []() { return kPcDiscordAvailable; }, [](Row& r) {  // heavenfall: hidden while off
     r.value = tr(app_setting_bool("Discord", "RichPresence", true) ? "On" : "Off");
     r.help = en_es("What you are doing, on your Discord profile, while the Discord app is open on this PC.",
                    "Lo que estás haciendo, en tu perfil de Discord, mientras la app de Discord está abierta en esta PC.");

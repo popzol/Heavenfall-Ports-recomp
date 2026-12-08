@@ -4,7 +4,7 @@
 #define MH4U_APP_VERSION "1.1.2"
 // The app's name, as the credits, the settings' files and the chat say it
 #ifdef _WIN32
-#define MH4U_APP_NAME "MH4U for PC"
+#define MH4U_APP_NAME "MH4U Heavenfall PC"
 #else
 #define MH4U_APP_NAME "Heavenfall"
 #endif

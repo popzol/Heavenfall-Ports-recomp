@@ -200,8 +200,8 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
         f.problem = (f.library_id.empty()
                          ? say("This mh4u_code_native.dll has no id: it was made with an older version of the tool.",
                                "Esta mh4u_code_native.dll no tiene id: se hizo con una versión anterior de la herramienta.")
-                         : say("This mh4u_code_native.dll is for another version of MH4U for PC (or for Android).",
-                               "Esta mh4u_code_native.dll es de otra versión de MH4U para PC (o de Android).")) + how;
+                         : say("This mh4u_code_native.dll is for another version of MH4U Heavenfall PC (or for Android).",
+                               "Esta mh4u_code_native.dll es de otra versión de MH4U Heavenfall PC (o de Android).")) + how;
         std::fprintf(stderr, "[app] code library %s: id '%s', this program wants '%s'\n", f.library.c_str(),
                      f.library_id.c_str(), MH4U_PC_CODE_ID);
         return f;
@@ -354,9 +354,9 @@ std::string StatusLine(const PcbJob& j) {
 const char* FailureText(const char* stage) {
     const std::string s = stage;
     if (s == "space")
-        return T("There isn't enough free space on the disk where MH4U is. Free some (it needs about 1.5 GB while it builds) "
+        return T("There isn't enough free space on the disk where MH4U Heavenfall PC is. Free some (it needs about 1.5 GB while it builds) "
                  "and try again: it goes on from where it stopped.",
-                 "No hay espacio suficiente en el disco donde está MH4U. Libera espacio (hacen falta unos 1,5 GB mientras crea) "
+                 "No hay espacio suficiente en el disco donde está MH4U Heavenfall PC. Libera espacio (hacen falta unos 1,5 GB mientras crea) "
                  "y vuelve a intentarlo: sigue desde donde quedó.");
     if (s == "download")
         return T("The tools couldn't be downloaded. Check the internet connection and try again: the download goes on from "
@@ -368,10 +368,10 @@ const char* FailureText(const char* stage) {
                  "los dos están bloqueados, sirve otra red u otro DNS (como 1.1.1.1), o crear el código del juego a mano "
                  "(Abrir la guía).");
     if (s == "tools")
-        return T("The builder's files that came with MH4U are missing or don't match it (builder_tools.zip, zigcc.exe). "
-                 "Unzip the whole MH4U-PC zip again over this folder.",
-                 "Faltan los archivos del creador que vienen con MH4U, o no coinciden con él (builder_tools.zip, zigcc.exe). "
-                 "Vuelve a descomprimir todo el zip MH4U-PC sobre esta carpeta.");
+        return T("The builder's files that came with MH4U Heavenfall PC are missing or don't match it (builder_tools.zip, zigcc.exe). "
+                 "Unzip the whole MH4UHeavenfallPC zip again over this folder.",
+                 "Faltan los archivos del creador que vienen con MH4U Heavenfall PC, o no coinciden con él (builder_tools.zip, zigcc.exe). "
+                 "Vuelve a descomprimir todo el zip MH4UHeavenfallPC sobre esta carpeta.");
     if (s == "dest")
         return T("The game folder can't be written. Choose a folder you can write in (not in Program Files).",
                  "No se puede escribir en la carpeta del juego. Elige una carpeta en la que puedas escribir (no dentro de "
@@ -388,16 +388,16 @@ const char* FailureText(const char* stage) {
                  "La PC se quedó sin memoria. Cierra otros programas y vuelve a intentarlo: sigue desde donde quedó, con menos "
                  "compiladores.");
     if (s == "start")
-        return T("The builder's Python couldn't start. Your antivirus may have blocked or removed it: allow MH4U's builder "
+        return T("The builder's Python couldn't start. Your antivirus may have blocked or removed it: allow MH4U Heavenfall PC's builder "
                  "folder, or Start over and delete the tools, and try again.",
                  "El Python del creador no pudo arrancar. Puede que tu antivirus lo haya bloqueado o borrado: permite la "
-                 "carpeta builder de MH4U, o Empezar de cero y borrar las herramientas, y vuelve a intentarlo.");
+                 "carpeta builder de MH4U Heavenfall PC, o Empezar de cero y borrar las herramientas, y vuelve a intentarlo.");
     if (s == "recompile" || s == "shaders" || s == "compile" || s == "link")
         return T("The tool failed while building the code. Try again: it goes on from where it stopped. If your antivirus "
-                 "removed zig.exe, allow MH4U's builder folder. If it fails again, share builder_log.txt (beside MH4U.exe).",
+                 "removed zig.exe, allow MH4U Heavenfall PC's builder folder. If it fails again, share builder_log.txt (beside MH4UHeavenfallPC.exe).",
                  "La herramienta falló al crear el código. Vuelve a intentarlo: sigue desde donde quedó. Si tu antivirus "
-                 "borró zig.exe, permite la carpeta builder de MH4U. Si vuelve a fallar, comparte builder_log.txt (junto a "
-                 "MH4U.exe).");
+                 "borró zig.exe, permite la carpeta builder de MH4U Heavenfall PC. Si vuelve a fallar, comparte builder_log.txt (junto a "
+                 "MH4UHeavenfallPC.exe).");
     if (s == "install")
         return T("The game code couldn't be put in the game folder. Close the game if it is open in another window, check "
                  "the space and the access to the folder, and try again.",
@@ -450,7 +450,7 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
     pcb_init();
     float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
     if (scale < 1.f) scale = 1.f;
-    SDL_Window* win = SDL_CreateWindow(T("MH4U - Game folder", "MH4U - Carpeta del juego"), static_cast<int>(940 * scale),
+    SDL_Window* win = SDL_CreateWindow(T("MH4U Heavenfall PC - Game folder", "MH4U Heavenfall PC - Carpeta del juego"), static_cast<int>(940 * scale),
                                        static_cast<int>(660 * scale), SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE);
     if (win == nullptr) {
         std::fprintf(stderr, "[app] the game folder screen: no window (%s)\n", SDL_GetError());
@@ -643,8 +643,8 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
         dl->AddRectFilled(ImVec2(vp->Pos.x, vp->Pos.y + band + 3 * scale), ImVec2(vp->Pos.x + W, vp->Pos.y + band + 5 * scale),
                           GREEN_RULE);
         dl->AddText(ImVec2(vp->Pos.x + pad, vp->Pos.y + (band - fsz) * .5f), GOLD,
-                    page ? T("MH4U: BUILD THE GAME CODE", "MH4U: CREAR EL CÓDIGO DEL JUEGO")
-                         : T("MH4U: YOUR GAME FOLDER", "MH4U: TU CARPETA DEL JUEGO"));
+                    page ? T("MH4U HEAVENFALL PC: BUILD THE GAME CODE", "MH4U HEAVENFALL PC: CREAR EL CÓDIGO DEL JUEGO")
+                         : T("MH4U HEAVENFALL PC: YOUR GAME FOLDER", "MH4U HEAVENFALL PC: TU CARPETA DEL JUEGO"));
         const float bh = fsz * 2.2f, by = vp->Size.y - pad - bh;
         if (!page) {
             ImGui::SetCursorPos(ImVec2(pad, band + pad));
@@ -853,10 +853,10 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
                 : done                          ? std::string(T("The game code is ready.", "El código del juego está listo."))
                 : f.base.empty() || f.update.empty()
                     ? std::string(T("The game or its update is missing from the folder.", "Falta el juego o su actualización en la carpeta."))
-                : !info.scripts_ok ? std::string(T("builder_tools.zip or zigcc.exe is missing beside MH4U.exe: unzip the whole "
-                                                   "MH4U-PC zip again.",
-                                                   "Falta builder_tools.zip o zigcc.exe junto a MH4U.exe: vuelve a descomprimir "
-                                                   "todo el zip MH4U-PC."))
+                : !info.scripts_ok ? std::string(T("builder_tools.zip or zigcc.exe is missing beside MH4UHeavenfallPC.exe: unzip the whole "
+                                                   "MH4UHeavenfallPC zip again.",
+                                                   "Falta builder_tools.zip o zigcc.exe junto a MH4UHeavenfallPC.exe: vuelve a descomprimir "
+                                                   "todo el zip MH4UHeavenfallPC."))
                 : f.problem.empty() ? std::string(T("The game code here is up to date. Build again makes it anew.",
                                                     "El código del juego de esta carpeta está al día. Crear de nuevo lo vuelve "
                                                     "a crear."))
@@ -1026,7 +1026,7 @@ int pc_message_screen(const std::string& title, const std::string& text, const s
     g_es = es;
     float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
     if (scale < 1.f) scale = 1.f;
-    SDL_Window* win = SDL_CreateWindow("MH4U", static_cast<int>(900 * scale), static_cast<int>(560 * scale),
+    SDL_Window* win = SDL_CreateWindow(kPcTitle, static_cast<int>(900 * scale), static_cast<int>(560 * scale),
                                        SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (win == nullptr) return -1;
     if (const char* at = SDL_getenv("MH4U_WINDOW_AT"); at != nullptr && *at != 0) {  // (the display the game was on)

@@ -10,7 +10,17 @@ void pc_log_row(std::vector<Row>& r) {
                         "Abre la carpeta con log.txt, el registro del juego, para mandárselo a quien te ayude con un problema.");
 }
 
-// System > Game code: the builder of MH4U.exe (pc/pc_builder.cpp, its page on the game folder screen)
+// System > Your game: Undo the import, under Export save, while an import kept the save it replaced (pc_files.cpp)
+void pc_undo_import_row(std::vector<Row>& r) {
+    if (!pc_save_undo_available()) return;
+    action(r, "save.undo", say("Undo the import", "Deshacer la importación"), []() { app_call_activity("showSaveUndo"); }, true, "undo");
+    r.back().help = say("Brings back the save you had before the last Import save: the current one is kept in save_backups, and "
+                        "the game restarts.",
+                        "Devuelve la partida que tenías antes de la última importación: la actual queda guardada en save_backups, y "
+                        "el juego se reinicia.");
+}
+
+// System > Game code: the builder of MH4UHeavenfallPC.exe (pc/pc_builder.cpp, its page on the game folder screen)
 const char* pc_build_help() {
     return say("Makes the game code (mh4u_code_native.dll) again on this PC, from your own game and update in the game "
                "folder, with the code mods that are on: the game asks first, closes and opens its builder. The first time "
@@ -22,11 +32,11 @@ const char* pc_build_help() {
                "10 a 40 minutos, según la PC. Guarda la partida antes.");
 }
 
-// Credits & Licenses: the licenses folder that comes in the MH4U-PC zip, beside MH4U.exe
+// Credits & Licenses: the licenses folder that comes in the MH4UHeavenfallPC zip, beside MH4UHeavenfallPC.exe
 const char* pc_licenses_help() {
-    return say("Opens the licenses folder beside MH4U.exe: the licenses of the software this program is made with, and "
+    return say("Opens the licenses folder beside MH4UHeavenfallPC.exe: the licenses of the software this program is made with, and "
                "this program's own with its additional terms.",
-               "Abre la carpeta licenses junto a MH4U.exe: las licencias del software con que está hecho este programa, y "
+               "Abre la carpeta licenses junto a MH4UHeavenfallPC.exe: las licencias del software con que está hecho este programa, y "
                "la de este programa con sus términos adicionales.");
 }
 
