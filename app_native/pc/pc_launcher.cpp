@@ -904,8 +904,8 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
             }
             ImGui::SameLine(pad * (slot + 1) + bw * slot);
             if (Button(T("Open the guide", "Abrir la guía"), ImVec2(bw, bh), false)) {
-                const char* url = g_es ? "https://github.com/khorne-hub/4u-native/blob/main/README.es.md"
-                                       : "https://github.com/khorne-hub/4u-native#readme";
+                const char* url = g_es ? "https://github.com/popzol/Heavenfall-Ports-recomp/blob/main/README.es.md"
+                                       : "https://github.com/popzol/Heavenfall-Ports-recomp#readme";
                 if (!SDL_OpenURL(url)) std::fprintf(stderr, "[app] the browser didn't open: %s\n", url);
             }
             slot++;
