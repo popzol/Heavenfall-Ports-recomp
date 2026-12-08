@@ -8,7 +8,7 @@ is not the official version of 4u-native. It is not made or endorsed by khorne-h
 (MH4U-GPL-3.0.txt) and its additional terms (MH4U-ADDITIONAL-TERMS.txt) are kept as they are.
 
 This version's downloads and its complete source code are only at
-https://github.com/popzol/heavenfall-recomp-android
+https://github.com/popzol/Heavenfall-Ports-recomp
 
 ----------------------------------------------------------------------------------------------------------------------
 
@@ -23,4 +23,4 @@ Los créditos de la original, su licencia (MH4U-GPL-3.0.txt) y sus términos adi
 conservan tal cual.
 
 Las descargas de esta versión y su código fuente completo están solo en
-https://github.com/popzol/heavenfall-recomp-android
+https://github.com/popzol/Heavenfall-Ports-recomp

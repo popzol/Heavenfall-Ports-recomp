@@ -95,7 +95,7 @@ El código del juego se queda en tu teléfono: no lo compartas nunca.
 - **Versiones de prueba:** la de depuración se llama "Heavenfall test", con identificador
   `io.github.popzol.heavenfall.test`, así que una versión de prueba nunca reemplaza tu instalación.
 - **Versiones publicadas:** `Heavenfall-android.apk` y su suma `Heavenfall-android.apk.sha256`, en las
-  [Releases](https://github.com/popzol/heavenfall-recomp-android/releases) de este repositorio. Todas están firmadas con la
+  [Releases](https://github.com/popzol/Heavenfall-Ports-recomp/releases) de este repositorio. Todas están firmadas con la
   misma clave. Para revisar el archivo en una PC: `sha256sum -c Heavenfall-android.apk.sha256`.
 - **Versión:** `heavenfall/VERSION` es la versión de la app (`versionName`; `versionCode` crece con ella). El archivo
   `VERSION` es el de 4u-native, nombra el motor, y se queda como está.

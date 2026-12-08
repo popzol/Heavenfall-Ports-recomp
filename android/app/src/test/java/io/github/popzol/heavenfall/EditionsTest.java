@@ -14,10 +14,10 @@ public class EditionsTest {
     @Test
     public void sampleFileHasTheContractsValues() {
         Editions t = Support.editions();
-        assertEquals("popzol/heavenfall-recomp-android", t.app().repository);
+        assertEquals("popzol/Heavenfall-Ports-recomp", t.app().repository);
         assertEquals("Heavenfall-android.apk", t.app().apk);
-        assertEquals("Heavenfall-android-release.json", t.app().releaseFile);
-        assertEquals("https://github.com/popzol/heavenfall-recomp-android/releases/latest/download/Heavenfall-android-release.json",
+        assertEquals("Heavenfall-release.json", t.app().releaseFile);
+        assertEquals("https://github.com/popzol/Heavenfall-Ports-recomp/releases/latest/download/Heavenfall-release.json",
                 t.app().releaseFileUrl());
         assertEquals(1, t.list().size());
         Editions.Edition e = t.byId("heavenfall_beta");
@@ -43,7 +43,7 @@ public class EditionsTest {
     }
 
     /** A table of the shipped file's shape, in a fixed text the broken variants below are cut from. */
-    private static final String SAMPLE = "{\"format\": 1, \"app\": {\"repository\": \"popzol/heavenfall-recomp-android\", "
+    private static final String SAMPLE = "{\"format\": 1, \"app\": {\"repository\": \"popzol/Heavenfall-Ports-recomp\", "
             + "\"apk\": \"Heavenfall-android.apk\", \"release_file\": \"Heavenfall-android-release.json\"}, "
             + "\"editions\": [{\"id\": \"heavenfall_beta\", \"name\": \"Heavenfall Beta\", "
             + "\"repository\": \"popzol/4u-heavenfall-mod-beta\", \"title\": \"0004000000126300\", "
@@ -74,8 +74,8 @@ public class EditionsTest {
         refused("[]");
         refused(with("\"format\": 1", "\"format\": 2"));
         refused(with("\"format\": 1,", ""));
-        refused(with("popzol/heavenfall-recomp-android", "popzol"));
-        refused(with("popzol/heavenfall-recomp-android", "https://github.com/popzol/x"));
+        refused(with("popzol/Heavenfall-Ports-recomp", "popzol"));
+        refused(with("popzol/Heavenfall-Ports-recomp", "https://github.com/popzol/x"));
         refused(with("Heavenfall-android.apk", "../Heavenfall-android.apk"));
         refused(with("0004000000126300", "00040000001263"));
         refused(with("\"editions\": [", "\"editions\": [] , \"x\": ["));

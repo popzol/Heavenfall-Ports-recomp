@@ -87,7 +87,7 @@ The game's code stays on your phone: never share it.
 - **Test builds:** the debug build is "Heavenfall test", application id `io.github.popzol.heavenfall.test`, so a test
   build never replaces your install.
 - **Releases:** `Heavenfall-android.apk` and its checksum `Heavenfall-android.apk.sha256`, in this repository's
-  [Releases](https://github.com/popzol/heavenfall-recomp-android/releases). Every release is signed with the same key.
+  [Releases](https://github.com/popzol/Heavenfall-Ports-recomp/releases). Every release is signed with the same key.
   To check the file on a PC: `sha256sum -c Heavenfall-android.apk.sha256`.
 - **Version:** `heavenfall/VERSION` is the app's version (`versionName`; `versionCode` grows with it). The file `VERSION`
   is 4u-native's, names the engine, and stays as it is.
