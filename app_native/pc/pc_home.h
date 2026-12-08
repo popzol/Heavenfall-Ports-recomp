@@ -24,6 +24,8 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -265,3 +267,15 @@ int mount(const MountArgs& args, const Places& p, const std::string& base, const
           const std::string& app_version, LineReport& report);
 
 }  // namespace hfhome
+
+// ---- the start screen (pc_launcher.cpp): the start's work with no button, a line and a bar in a window of its own
+struct PcStartView {
+    std::string line;       // what is going on, in the player's language
+    int permille = -1;      // the bar, 0..1000 (-1: none yet)
+    bool building = false;  // the code library is being built: the line and the bar are the builder's (pcb_snapshot)
+    std::string note;       // a failure said under the line (the game goes on after it)
+};
+// `step` is called every frame on the main thread and fills the view; the screen ends when it returns true. The window
+// shows only when the work takes longer than a moment. Closing it calls `cancel` once and waits for `step` to end: false
+// then (the program ends).
+bool pc_start_screen(bool es, const std::function<bool(PcStartView*)>& step, const std::function<void()>& cancel);
