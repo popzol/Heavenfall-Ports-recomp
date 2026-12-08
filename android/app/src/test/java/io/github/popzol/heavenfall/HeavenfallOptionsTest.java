@@ -26,10 +26,10 @@ public class HeavenfallOptionsTest {
 
     /**
      * The installer's switches at their defaults (by rank, the Exchange, MH XX's songs, the quality-of-life options and Scene
-     * skip on; the prologue's skip and the Caravan quests in the Hall off).
+     * skip on; the prologue's skip off).
      */
     private static HeavenfallOptions options(boolean single, int hud, boolean layered, boolean jukebox, boolean cheats) {
-        return new HeavenfallOptions(single, hud, layered, jukebox, cheats, true, true, true, false, true, false, true);
+        return new HeavenfallOptions(single, hud, layered, jukebox, cheats, true, true, true, false, true, true);
     }
 
     /**
@@ -50,7 +50,6 @@ public class HeavenfallOptionsTest {
         assertTrue(d.jukeboxXx);
         assertFalse(d.skipIntro);
         assertTrue(d.qualityOfLife);
-        assertFalse("Heavenfall's Caravan quests in the Hall start off, as in the installer", d.caravanInHall);
         assertTrue("Scene skip starts on", d.sceneSkip);
         assertEquals("the default mod is the default options' variant", Variants.DEFAULT, d.variant());
     }
@@ -63,7 +62,7 @@ public class HeavenfallOptionsTest {
         for (int i = 0; i < base.length; i++) {
             boolean[] v = base.clone();
             v[i] = !v[i];
-            HeavenfallOptions o = new HeavenfallOptions(v[0], 100, v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]);
+            HeavenfallOptions o = new HeavenfallOptions(v[0], 100, v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]);
             assertArrayEquals(HeavenfallOptions.SWITCH_KEYS[i], v, o.switches());
             HeavenfallOptions.write(file, o);
             assertEquals(HeavenfallOptions.SWITCH_KEYS[i], o, HeavenfallOptions.read(file));
@@ -90,17 +89,18 @@ public class HeavenfallOptionsTest {
      */
     @Test
     public void theTextTheNativePanelWritesIsRead() {
-        assertEquals(new HeavenfallOptions(false, 70, false, true, true, false, true, false, true, false, true, true),
+        assertEquals(new HeavenfallOptions(false, 70, false, true, true, false, true, false, true, false, true),
                 HeavenfallOptions.parse(
                 "{\"format\":1,\"single_screen\":false,\"hud_size\":70,\"layered_gear\":false,\"jukebox\":true,\"cheats\":true,"
                 + "\"layered_by_rank\":false,\"rare_exchange\":true,\"jukebox_xx\":false,\"skip_intro\":true,\"quality_of_life\":false,"
-                + "\"caravan_in_hall\":true,\"scene_skip\":true}"));
+                + "\"scene_skip\":true}"));
         assertEquals(HeavenfallOptions.defaults(), HeavenfallOptions.parse(
                 "{\"format\":1,\"single_screen\":true,\"hud_size\":100,\"layered_gear\":true,\"jukebox\":true,\"cheats\":false,"
                 + "\"layered_by_rank\":true,\"rare_exchange\":true,\"jukebox_xx\":true,\"skip_intro\":false,\"quality_of_life\":true,"
-                + "\"caravan_in_hall\":false,\"scene_skip\":true}"));
-        // a file of the app before the two switches keeps them at their defaults: the Caravan's off, Scene skip on
-        assertFalse(HeavenfallOptions.parse("{\"format\":1,\"quality_of_life\":false}").caravanInHall);
+                + "\"scene_skip\":true}"));
+        // a file of the app before Scene skip keeps it at its default (on); a file that still names the Caravan's switch
+        // reads as before, the key ignored
+        assertEquals(HeavenfallOptions.defaults(), HeavenfallOptions.parse("{\"format\":1,\"caravan_in_hall\":true}"));
         assertTrue(HeavenfallOptions.parse("{\"format\":1,\"quality_of_life\":false}").sceneSkip);
         assertEquals(options(false, 70, false, true, true), HeavenfallOptions.parse(
                 "{\"format\":1,\"single_screen\":false,\"hud_size\":70,\"layered_gear\":false,\"jukebox\":true,\"cheats\":true}"));
@@ -165,24 +165,21 @@ public class HeavenfallOptionsTest {
         assertArrayEquals(hex("48 46 43 48 01 00 00 00 01 00 00 00 00 00 00 00"), HeavenfallFlags.cheatBytes(true));
         assertArrayEquals(hex("48 46 43 48 01 00 00 00 00 00 00 00 00 00 00 00"), HeavenfallFlags.cheatBytes(false));
         assertEquals("HFCH", new String(HeavenfallFlags.cheatBytes(true), 0, 4, StandardCharsets.US_ASCII));
-        assertArrayEquals("the defaults: only the Caravan quests in the Hall off", hex("48 46 4F 50 01 00 00 00 40 00 00 00 00 00 00 00"),
+        assertArrayEquals("the defaults: no bit set (0x40 is reserved)", hex("48 46 4F 50 01 00 00 00 00 00 00 00 00 00 00 00"),
                 HeavenfallFlags.optionBytes(HeavenfallOptions.defaults()));
-        // (options() keeps the defaults, so the Caravan quests in the Hall's bit 6 is there too)
-        assertArrayEquals("Layered Gear off is bit 0", hex("48 46 4F 50 01 00 00 00 41 00 00 00 00 00 00 00"),
+        assertArrayEquals("Layered Gear off is bit 0", hex("48 46 4F 50 01 00 00 00 01 00 00 00 00 00 00 00"),
                 HeavenfallFlags.optionBytes(options(true, 100, false, true, false)));
-        assertArrayEquals("the Jukebox off is bit 1", hex("48 46 4F 50 01 00 00 00 42 00 00 00 00 00 00 00"),
+        assertArrayEquals("the Jukebox off is bit 1", hex("48 46 4F 50 01 00 00 00 02 00 00 00 00 00 00 00"),
                 HeavenfallFlags.optionBytes(options(true, 100, true, false, false)));
-        assertArrayEquals(hex("48 46 4F 50 01 00 00 00 43 00 00 00 00 00 00 00"),
+        assertArrayEquals(hex("48 46 4F 50 01 00 00 00 03 00 00 00 00 00 00 00"),
                 HeavenfallFlags.optionBytes(options(true, 100, false, false, false)));
         assertArrayEquals("the prologue's skip on is the last word's bit 0", hex("48 46 4F 50 01 00 00 00 00 00 00 00 01 00 00 00"),
-                HeavenfallFlags.optionBytes(new HeavenfallOptions(true, 100, true, true, false, true, true, true, true, true, true, true)));
-        assertArrayEquals("the Caravan quests in the Hall off is bit 6", hex("48 46 4F 50 01 00 00 00 40 00 00 00 00 00 00 00"),
-                HeavenfallFlags.optionBytes(new HeavenfallOptions(true, 100, true, true, false, true, true, true, false, true, false, true)));
+                HeavenfallFlags.optionBytes(new HeavenfallOptions(true, 100, true, true, false, true, true, true, true, true, true)));
         assertArrayEquals("Scene skip off is bit 7", hex("48 46 4F 50 01 00 00 00 80 00 00 00 00 00 00 00"),
-                HeavenfallFlags.optionBytes(new HeavenfallOptions(true, 100, true, true, false, true, true, true, false, true, true, false)));
+                HeavenfallFlags.optionBytes(new HeavenfallOptions(true, 100, true, true, false, true, true, true, false, true, false)));
         assertArrayEquals("every switch away from its default",
                 hex("48 46 4F 50 01 00 00 00 BF 00 00 00 01 00 00 00"),
-                HeavenfallFlags.optionBytes(new HeavenfallOptions(true, 100, false, false, true, false, false, false, true, false, true, false)));
+                HeavenfallFlags.optionBytes(new HeavenfallOptions(true, 100, false, false, true, false, false, false, true, false, false)));
     }
 
     /**
@@ -190,7 +187,7 @@ public class HeavenfallOptionsTest {
      * (CHEATS_FLAG_MAGIC 0x48434648, OPTIONS_MAGIC 0x504F4648, both versions 1, 16 bytes, the value word at 8; the cheats'
      * last word 0, the options' last word the on bits, never past its low byte) and core/save/files.py (LAUNCHER_OFF_LAYERED
      * 0x01, LAUNCHER_OFF_JUKEBOX 0x02, LAUNCHER_OFF_BY_RANK 0x04, LAUNCHER_OFF_EXCHANGE 0x08, LAUNCHER_OFF_XX_SONGS 0x10,
-     * LAUNCHER_OFF_QOL 0x20, LAUNCHER_OFF_CARAVAN_HALL 0x40, LAUNCHER_OFF_SCENE_SKIP 0x80, LAUNCHER_ON_SKIP_INTRO 0x01), checked as little-endian words.
+     * LAUNCHER_OFF_QOL 0x20, LAUNCHER_OFF_CARAVAN 0x40 (reserved, ignored), LAUNCHER_OFF_SCENE_SKIP 0x80, LAUNCHER_ON_SKIP_INTRO 0x01), checked as little-endian words.
      */
     @Test
     public void theFlagBytesAreTheWordsHeavenfallsReaderChecks() {
@@ -201,7 +198,7 @@ public class HeavenfallOptionsTest {
         assertEquals(1, cheat.getInt(8));              // allowed: exactly 1 (any other value is off)
         assertEquals(0, cheat.getInt(12));             // the last word must be 0
         assertEquals(0, java.nio.ByteBuffer.wrap(HeavenfallFlags.cheatBytes(false)).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(8));
-        int[] off = {0x40, 0x41, 0x42, 0x43};   // (with the Caravan quests in the Hall's default off)
+        int[] off = {0x00, 0x01, 0x02, 0x03};
         boolean[][] on = {{true, true}, {false, true}, {true, false}, {false, false}};   // {Layered Gear, Jukebox}
         for (int i = 0; i < off.length; i++) {
             java.nio.ByteBuffer o = java.nio.ByteBuffer.wrap(HeavenfallFlags.optionBytes(options(true, 100, on[i][0], on[i][1], false)))
@@ -212,19 +209,18 @@ public class HeavenfallOptionsTest {
             assertEquals("the bits turned off", off[i], o.getInt(8));
             assertEquals(0, o.getInt(12));
         }
-        // each installer switch away from its default flips its own bit, in its own word; the defaults' off word has only the
-        // Caravan quests in the Hall
+        // each installer switch away from its default flips its own bit, in its own word
         boolean[] base = HeavenfallOptions.defaults().switches();
         int baseOff = java.nio.ByteBuffer.wrap(HeavenfallFlags.optionBytes(HeavenfallOptions.defaults()))
                 .order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(8);
-        assertEquals(0x40, baseOff);
-        int[] offBit = {0, 0x01, 0x02, 0, 0x04, 0x08, 0x10, 0, 0x20, 0x40, 0x80};   // in the order of SWITCH_KEYS
-        int[] onBit = {0, 0, 0, 0, 0, 0, 0, 0x01, 0, 0, 0};
+        assertEquals(0, baseOff);
+        int[] offBit = {0, 0x01, 0x02, 0, 0x04, 0x08, 0x10, 0, 0x20, 0x80};   // in the order of SWITCH_KEYS
+        int[] onBit = {0, 0, 0, 0, 0, 0, 0, 0x01, 0, 0};
         for (int i = 0; i < base.length; i++) {
             if (i == 0 || i == 3) continue;   // Single Screen is a variant of the mod, Cheats the other file
             boolean[] v = base.clone();
             v[i] = !v[i];
-            HeavenfallOptions changed = new HeavenfallOptions(v[0], 100, v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]);
+            HeavenfallOptions changed = new HeavenfallOptions(v[0], 100, v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]);
             java.nio.ByteBuffer o = java.nio.ByteBuffer.wrap(HeavenfallFlags.optionBytes(changed)).order(java.nio.ByteOrder.LITTLE_ENDIAN);
             assertEquals(HeavenfallOptions.SWITCH_KEYS[i], baseOff ^ offBit[i], o.getInt(8));
             assertEquals(HeavenfallOptions.SWITCH_KEYS[i], onBit[i], o.getInt(12));
@@ -235,7 +231,6 @@ public class HeavenfallOptionsTest {
         assertEquals(0x08, HeavenfallFlags.OFF_EXCHANGE);
         assertEquals(0x10, HeavenfallFlags.OFF_XX_SONGS);
         assertEquals(0x20, HeavenfallFlags.OFF_QUALITY_OF_LIFE);
-        assertEquals(0x40, HeavenfallFlags.OFF_CARAVAN_IN_HALL);
         assertEquals(0x80, HeavenfallFlags.OFF_SCENE_SKIP);
         assertEquals(0x01, HeavenfallFlags.ON_SKIP_INTRO);
         assertEquals("hfcheat", HeavenfallFlags.CHEAT_FILE);

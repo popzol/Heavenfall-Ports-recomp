@@ -17,9 +17,12 @@ public final class HeavenfallFlags {
     public static final String CHEAT_FILE = "hfcheat";
     public static final String OPTION_FILE = "hfoption";
     public static final int SIZE = 16;
-    /** The off bits of {@code hfoption} (its third word): options that start on (Heavenfall's core/save/files.py). */
+    /**
+     * The off bits of {@code hfoption} (its third word): options that start on (Heavenfall's core/save/files.py). Bit
+     * 0x40 (once the Caravan quests in the Hall) is reserved: the mod ignores it and this app leaves it clear.
+     */
     public static final int OFF_LAYERED_GEAR = 0x01, OFF_JUKEBOX = 0x02, OFF_BY_RANK = 0x04, OFF_EXCHANGE = 0x08,
-            OFF_XX_SONGS = 0x10, OFF_QUALITY_OF_LIFE = 0x20, OFF_CARAVAN_IN_HALL = 0x40, OFF_SCENE_SKIP = 0x80;
+            OFF_XX_SONGS = 0x10, OFF_QUALITY_OF_LIFE = 0x20, OFF_SCENE_SKIP = 0x80;
     /** The on bits of {@code hfoption} (its last word): options that start off. */
     public static final int ON_SKIP_INTRO = 0x01;
     /** The game's extra data folders: the American game's and the European game's. */
@@ -37,7 +40,7 @@ public final class HeavenfallFlags {
     public static int offBits(HeavenfallOptions o) {
         return (o.layeredGear ? 0 : OFF_LAYERED_GEAR) | (o.jukebox ? 0 : OFF_JUKEBOX) | (o.layeredByRank ? 0 : OFF_BY_RANK)
                 | (o.rareExchange ? 0 : OFF_EXCHANGE) | (o.jukeboxXx ? 0 : OFF_XX_SONGS)
-                | (o.qualityOfLife ? 0 : OFF_QUALITY_OF_LIFE) | (o.caravanInHall ? 0 : OFF_CARAVAN_IN_HALL)
+                | (o.qualityOfLife ? 0 : OFF_QUALITY_OF_LIFE)
                 | (o.sceneSkip ? 0 : OFF_SCENE_SKIP);
     }
 

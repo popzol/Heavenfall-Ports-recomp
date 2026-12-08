@@ -40,9 +40,8 @@ int main() {
         Options d;
         CHECK(d.single_screen && d.hud_size == 100 && d.layered_gear && d.jukebox && !d.cheats);
         CHECK(d.layered_by_rank && d.rare_exchange && d.jukebox_xx && !d.skip_intro && d.quality_of_life);
-        // Heavenfall's Caravan quests in the Hall and Scene skip (4u-native 1.0.2.6's features, made Heavenfall's own): the
-        // Caravan's off, as in the installer; Scene skip on
-        CHECK(!d.caravan_in_hall && d.scene_skip);
+        // Scene skip (a 4u-native 1.0.2.6 feature, made Heavenfall's own): on
+        CHECK(d.scene_skip);
         CHECK(hfopt::variant(d).empty());
     }
 
@@ -51,7 +50,7 @@ int main() {
     {
         bool Options::*switches[] = {&Options::layered_gear, &Options::jukebox, &Options::cheats, &Options::layered_by_rank,
                                      &Options::rare_exchange, &Options::jukebox_xx, &Options::skip_intro,
-                                     &Options::quality_of_life, &Options::caravan_in_hall, &Options::scene_skip};
+                                     &Options::quality_of_life, &Options::scene_skip};
         for (bool Options::*field : switches) {
             Options changed;
             changed.*field = !(changed.*field);
@@ -142,15 +141,15 @@ int main() {
     // the file's text: what the Java side reads (HeavenfallOptionsTest reads the same string)
     CHECK(hfopt::to_json(Options()) == "{\"format\":1,\"single_screen\":true,\"hud_size\":100,\"layered_gear\":true,\"jukebox\":true,\"cheats\":false,"
                                        "\"layered_by_rank\":true,\"rare_exchange\":true,\"jukebox_xx\":true,\"skip_intro\":false,\"quality_of_life\":true,"
-                                       "\"caravan_in_hall\":false,\"scene_skip\":true}");
+                                       "\"scene_skip\":true}");
     {
         Options o = make(false, 70, false, true, true);
         o.layered_by_rank = false, o.rare_exchange = true, o.jukebox_xx = false, o.skip_intro = true, o.quality_of_life = false;
-        o.caravan_in_hall = true, o.scene_skip = true;
+        o.scene_skip = true;
         CHECK(hfopt::parse(hfopt::to_json(o)) == o);
         CHECK(hfopt::to_json(o) == "{\"format\":1,\"single_screen\":false,\"hud_size\":70,\"layered_gear\":false,\"jukebox\":true,\"cheats\":true,"
                                    "\"layered_by_rank\":false,\"rare_exchange\":true,\"jukebox_xx\":false,\"skip_intro\":true,\"quality_of_life\":false,"
-                                   "\"caravan_in_hall\":true,\"scene_skip\":true}");
+                                   "\"scene_skip\":true}");
         // a file the earlier app wrote (without the installer's switches) keeps them at their defaults
         CHECK(hfopt::parse("{\"format\":1,\"single_screen\":false,\"hud_size\":70,\"layered_gear\":false,\"jukebox\":true,\"cheats\":true}") ==
               make(false, 70, false, true, true));
@@ -165,12 +164,11 @@ int main() {
     CHECK(hfopt::parse("{ \"single_screen\" : false , \"jukebox\" : false }") == make(false, 100, true, false));
     CHECK(hfopt::parse("{\"jukebox\":\"yes\"}") == Options());
     CHECK(hfopt::parse("{\"skip_intro\":1,\"quality_of_life\":\"false\"}") == Options());
-    CHECK(hfopt::parse("{\"caravan_in_hall\":0,\"scene_skip\":\"false\"}") == Options());
-    {  // (the two new switches read on their own; a file without them has them at their defaults)
+    CHECK(hfopt::parse("{\"scene_skip\":\"false\"}") == Options());
+    // the key of the Caravan's old switch is ignored, true or false
+    CHECK(hfopt::parse("{\"caravan_in_hall\":true}") == Options());
+    {  // (Scene skip reads on its own; a file without it has it at its default)
         Options o;
-        o.caravan_in_hall = true;
-        CHECK(hfopt::parse("{\"caravan_in_hall\": true}") == o);
-        o = Options();
         o.scene_skip = false;
         CHECK(hfopt::parse("{\"scene_skip\":false,\"jukebox\":true}") == o);
     }

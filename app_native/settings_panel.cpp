@@ -4691,12 +4691,6 @@ void heavenfall_rows(std::vector<Row>& r) {
                   "gave (1500z and the starting armor, worn). Characters made before do not change.",
                   "Un personaje nuevo empieza al llegar a Val Habar, sin el prólogo en el barco de arena. Recibe lo que daba el "
                   "prólogo (1500z y la armadura inicial puesta). Los personajes creados antes no cambian."));
-    hf_switch(r, "hf.caravan_hall", say("Caravan quests in the Hall", "Misiones de la Caravana en el Hall"), &o.caravan_in_hall,
-              hfopt::Needs::nothing,
-              say("In the Gathering Hall, the counter also lists the Caravan's quests your save has unlocked, to play them with "
-                  "others (Mod Settings has the row too). Off: the Hall lists only its own quests.",
-                  "En el Gathering Hall, el mostrador también lista las misiones de la Caravana que tu partida tiene desbloqueadas, "
-                  "para jugarlas con otros (Ajustes del mod tiene también la opción). Apagado: el Hall lista solo sus misiones."));
     hf_switch(r, "hf.scene_skip", say("Skip scenes", "Saltar escenas"), &o.scene_skip, hfopt::Needs::nothing,
               say("Lets you skip the game's scenes in a moment (Mod Settings has the row too). Off: scenes play to the end.",
                   "Permite saltar las escenas del juego en un momento (Ajustes del mod tiene también la opción). Apagado: las "
