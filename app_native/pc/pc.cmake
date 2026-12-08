@@ -49,6 +49,20 @@ set_property(SOURCE ${CHAT_SRC} APPEND PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURR
 set_source_files_properties(chat/chat_secp256k1.c PROPERTIES COMPILE_OPTIONS "-O2;-w")
 target_include_directories(MH4U PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${MH4N_DIR}/native/src ${MH4N_DIR}/port/src
                            third_party/imgui_backends pc pc/compat)
+# BEGIN heavenfall: GitHub's releases for the program's own update and the mod's (pc/pc_release.cpp, over Heavenfall's
+# strict JSON reader in heavenfall/c, exported from Heavenfall's repository). MH4UHF_TEST_HOOKS: a test build that reads
+# MH4UHF_TEST_API, a local test release (pc_release.h); off, and its bytes absent, in every release.
+option(MH4UHF_TEST_HOOKS "MH4UHeavenfallPC reads MH4UHF_TEST_API (a local test release): test builds only" OFF)
+set(HF_C_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../heavenfall/c)
+set(HF_RELEASE_SRC pc/pc_release.cpp ${HF_C_DIR}/json.c)
+target_sources(MH4U PRIVATE ${HF_RELEASE_SRC})
+# (Heavenfall's headers only for its own sources: mh4n has other json.h and sha256.h)
+set_property(SOURCE ${HF_RELEASE_SRC} APPEND PROPERTY INCLUDE_DIRECTORIES ${HF_C_DIR})
+set_source_files_properties(${HF_C_DIR}/json.c PROPERTIES COMPILE_OPTIONS "-std=c99")
+if(MH4UHF_TEST_HOOKS)
+  target_compile_definitions(MH4U PRIVATE MH4UHF_TEST_HOOKS)
+endif()
+# END heavenfall
 # (the POSIX calls MinGW spells otherwise, for the shared sources: pc/compat/pc_compat.h; android/log.h is a stand-in there)
 target_compile_options(MH4U PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-include${CMAKE_CURRENT_SOURCE_DIR}/pc/compat/pc_compat.h>)
 target_compile_definitions(MH4U PRIVATE MH4U_PC_CODE_ID="${MH4U_PC_CODE_ID}" NOMINMAX WIN32_LEAN_AND_MEAN
