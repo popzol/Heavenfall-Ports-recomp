@@ -142,8 +142,15 @@ private:
         SendAll(c, head.data(), head.size());
         if (cut < body.size()) {
             SendAll(c, body.data(), cut);
-            Sleep(30);
-            // (a hard cut: the connection reset, as a dropped network does)
+            // (the connection ends before the body does, as a dropped network leaves a download: ended from this
+            // side and the client's own end waited for, so that the bytes sent reach it whatever its load; a reset
+            // straight away throws away what the client had not read yet, and the test then depended on timing)
+            shutdown(c, SD_SEND);
+            DWORD wait_ms = 5000;
+            setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&wait_ms), sizeof wait_ms);
+            char sink[256];
+            while (recv(c, sink, sizeof sink, 0) > 0) {
+            }
             linger l{1, 0};
             setsockopt(c, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&l), sizeof l);
             return true;

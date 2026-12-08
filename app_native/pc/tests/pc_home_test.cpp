@@ -1,0 +1,620 @@
+// Host tests of pc_home.cpp (Heavenfall's mod on the PC): installed.json (InstalledTest.java's cases and its exact text),
+// the bundled editions table and the variants, the update's plan (UpdatePlan's decisions), the mod's code digest
+// (ModCode's lines), the swap and its recovery, the save's copy before an update, the flag files, load_order.txt, the
+// --mount arguments, and the update itself over the applier's synthetic fixtures (heavenfall/jni/test/fixtures) served
+// by a local test release: a first mount, a variant, MH XX, up to date, a newer release, offline, a mod changed by hand,
+// a game the set was not made for, a swap cut short, and the code library's record. Plain C++20, no framework; Windows
+// only. Build and run: app_native/pc/tests/run_tests.sh (`pc_home_test <work folder> <fixtures>`).
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "test_server.h"
+#include "../pc_home.h"
+
+namespace fs = std::filesystem;
+using namespace hfhome;
+
+static int failures = 0;
+#define CHECK(cond)                                                                    \
+    do {                                                                               \
+        if (!(cond)) {                                                                 \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                \
+            ++failures;                                                                \
+        }                                                                              \
+    } while (0)
+
+static std::string sha(char c) { return std::string(64, c); }
+static void Spit(const fs::path& p, const std::string& s) {
+    fs::create_directories(p.parent_path());
+    std::ofstream(p, std::ios::binary) << s;
+}
+static std::string Slurp(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+static std::string Sha(const fs::path& p) {
+    std::string h;
+    return pcrel::sha256_file(p.string(), &h) ? h : "";
+}
+static std::string ShaOf(const std::string& data, const fs::path& scratch) {
+    Spit(scratch, data);
+    return Sha(scratch);
+}
+static std::string Replace(std::string s, const std::string& from, const std::string& to) {
+    const size_t at = s.find(from);
+    if (at != std::string::npos) s.replace(at, from.size(), to);
+    return s;
+}
+
+// ---- installed.json (InstalledTest.java)
+static const LibraryFile FILE_7{sha('f'), 120, 7};
+static Installed Built() {
+    Installed i = Installed::fresh("beta", "0.2.3", "HeavenfallBeta-android-USA.hfpatch", sha('a'), false, sha('b'), sha('c'), "");
+    return i.with_library("tools-7", sha('c'), FILE_7);
+}
+static void installed_json() {
+    {  // the record written is the record read, and its text is the Java side's, byte for byte
+        const Installed i = Built();
+        const std::string json = i.to_json();
+        CHECK(json == "{\"format\":2,\"edition\":\"beta\",\"mod_version\":\"0.2.3\",\"set_name\":\"HeavenfallBeta-android-USA.hfpatch\","
+                      "\"set_sha256\":\"" + sha('a') + "\",\"xx\":false,\"code_sha256\":\"" + sha('b') +
+                      "\",\"mod_code_sha256\":\"" + sha('c') + "\",\"library_id\":\"tools-7\",\"library_code_sha256\":\"" + sha('c') +
+                      "\",\"library_sha256\":\"" + sha('f') + "\",\"library_size\":120,\"library_modified_ms\":7}");
+        Installed back;
+        CHECK(installed_parse(json, &back));
+        CHECK(back.edition == "beta" && back.mod_version == "0.2.3" && back.set_name == "HeavenfallBeta-android-USA.hfpatch");
+        CHECK(back.set_sha256 == sha('a') && !back.xx && back.code_sha256 == sha('b') && back.mod_code_sha256 == sha('c'));
+        CHECK(back.library_id == "tools-7" && back.library_code_sha256 == sha('c') && back.has_library);
+        CHECK(back.library_file.sha256 == sha('f') && back.library_file.size == 120 && back.library_file.modified_ms == 7);
+        CHECK(back.to_json() == json);
+    }
+    {  // (A16) the variant is kept, a record from before has none, the library's record stays
+        const Installed i = Built().applied("0.2.3", "s.hfpatch", sha('a'), false, sha('b'), sha('c'), "HUD80");
+        Installed back;
+        CHECK(installed_parse(i.to_json(), &back) && back.variant == "HUD80" && back.library_id == "tools-7");
+        CHECK(installed_parse(Built().to_json(), &back) && back.variant.empty());
+        CHECK(Built().to_json().find("variant") == std::string::npos);
+        CHECK(installed_parse(Replace(i.to_json(), "HUD80", "..\\/x"), &back) && back.variant.empty());
+        CHECK(i.applied("0.2.3", "s.hfpatch", sha('a'), false, sha('b'), sha('c'), "").variant.empty());
+    }
+    {  // no library yet: empty library fields, no library keys
+        const Installed i = Installed::fresh("beta", "0.2.3", "s.hfpatch", sha('a'), true, sha('b'), sha('c'), "");
+        Installed back;
+        CHECK(installed_parse(i.to_json(), &back) && back.library_id.empty() && back.library_code_sha256.empty() && !back.has_library && back.xx);
+        CHECK(library_state(&back, false, "", "tools-7", false) == Library::none);
+        CHECK(library_state(&back, true, "tools-7", "tools-7", false) == Library::unknown);
+    }
+    {  // damaged, edited and older records are refused (nothing installed)
+        const std::string good = Built().to_json();
+        const std::vector<std::string> bad = {
+            "", "{", "[]", Replace(good, "\"format\":2", "\"format\":1"), Replace(good, sha('a'), "xyz"),
+            Replace(good, "\"xx\":false", "\"xx\":\"no\""), Replace(good, "\"edition\":\"beta\"", "\"edition\":\"\""),
+            Replace(good, "\"library_id\":\"tools-7\"", "\"library_id\":\"\""),
+            Replace(good, "\"library_sha256\":\"" + sha('f') + "\"", "\"library_sha256\":\"\""),
+            Replace(good, "\"mod_code_sha256\":\"" + sha('c') + "\"", "\"mod_code_sha256\":\"\"")};
+        for (const std::string& text : bad) {
+            Installed back;
+            std::string why;
+            const bool read = installed_parse(text, &back, &why);
+            if (read) std::printf("  (must be refused: %s)\n", text.c_str());
+            CHECK(!read && !why.empty());
+        }
+    }
+    {  // the library is good only when it is the recorded file, built by these tools from the installed mod's code
+        const Installed i = Built();
+        CHECK(library_state(&i, false, "", "tools-7", false) == Library::none);
+        CHECK(library_state(&i, true, "tools-7", "tools-7", false) == Library::unknown);
+        CHECK(library_state(&i, true, "tools-6", "tools-7", true) == Library::other_tools);
+        CHECK(library_state(&i, true, "", "tools-7", true) == Library::other_tools);
+        CHECK(library_state(&i, true, "tools-7", "tools-7", true) == Library::good);
+        const Installed new_code = i.applied("0.2.4", "s.hfpatch", sha('c'), false, sha('d'), sha('e'), "");
+        CHECK(library_state(&new_code, true, "tools-7", "tools-7", true) == Library::other_mod);
+        const Installed same_code = i.applied("0.2.4", "s.hfpatch", sha('c'), false, sha('b'), sha('c'), "");
+        CHECK(library_state(&same_code, true, "tools-7", "tools-7", true) == Library::good);
+        CHECK(library_state(&i, true, "tools-7", "tools-8", true) == Library::other_tools);
+        const Installed rebuilt = new_code.with_library("tools-7", sha('e'), FILE_7);
+        CHECK(library_state(&rebuilt, true, "tools-7", "tools-7", true) == Library::good);
+        CHECK(library_state(nullptr, true, "tools-7", "tools-7", true) == Library::unknown);
+        CHECK(library_state(nullptr, false, "", "tools-7", false) == Library::none);
+    }
+    {  // the library's id, its code's digest and its file go together
+        Installed a = Installed::fresh("beta", "1", "s", sha('a'), false, sha('b'), sha('c'), "");
+        a.library_id = "tools-7", a.library_code_sha256 = sha('c');
+        CHECK(!installed_check(&a).empty());
+        Installed b = Installed::fresh("beta", "1", "s", sha('a'), false, sha('b'), sha('c'), "");
+        b.has_library = true, b.library_file = FILE_7;
+        CHECK(!installed_check(&b).empty());
+    }
+    {  // hashes in capitals are the same hashes
+        Installed i = Installed::fresh("beta", "1", "s", sha('A'), false, sha('B'), sha('C'), "");
+        CHECK(installed_check(&i).empty() && i.set_sha256 == sha('a') && i.code_sha256 == sha('b') && i.mod_code_sha256 == sha('c'));
+    }
+    {  // the hints are read leniently, never making a record "not installed"
+        const std::string good = Built().to_json();
+        Installed back;
+        CHECK(installed_parse(Replace(good, "}", ",\"library_key\":\"XYZ\",\"full_build_s\":-4}"), &back) && back.library_key.empty() &&
+              back.full_build_s == 0);
+        CHECK(installed_parse(Replace(good, "}", ",\"library_key\":\"0123abcd\",\"full_build_s\":300}"), &back) &&
+              back.library_key == "0123abcd" && back.full_build_s == 300);
+        CHECK(back.to_json() == Replace(good, "}", ",\"library_key\":\"0123abcd\",\"full_build_s\":300}"));
+    }
+}
+
+// ---- the editions table and the variants
+static void editions_and_variants() {
+    const Editions& e = editions();
+    CHECK(!e.list.empty());
+    if (e.list.empty()) return;
+    const Edition& beta = e.list[0];
+    CHECK(beta.id == "heavenfall_beta" && beta.repository == "popzol/4u-heavenfall-mod-beta");
+    CHECK(beta.set_name(false) == "HeavenfallBeta-android-USA.hfpatch" && beta.set_name(true) == "HeavenfallBeta-android-USA-XX.hfpatch");
+    CHECK(beta.set_name(true, "HUD80") == "HeavenfallBeta-android-USA-XX-HUD80.hfpatch");
+    CHECK(beta.set_name(false, "TwoScreens") == "HeavenfallBeta-android-USA-TwoScreens.hfpatch");
+    CHECK(beta.shared_file == "HeavenfallBeta-3ds-shared.hfpack" && beta.wanted_names().size() == beta.sets.size() + 1);
+    for (const char* v : {"HUD90", "HUD80", "HUD70", "HUD60", "TwoScreens"}) {
+        CHECK(!beta.set_name(false, v).empty() && !beta.set_name(true, v).empty());
+        CHECK(variant_known(v));
+    }
+    CHECK(variant_known("") && !variant_known("HUD50") && !variant_known("../x"));
+    CHECK(variant_set_key("usa", true, "HUD80") == "usa_xx.HUD80" && variant_set_key("usa", false, "") == "usa");
+    CHECK(variant_effective("HUD80", true) == "HUD80" && variant_effective("HUD80", false).empty() && variant_effective("", true).empty());
+    hfopt::Options o;
+    o.jukebox = false;
+    CHECK(hfopt::variant(options_for_variant(o, "HUD70")) == "HUD70" && !options_for_variant(o, "HUD70").jukebox);
+    CHECK(hfopt::variant(options_for_variant(o, "TwoScreens")) == "TwoScreens");
+    CHECK(hfopt::variant(options_for_variant(options_for_variant(o, "HUD60"), "")).empty());
+    {  // tables that are not right are refused, each with its reason
+        const std::string app = "\"app\":{\"repository\":\"a/b\",\"apk\":\"x.apk\",\"release_file\":\"r.json\"}";
+        const std::string ed = "{\"id\":\"e\",\"name\":\"E\",\"repository\":\"o/r\",\"title\":\"0004000000126300\","
+                               "\"update_title\":\"0004000E00126300\",\"sets\":{\"usa\":\"s.hfpatch\"},\"release_file\":\"r.json\"}";
+        Editions out;
+        std::string why;
+        CHECK(editions_parse("{\"format\":1," + app + ",\"editions\":[" + ed + "]}", &out, &why) && out.list.size() == 1);
+        CHECK(out.list[0].shared_file.empty() && out.list[0].wanted_names().size() == 1);
+        for (const std::string& bad :
+             {std::string("{\"format\":2,") + app + ",\"editions\":[" + ed + "]}", "{\"format\":1," + app + ",\"editions\":[]}",
+              "{\"format\":1," + app + ",\"editions\":[" + ed + "," + ed + "]}",
+              "{\"format\":1," + app + ",\"editions\":[" + Replace(ed, "s.hfpatch", "../s") + "]}",
+              "{\"format\":1," + app + ",\"editions\":[" + Replace(ed, "o/r", "o r") + "]}",
+              "{\"format\":1," + app + ",\"editions\":[" + Replace(ed, "0004000000126300", "12") + "]}",
+              "{\"format\":1," + app + ",\"editions\":[" + Replace(ed, ",\"release_file\"", ",\"shared_file\":\"s.hfpatch\",\"release_file\"") +
+                  "]}"}) {
+            const bool read = editions_parse(bad, &out, &why);
+            if (read) std::printf("  (must be refused: %s)\n", bad.c_str());
+            CHECK(!read && !why.empty());
+        }
+    }
+}
+
+// ---- the plan (UpdatePlan's decisions)
+static void plans() {
+    const pcrel::Asset set{"s.hfpatch", 3000 * 1024, sha('1'), "u"}, variant{"v.hfpatch", 1024, sha('2'), "u"},
+        shared{"h.hfpack", 6000 * 1024, sha('3'), "u"};
+    const Installed old = Installed::fresh("beta", "v0.3.0", "s.hfpatch", sha('a'), false, sha('b'), sha('c'), "");
+    auto input = [&](const Installed* in, const char* tag) {
+        PlanInput p;
+        p.installed = in;
+        p.has_release = tag != nullptr;
+        p.latest_mod = tag ? tag : "";
+        p.set_asset = &set;
+        p.shared_asset = &shared;
+        p.set_names_shared = true;
+        return p;
+    };
+    auto kinds = [](const Plan& p) {
+        std::string s;
+        for (const PlanStep& st : p.list) s += std::string(s.empty() ? "" : " ") + step_name(st.kind);
+        return s;
+    };
+    {  // nothing installed: the set, the shared file, the apply
+        const Plan p = plan_make(input(nullptr, "v0.3.0"));
+        CHECK(p.status == Plan::steps && kinds(p) == "set shared apply" && p.mod_target == "v0.3.0" && !p.xx && p.variant.empty());
+        CHECK(p.list[0].weight_ms == 1000 && p.list[1].weight_ms == 2000);
+        CHECK(p.permille(0, 0) == 0 && p.permille(1, 0) > p.permille(0, 1.0) - 1 && p.permille(2, 1.0) == 999 && p.permille(3, 0) == 1000);
+    }
+    CHECK(plan_make(input(&old, "v0.3.0")).status == Plan::up_to_date);       // the same version
+    CHECK(plan_make(input(&old, "0.3")).status == Plan::up_to_date);          // (v0.3.0 and 0.3 are one version)
+    CHECK(plan_make(input(&old, "v0.2.9")).status == Plan::up_to_date);       // an older release: kept
+    CHECK(kinds(plan_make(input(&old, "v0.3.1"))) == "set shared apply");     // a newer one
+    CHECK(plan_make(input(&old, nullptr)).status == Plan::up_to_date);        // offline: what is installed plays
+    {
+        PlanInput in = input(&old, nullptr);
+        in.force_mod = true;
+        CHECK(plan_make(in).status == Plan::refused && plan_make(in).refusal == Refusal::no_release);
+        CHECK(plan_make(input(nullptr, nullptr)).refusal == Refusal::no_release);
+    }
+    {  // MH XX added or gone
+        PlanInput in = input(&old, "v0.3.0");
+        in.xx = true;
+        const Plan p = plan_make(in);
+        CHECK(p.status == Plan::steps && p.xx);
+    }
+    {  // another variant: its set after the default's, when the release carries it; else the default
+        PlanInput in = input(&old, "v0.3.0");
+        in.variant = "HUD80";
+        in.variant_asset = &variant;
+        const Plan p = plan_make(in);
+        CHECK(p.status == Plan::steps && kinds(p) == "set variant shared apply" && p.variant == "HUD80");
+        in.variant_asset = nullptr;
+        CHECK(plan_make(in).status == Plan::up_to_date);  // (the release lacks it: the default, as installed)
+        Installed hud = old.applied("v0.3.0", "s.hfpatch", sha('a'), false, sha('b'), sha('c'), "HUD80");
+        PlanInput back = input(&hud, "v0.3.0");
+        CHECK(kinds(plan_make(back)) == "set shared apply" && plan_make(back).variant.empty());  // (back to the default)
+    }
+    {  // what the release lacks
+        PlanInput in = input(nullptr, "v0.3.0");
+        in.set_asset = nullptr;
+        CHECK(plan_make(in).refusal == Refusal::no_set);
+        in = input(nullptr, "v0.3.0");
+        in.shared_asset = nullptr;
+        CHECK(plan_make(in).refusal == Refusal::no_shared);
+        in = input(nullptr, "latest");
+        CHECK(plan_make(in).refusal == Refusal::bad_tag);
+        in = input(&old, "v0.3.0");
+        in.force_mod = true;
+        CHECK(kinds(plan_make(in)) == "set shared apply");
+    }
+}
+
+// ---- the mod's code (ModCode's lines, computed here from the fixtures' expected tree)
+static void mod_code(const fs::path& work) {
+    const fs::path mod = work / "modcode" / "Heavenfall";
+    std::string digest;
+    CHECK(!mod_code_digest(mod.string(), &digest));  // (no folder)
+    Spit(mod / "exheader.bin", "EXH");
+    CHECK(!mod_code_digest(mod.string(), &digest));  // (no exefs/code.bin: not a mod)
+    Spit(mod / "exefs" / "code.bin", "CODE");
+    Spit(mod / "romfs" / "data" / "a.arc", "data");
+    Spit(mod / "romfs" / "packs" / "p.pack", "PACK");
+    Spit(mod / "mod_settings_rows.json", "{}");
+    Spit(mod / "extra" / "mod_settings_rows.json", "[]");
+    const std::string expect_lines = "file exefs/code.bin 4 " + ShaOf("CODE", work / "s1") + "\n" + "file exheader.bin 3 " +
+                                     ShaOf("EXH", work / "s2") + "\n" + "file extra/mod_settings_rows.json 2 " +
+                                     ShaOf("[]", work / "s3") + "\n" + "file romfs/packs/p.pack 4 " + ShaOf("PACK", work / "s4") + "\n";
+    CHECK(mod_code_digest(mod.string(), &digest) && digest == ShaOf(expect_lines, work / "s5"));
+    const std::string before = digest;
+    Spit(mod / "romfs" / "data" / "a.arc", "other data");  // (the game's data is not code)
+    Spit(mod / "mod_settings_rows.json", "{\"x\":1}");
+    CHECK(mod_code_digest(mod.string(), &digest) && digest == before);
+    Spit(mod / "romfs" / "packs" / "p.pack", "PACK2");
+    CHECK(mod_code_digest(mod.string(), &digest) && digest != before);
+}
+
+// ---- the swap
+static void swaps(const fs::path& work) {
+    const fs::path mods = work / "swap";
+    const Swap s{(mods / "Heavenfall").string(), (mods / ".heavenfall-staging").string(), (mods / ".heavenfall-old").string()};
+    Spit(mods / "Heavenfall" / "v.txt", "1");
+    CHECK(swap_begin(s) && fs::is_directory(s.staging) && fs::is_empty(s.staging));
+    Spit(fs::path(s.staging) / "v.txt", "2");
+    CHECK(swap_commit(s) && Slurp(mods / "Heavenfall" / "v.txt") == "2" && !fs::exists(s.staging) && !fs::exists(s.old));
+    // cut after the old one was set aside: it is put back
+    fs::rename(s.installed, s.old);
+    Recovery r;
+    CHECK(swap_recover(s, &r) && r == Recovery::old_restored && Slurp(mods / "Heavenfall" / "v.txt") == "2");
+    // cut after the new one was in place: the old one goes
+    Spit(fs::path(s.old) / "v.txt", "1");
+    CHECK(swap_recover(s, &r) && r == Recovery::old_removed && !fs::exists(s.old));
+    CHECK(swap_recover(s, &r) && r == Recovery::nothing);
+    // a first install (no mod before), and a discarded staging folder
+    fs::remove_all(s.installed);
+    CHECK(swap_begin(s));
+    Spit(fs::path(s.staging) / "v.txt", "3");
+    CHECK(swap_commit(s) && Slurp(mods / "Heavenfall" / "v.txt") == "3");
+    CHECK(swap_begin(s));
+    swap_discard(s);
+    CHECK(!fs::exists(s.staging) && Slurp(mods / "Heavenfall" / "v.txt") == "3");
+    CHECK(!swap_commit(s));  // (no staging folder: nothing to put in place)
+}
+
+// ---- the save's copy, the flags, load_order.txt
+static const std::string ZEROS = "00000000000000000000000000000000";
+static fs::path SdmcOf(const fs::path& root) { return root / "sdmc" / "Nintendo 3DS" / ZEROS / ZEROS; }
+static void MakeSave(const fs::path& root, const std::string& system) {
+    const fs::path sd = SdmcOf(root);
+    Spit(sd / "title" / "00040000" / "00126300" / "data" / "00000001" / "system", system);
+    Spit(sd / "title" / "00040000" / "00126300" / "data" / "00000001.metadata", "meta");
+    Spit(sd / "extdata" / "00000000" / "00001263" / "user" / "card", "ext");
+}
+static void backups_flags_order(const fs::path& work) {
+    const fs::path root = work / "saves", dir = work / "backups" / "update";
+    std::string error;
+    CHECK(backup_make(dir.string(), (work / "nosave").string(), "v1", "1.0", 1700000000000LL, &error).empty() && error.empty());
+    MakeSave(root, "S1");
+    const std::string first = backup_make(dir.string(), root.string(), "v0.3.3", "1.1.2", 1700000000000LL, &error);
+    CHECK(!first.empty() && error.empty());
+    CHECK(Slurp(fs::path(first) / "00126300" / "data" / "system") == "S1");
+    CHECK(Slurp(fs::path(first) / "00126300" / "00000001.metadata") == "meta");
+    CHECK(Slurp(fs::path(first) / "00126300" / "extdata" / "user" / "card") == "ext");
+    const std::string name = fs::path(first).filename().string();
+    CHECK(name.find("_mod-v0.3.3_app-1.1.2") != std::string::npos && name.size() == 19 + std::string("_mod-v0.3.3_app-1.1.2").size());
+    CHECK(Slurp(dir / "latest.txt") == name && backup_expected(dir.string()) == first);
+    CHECK(Slurp(fs::path(first) / ".heavenfall-update-backup").rfind("heavenfall-update-backup 1\nfolder=" + name + "\nmod=v0.3.3\n", 0) == 0);
+    // the next copy takes its place (one kept), the same second gets -2
+    MakeSave(root, "S2");
+    const std::string second = backup_make(dir.string(), root.string(), "v0.3.3", "1.1.2", 1700000000000LL, &error);
+    CHECK(!second.empty() && second != first && !fs::exists(first) && Slurp(fs::path(second) / "00126300" / "data" / "system") == "S2");
+    CHECK(fs::path(second).filename().string() == name + "-2");
+    // a pointer to a folder that is not a copy of ours: that folder is never deleted
+    fs::create_directories(dir / "mine");
+    Spit(dir / "latest.txt", "mine");
+    CHECK(backup_expected(dir.string()).empty());
+    CHECK(!backup_make(dir.string(), root.string(), "a b/c", "", 1700000100000LL, &error).empty() && fs::exists(dir / "mine"));
+    CHECK(backup_clean("a b/c") == "a_b_c" && backup_clean("") == "unknown" && backup_clean("v1.2-x_y") == "v1.2-x_y");
+
+    // the flag files: only into the extdata user/ folders that are there
+    hfopt::Options o;
+    o.layered_gear = false, o.scene_skip = false, o.skip_intro = true, o.cheats = true;
+    const auto opt = option_bytes(o), cheat = cheat_bytes(true);
+    CHECK(opt[0] == 'H' && opt[1] == 'F' && opt[2] == 'O' && opt[3] == 'P' && opt[4] == 1 && opt[8] == (0x01 | 0x80) && opt[12] == 1);
+    CHECK(cheat[0] == 'H' && cheat[3] == 'H' && cheat[8] == 1 && cheat[12] == 0 && cheat_bytes(false)[8] == 0);
+    CHECK(option_bytes(hfopt::Options())[8] == 0 && option_bytes(hfopt::Options())[12] == 0);
+    const fs::path user = SdmcOf(root) / "extdata" / "00000000" / "00001263" / "user";
+    Spit(user / "hfoption", std::string(40, 'x'));  // (a longer file is cut to 16 bytes)
+    CHECK(write_flags(root.string(), o) == 1);
+    CHECK(Slurp(user / "hfoption") == std::string(opt.begin(), opt.end()) && Slurp(user / "hfcheat").size() == 16);
+    CHECK(!fs::exists(SdmcOf(root) / "extdata" / "00000000" / "00001261"));
+    CHECK(write_flags("", o) == 0);
+
+    // load_order.txt: the mod kept on, nothing else touched
+    const fs::path mods = work / "order";
+    CHECK(keep_mod_on(mods.string()));  // (no file: all on)
+    Spit(mods / "load_order.txt", "# Written by the app\nOther\n# off: Heavenfall\n# off: Tweak\n");
+    CHECK(keep_mod_on(mods.string()) && Slurp(mods / "load_order.txt") == "# Written by the app\nOther\nHeavenfall\n# off: Tweak\n");
+}
+
+// ---- --mount's arguments
+static void arguments() {
+    MountArgs m;
+    std::string why;
+    CHECK(mount_args({"--mount", "--game-folder", "G"}, &m, &why) && m.game_folder == "G" && !m.has_variant && !m.has_xx);
+    CHECK(mount_args({"--mount", "--game-folder", "G", "--variant", "", "--xx", "X.3ds"}, &m, &why) && m.has_variant &&
+          m.variant.empty() && m.xx == "X.3ds");
+    CHECK(mount_args({"--mount", "--variant", "TwoScreens", "--game-folder", "G"}, &m, &why) && m.variant == "TwoScreens");
+    CHECK(!mount_args({"--mount"}, &m, &why) && !why.empty());
+    CHECK(!mount_args({"--mount", "--game-folder"}, &m, &why));
+    CHECK(!mount_args({"--mount", "--game-folder", "G", "--variant", "HUD50"}, &m, &why));
+    CHECK(!mount_args({"--mount", "--game-folder", "G", "--xx"}, &m, &why));
+    CHECK(!mount_args({"--mount", "--game-folder", "G", "--other"}, &m, &why));
+}
+
+// ---- the update over the applier's fixtures, served as a release
+static const std::string REPO = "popzol/4u-heavenfall-mod-beta";
+struct Served {
+    std::string name, file;
+};
+static std::string Expected(const fs::path& fixtures, const std::string& what) {
+    std::istringstream in(Slurp(fixtures / "expected.txt"));
+    std::string line;
+    while (std::getline(in, line))
+        if (line.rfind("code " + what + " ", 0) == 0) return line.substr(6 + what.size(), 64);
+    return "";
+}
+// The release `tag` on the server: the API's answer and each file under its download address
+static void Publish(TestServer& server, const fs::path& fixtures, const std::string& tag, const std::vector<Served>& files) {
+    std::string assets;
+    for (const Served& f : files) {
+        const std::string data = Slurp(fixtures / f.file);
+        const std::string u = "https://github.com/" + REPO + "/releases/download/" + tag + "/" + f.name;
+        assets += std::string(assets.empty() ? "" : ", ") + "{\"name\": \"" + f.name + "\", \"size\": " + std::to_string(data.size()) +
+                  ", \"digest\": \"sha256:" + Sha(fixtures / f.file) + "\", \"browser_download_url\": \"" + u + "\"}";
+        server.route("/github/" + REPO + "/releases/download/" + tag + "/" + f.name).body = data;
+    }
+    server.route("/api/repos/" + REPO + "/releases/latest").body = "{\"tag_name\": \"" + tag + "\", \"assets\": [" + assets + "]}";
+}
+struct Captured : Report {
+    std::vector<std::string> stages;
+    int last = -1;
+    void stage(const char* word, const std::string&) override { stages.push_back(word); }
+    void progress(int permille) override { last = permille; }
+};
+static std::string Joined(const std::vector<std::string>& v) {
+    std::string s;
+    for (const std::string& x : v) s += (s.empty() ? "" : " ") + x;
+    return s;
+}
+
+static void updates(const fs::path& work, const fs::path& fixtures) {
+    if (!fs::exists(fixtures / "android.hfpatch")) {
+        std::printf("SKIP the update: no fixtures at %s\n", fixtures.string().c_str());
+        return;
+    }
+    TestServer server;
+    _putenv_s("MH4UHF_TEST_API", server.base().c_str());
+    const std::vector<Served> files = {{"HeavenfallBeta-android-USA.hfpatch", "android.hfpatch"},
+                                       {"HeavenfallBeta-android-USA-XX.hfpatch", "android_xx.hfpatch"},
+                                       {"HeavenfallBeta-android-USA-HUD80.hfpatch", "android_variant.hfpatch"},
+                                       {"HeavenfallBeta-3ds-shared.hfpack", "shared.hfpack"}};
+    Publish(server, fixtures, "v0.4.0", files);
+    const fs::path home = work / "home", saves = work / "game_saves";
+    MakeSave(saves, "S");
+    const Places p = places_of(home.string(), (home / "user").string(), saves.string(), (work / "save_backups").string());
+    const std::string game = (fixtures / "made_up_game.cxi.bin").string(), upd = (fixtures / "made_up_update.cia.bin").string();
+    const std::string code_android = Expected(fixtures, "android"), code_variant = Expected(fixtures, "variant");
+    CHECK(code_android.size() == 64 && code_variant.size() == 64);
+    const fs::path out_file = work / "mount_out.txt";
+    auto run_mount = [&](const std::vector<std::string>& args, const std::string& base) {
+        MountArgs m;
+        std::string why;
+        if (!mount_args(args, &m, &why)) return -2;
+        std::FILE* out = _wfopen(out_file.wstring().c_str(), L"wb");
+        LineReport report(out, nullptr);
+        const int rc = mount(m, p, base, upd, false, "1.2.0", report);
+        std::fclose(out);
+        return rc;
+    };
+    Installed inst;
+
+    // a first mount: the set, the shared file, the save kept, the mod made, installed.json, the flags
+    CHECK(run_mount({"--mount", "--game-folder", "G"}, game) == 0);
+    const std::string lines = Slurp(out_file);
+    CHECK(lines.find("@@stage check\n") == 0);
+    CHECK(lines.find("@@stage set\n") != std::string::npos && lines.find("@@stage shared\n") != std::string::npos);
+    CHECK(lines.find("@@stage backup\n") < lines.find("@@stage apply\n") && lines.find("@@stage apply\n") < lines.find("@@stage done\n"));
+    CHECK(lines.find("@@progress 100\n") != std::string::npos && lines.find("@@error") == std::string::npos);
+    if (lines.find("@@error") != std::string::npos) std::printf("  (%s)\n", lines.c_str());
+    CHECK(read_installed(p, &inst) && inst.edition == "heavenfall_beta" && inst.mod_version == "v0.4.0" && !inst.xx);
+    CHECK(inst.set_name == "HeavenfallBeta-android-USA.hfpatch" && inst.set_sha256 == Sha(fixtures / "android.hfpatch"));
+    CHECK(inst.code_sha256 == code_android && inst.variant.empty() && !inst.has_library && inst.library_id.empty());
+    std::string digest;
+    CHECK(mod_code_digest(p.mod, &digest) && digest == inst.mod_code_sha256);
+    CHECK(Sha(fs::path(p.mod) / "exefs" / "code.bin") == code_android);
+    CHECK(!fs::exists(p.staging) && !fs::exists(p.old));
+    CHECK(fs::is_empty(p.downloads()));  // (the sets deleted once applied)
+    CHECK(!backup_expected(p.backups).empty());
+    CHECK(Slurp(SdmcOf(saves) / "extdata" / "00000000" / "00001263" / "user" / "hfoption").size() == 16);
+    CHECK(!fs::exists(p.xx_file()));
+    const std::string first_json = Slurp(p.installed_file());
+    CHECK(first_json.rfind("{\"format\":2,\"edition\":\"heavenfall_beta\",\"mod_version\":\"v0.4.0\",", 0) == 0);
+
+    // up to date: nothing downloaded again
+    const int set_requests = server.snapshot("/github/" + REPO + "/releases/download/v0.4.0/HeavenfallBeta-android-USA.hfpatch").requests;
+    Request rq;
+    rq.places = p, rq.base = game, rq.update = upd, rq.app_version = "1.2.0";
+    Captured c;
+    Outcome o = update(rq, c, nullptr);
+    CHECK(o.result == Result::up_to_date && o.installed && !o.offline && Joined(c.stages) == "check done" && c.last == 1000);
+    CHECK(server.snapshot("/github/" + REPO + "/releases/download/v0.4.0/HeavenfallBeta-android-USA.hfpatch").requests == set_requests);
+    CHECK(Slurp(p.installed_file()) == first_json);
+
+    // the code library: none, then one with no record (unknown), recorded (good), other tools
+    const fs::path dll = work / "gamefolder" / "mh4u_code_native.dll";
+    LibraryOnDisk lib{dll.string(), "id-1", "id-1"};
+    CHECK(library_now(p, lib) == Library::none);
+    Spit(dll, std::string(5000, 'L'));
+    CHECK(library_now(p, lib) == Library::unknown);
+    std::string why;
+    CHECK(record_library(p, lib, &why) && library_now(p, lib) == Library::good);
+    CHECK(read_installed(p, &inst) && inst.has_library && inst.library_id == "id-1" && inst.library_code_sha256 == inst.mod_code_sha256 &&
+          inst.library_file.size == 5000 && inst.library_file.sha256 == Sha(dll));
+    CHECK(library_now(p, LibraryOnDisk{dll.string(), "id-1", "id-2"}) == Library::other_tools);
+    Spit(dll, std::string(5001, 'L'));
+    CHECK(library_now(p, lib) == Library::unknown);  // (another file than the recorded one)
+    Spit(dll, std::string(5000, 'L'));
+    CHECK(library_now(p, lib) == Library::good);     // (the same bytes again, whatever its time)
+
+    // another variant: the mount's variant goes into the options; its set over the default's; the library stale
+    c = Captured();
+    CHECK(run_mount({"--mount", "--game-folder", "G", "--variant", "HUD80"}, game) == 0);
+    CHECK(read_installed(p, &inst) && inst.variant == "HUD80" && inst.code_sha256 == code_variant && inst.library_id == "id-1");
+    CHECK(hfopt::variant(hfopt::read(p.options_file())) == "HUD80" && hfopt::read(p.options_file()).single_screen);
+    CHECK(library_now(p, lib) == Library::other_mod);
+    CHECK(hfopt::installed_variant_now() == "HUD80");  // (heavenfall_options.h reads the same record: use_places)
+
+    // back to the default by the options alone (an update at start)
+    hfopt::write(p.options_file(), options_for_variant(hfopt::read(p.options_file()), ""));
+    rq.variant = "";
+    c = Captured();
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::updated && Joined(c.stages) == "check set shared backup apply done");
+    CHECK(read_installed(p, &inst) && inst.variant.empty() && inst.code_sha256 == code_android);
+    CHECK(library_now(p, lib) == Library::good);  // (the same code as the library was built from)
+
+    // MH XX given: the sets with MH XX; its path kept
+    const std::string xx = (fixtures / "made_up_xx.cxi.bin").string();
+    CHECK(run_mount({"--mount", "--game-folder", "G", "--xx", xx}, game) == 0);
+    CHECK(read_installed(p, &inst) && inst.xx && inst.set_name == "HeavenfallBeta-android-USA-XX.hfpatch");
+    CHECK(xx_path(p) == xx);
+    CHECK(run_mount({"--mount", "--game-folder", "G", "--xx", (work / "none.3ds").string()}, game) == 1);
+    CHECK(Slurp(out_file).find("@@error MH XX was not found") == 0);
+    // MH XX moved away after it was given (an update at start): it says so, by its path; the mod stays
+    rq.xx = (work / "none.3ds").string(), rq.force_mod = true;
+    c = Captured();
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::failed && o.error.find("MH XX was not found: ") == 0 && o.error.find("none.3ds") != std::string::npos);
+    CHECK(read_installed(p, &inst) && inst.xx && inst.mod_version == "v0.4.0" && fs::exists(p.mod));
+    rq.force_mod = false;
+
+    // a newer release: made again, the save's copy replaced
+    Publish(server, fixtures, "v0.4.1", files);
+    rq.xx = xx;
+    c = Captured();
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::updated && read_installed(p, &inst) && inst.mod_version == "v0.4.1" && inst.xx);
+    {
+        int copies = 0;
+        for (const auto& e : fs::directory_iterator(p.backups))
+            if (e.is_directory()) copies++;
+        CHECK(copies == 1 && Slurp(fs::path(p.backups) / "latest.txt").find("_mod-v0.4.0_app-1.2.0") != std::string::npos);
+    }
+
+    // the mod changed by hand: made again; a swap cut short: put right first
+    Spit(fs::path(p.mod) / "exefs" / "code.bin", "edited");
+    c = Captured();
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::updated && Sha(fs::path(p.mod) / "exefs" / "code.bin") == code_android);
+    fs::rename(p.mod, p.old);
+    Spit(fs::path(p.staging) / "half", "x");
+    c = Captured();
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::up_to_date && fs::exists(fs::path(p.mod) / "exefs" / "code.bin") && !fs::exists(p.old) &&
+          !fs::exists(p.staging));
+
+    // a game the set was not made for: refused, the installed mod untouched, the error in the player's language
+    const std::string kept = Slurp(p.installed_file());
+    CHECK(run_mount({"--mount", "--game-folder", "G", "--xx", xx}, (fixtures / "made_up_game_eur.cxi.bin").string()) == 1);
+    CHECK(Slurp(out_file).find("@@error This copy of the game is not the American one\n") != std::string::npos);
+    CHECK(Slurp(p.installed_file()) == kept && Sha(fs::path(p.mod) / "exefs" / "code.bin") == code_android && !fs::exists(p.staging));
+    {
+        MountArgs m;
+        std::string w;
+        mount_args({"--mount", "--game-folder", "G"}, &m, &w);
+        std::FILE* out = _wfopen(out_file.wstring().c_str(), L"wb");
+        LineReport report(out, nullptr);
+        CHECK(mount(m, p, (fixtures / "made_up_game_eur.cxi.bin").string(), upd, true, "1.2.0", report) == 1);
+        std::fclose(out);
+        CHECK(Slurp(out_file).find("@@error Esta copia del juego no es la americana\n") != std::string::npos);
+    }
+
+    // offline: what is installed plays (another variant too: with no release its set is not known, as UpdatePlan's
+    // Variants.effective), and a mod that has to be made again fails with the connection's words, its record kept
+    _putenv_s("MH4UHF_TEST_API", "http://127.0.0.1:1");
+    c = Captured();
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::up_to_date && o.offline && o.installed);
+    rq.variant = "HUD80";
+    c = Captured();
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::up_to_date && o.offline && Slurp(p.installed_file()) == kept);
+    rq.variant = "";
+    Spit(fs::path(p.mod) / "exefs" / "code.bin", "edited");
+    c = Captured();
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::failed && o.offline && o.installed && o.error == "The connection failed or was cut");
+    if (o.error != "The connection failed or was cut")
+        std::printf("  (%s / %s / %s)\n", result_name(o.result), o.error.c_str(), o.detail.c_str());
+    CHECK(Slurp(p.installed_file()) == kept && Joined(c.stages) == "check failed");
+
+    // a cancel before anything is fetched
+    _putenv_s("MH4UHF_TEST_API", server.base().c_str());
+    std::atomic<bool> stop{true};
+    c = Captured();
+    o = update(rq, c, &stop);
+    CHECK(o.result == Result::cancelled && Slurp(p.installed_file()) == kept);
+    _putenv_s("MH4UHF_TEST_API", "");
+}
+
+int main(int argc, char** argv) {
+    const fs::path work = fs::absolute(fs::path(argc > 1 ? argv[1] : "pc_home_work"));
+    const fs::path fixtures = fs::path(argc > 2 ? argv[2] : "fixtures");
+    std::error_code ec;
+    fs::remove_all(work, ec);  // (this test's own folder)
+    fs::create_directories(work);
+    installed_json();
+    editions_and_variants();
+    plans();
+    mod_code(work);
+    swaps(work);
+    backups_flags_order(work);
+    arguments();
+    updates(work, fixtures);
+    std::printf("pc_home_test: %d failed\n", failures);
+    return failures;
+}

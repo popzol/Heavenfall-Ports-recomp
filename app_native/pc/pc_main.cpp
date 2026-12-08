@@ -77,6 +77,14 @@
 #include "mh4n/registry.h"
 #include "mh4n/rooms.h"
 #include "mh4n/runtime.h"
+// BEGIN heavenfall: Heavenfall's mod (pc_home.h: its update at each start, --mount), its options and Mod Settings, the
+// app's settings that yield to its code mod
+#include "heavenfall_modset.h"
+#include "heavenfall_options.h"
+#include "pc_builder.h"
+#include "pc_home.h"
+#include "yield_table.h"
+// END heavenfall
 
 // windows.h last: it defines macros (Yield() is an empty one) that would break the project's declarations above it
 #include <windows.h>
@@ -1002,6 +1010,203 @@ bool DrawTopFsr1(SDL_Renderer* renderer, SharedScreenView& view, float crop, con
     return drawn;
 }
 
+// BEGIN heavenfall: Heavenfall's mod on the PC (pc_home.h), as the Android app's Home and GameActivity do it
+hfhome::Places HfPlaces() { return hfhome::places_of(g_paths.home, g_paths.user, g_paths.save_folder, g_paths.backups); }
+// (the settings' Back to Home: Home's own entry asked first, Build again or the game folder: go_home's homeAfter*)
+const wchar_t* g_hf_home_after = L"";
+
+// --mount: Heavenfall's mod made for a game folder, no window (an installer's; the contract's @@ lines on stdout, exit
+// 0 done, 1 failed, 2 bad arguments). stdout is the parent's pipe, else its console when it has one.
+int MountMode(int argc, char* argv[]) {
+    if (_fileno(stdout) < 0 || _get_osfhandle(_fileno(stdout)) < 0) {
+        if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+            std::freopen("CONOUT$", "w", stdout);
+            std::freopen("CONOUT$", "w", stderr);
+        }
+    }
+    FindPaths();
+    app_settings_init(g_paths.home);
+    const bool es = settings_spanish();
+    MakeDirs(g_paths.home + "/heavenfall");
+    std::FILE* log = _wfopen(mh4n::utf8::ToWide(g_paths.home + "/heavenfall/mount_log.txt").c_str(), L"w");
+    hfhome::LineReport report(stdout, log);
+    auto end = [&](int code) {
+        report.log("mount: exit " + std::to_string(code));
+        if (log != nullptr) std::fclose(log);
+        std::fflush(stdout);
+        return code;
+    };
+    report.log(std::string("mount: MH4U for PC ") + MH4U_APP_VERSION + ", home " + g_paths.home + ", saves " + g_paths.save_folder);
+    std::vector<std::string> args(argv + 1, argv + argc);
+    hfhome::MountArgs m;
+    std::string why;
+    if (!hfhome::mount_args(args, &m, &why)) {
+        report.error(why);
+        return end(2);
+    }
+    std::error_code ec;
+    const fs::path whole = fs::absolute(P(m.game_folder), ec);
+    if (!ec) m.game_folder = mh4n::utf8::PathToUtf8(whole);
+    const PcGameFolder f = pc_look_at_folder(m.game_folder, es);
+    if (f.base.empty() || f.update.empty()) {
+        report.error(f.problem);
+        return end(1);
+    }
+    const int rc = hfhome::mount(m, HfPlaces(), f.base, f.update, es, MH4U_APP_VERSION, report);
+    if (rc == 0) WriteText(g_paths.home + "/game_folder.txt", f.folder + "\n");
+    return end(rc);
+}
+
+// What the update says, for the start screen (it runs on a thread of its own)
+struct HfScreenReport : hfhome::Report {
+    std::mutex mutex;
+    std::string line;
+    int permille = -1;
+    void stage(const char* word, const std::string& l) override {
+        Logf("heavenfall: [%s] %s", word, l.c_str());
+        std::lock_guard lock(mutex);
+        line = l;
+    }
+    void progress(int p) override {
+        std::lock_guard lock(mutex);
+        permille = p;
+    }
+    void log(const std::string& l) override { Logf("heavenfall: %s", l.c_str()); }
+};
+
+// The start's work for a game folder (the contract's order): (1) the program's own update, (2) Heavenfall's mod
+// (hfhome::update: a newer Beta release, MH XX, the options' variant, a mod not the one recorded), (3) the code library
+// when it is not the one for the mod installed (pc_builder.h, the launcher's mod as its code mod), each step on its own,
+// no button; offline or on any failure what is installed plays and the log says why. A failure the player can act on
+// stays on the screen a few seconds.
+class HfStart {
+public:
+    HfStart(PcGameFolder* f, bool es) : f_(f), es_(es), places_(HfPlaces()) {
+        hfhome::use_places(places_);
+        const hfopt::Options options = hfopt::read(places_.options_file());
+        rq_.places = places_;
+        rq_.base = f->base, rq_.update = f->update, rq_.xx = hfhome::xx_path(places_);
+        rq_.variant = hfopt::variant(options);
+        rq_.es = es;
+        rq_.app_version = MH4U_APP_VERSION;
+        // (1) THE PROGRAM'S OWN UPDATE (P2, pc_updates.cpp) runs first, before this object is made: a new program
+        //     restarts the process, so the mod's update below always runs with the newest program
+        worker_ = std::thread([this] {
+            outcome_ = hfhome::update(rq_, report_, &cancel_);
+            mod_done_ = true;
+        });
+    }
+    ~HfStart() {
+        if (worker_.joinable()) worker_.join();
+    }
+    void Cancel() {
+        cancel_ = true;
+        if (phase_ == Phase::building) pcb_cancel();
+    }
+    bool Step(PcStartView* v) {
+        switch (phase_) {
+            case Phase::mod: {
+                {
+                    std::lock_guard lock(report_.mutex);
+                    v->line = report_.line, v->permille = report_.permille;
+                }
+                if (!mod_done_) return false;
+                worker_.join();
+                Logf("heavenfall: the mod's update: %s%s, %s", hfhome::result_name(outcome_.result), outcome_.offline ? " (offline)" : "",
+                     outcome_.detail.c_str());
+                if (outcome_.result == hfhome::Result::failed && !outcome_.offline) Hold(v, outcome_.error);
+                phase_ = Phase::library;
+                return false;
+            }
+            case Phase::library: {
+                if (Holding()) return false;
+                v->note.clear();
+                if (cancel_ || !outcome_.installed) return Done("no mod installed: the library is the game folder's");
+                *f_ = pc_look_at_folder(f_->folder, es_);
+                const hfhome::Library state = hfhome::library_now(places_, Lib());
+                Logf("heavenfall: the code library: %s", hfhome::library_name(state));
+                if (state == hfhome::Library::good) return Done("");
+                const PcbMods mods{"--user-mods", g_paths.user, kLauncherMod};
+                if (!pcb_start(f_->folder, f_->base, f_->update, mods)) {
+                    Hold(v, es_ ? "No se pudo empezar a construir el código del juego" : "The game's code could not be started");
+                    phase_ = Phase::ending;
+                    return false;
+                }
+                v->building = true, v->line.clear(), v->permille = -1;
+                phase_ = Phase::building;
+                return false;
+            }
+            case Phase::building: {
+                if (pcb_running()) return false;
+                v->building = false;
+                PcbJob j;
+                pcb_snapshot(&j);
+                if (j.status == PCB_DONE) {
+                    *f_ = pc_look_at_folder(f_->folder, es_);
+                    std::string why;
+                    if (!hfhome::record_library(places_, Lib(), &why)) Logf("heavenfall: the library's record: %s", why.c_str());
+                    return Done("the code library built");
+                }
+                if (j.status == PCB_CANCELLED || cancel_) return Done("the library's build cancelled");
+                Logf("heavenfall: the code library could not be built: %s: %s", j.error_stage, j.error_text);
+                Hold(v, es_ ? "No se pudo construir el código del juego" : "The game's code could not be built");
+                phase_ = Phase::ending;
+                return false;
+            }
+            case Phase::ending:
+                return Holding() ? false : Done("");
+            case Phase::done:
+                return true;
+        }
+        return true;
+    }
+
+private:
+    enum class Phase { mod, library, building, ending, done };
+    hfhome::LibraryOnDisk Lib() const {
+        const std::string path = f_->library.empty() ? f_->folder + "/" + kPcLibrary : f_->library;
+        return hfhome::LibraryOnDisk{path, f_->library_id, MH4U_PC_CODE_ID};
+    }
+    void Hold(PcStartView* v, const std::string& note) {
+        v->note = note;
+        hold_until_ = SDL_GetTicks() + (cancel_ ? 0 : 4000);
+    }
+    bool Holding() const { return SDL_GetTicks() < hold_until_ && !cancel_; }
+    bool Done(const char* why) {
+        if (*why) Logf("heavenfall: the start: %s", why);
+        phase_ = Phase::done;
+        return true;
+    }
+    PcGameFolder* f_;
+    bool es_;
+    hfhome::Places places_;
+    hfhome::Request rq_;
+    HfScreenReport report_;
+    hfhome::Outcome outcome_;
+    std::atomic<bool> cancel_{false}, mod_done_{false};
+    std::thread worker_;
+    Phase phase_ = Phase::mod;
+    Uint64 hold_until_ = 0;
+};
+
+// Heavenfall's start for the game folder `f` (once a folder: `done_for`), the start screen showing it: false when the
+// player closed that screen (the program ends). A folder without the game and its update has nothing to do it for.
+bool HeavenfallFor(PcGameFolder* f, std::string* done_for, bool es) {
+    if (f->base.empty() || f->update.empty() || *done_for == f->folder || !Env("MH4U_LAUNCHER_SHOT").empty()) return true;
+    *done_for = f->folder;
+    HfStart start(f, es);
+    const bool stayed = pc_start_screen(es, [&](PcStartView* v) { return start.Step(v); }, [&] { start.Cancel(); });
+    if (!stayed) Logf("heavenfall: the start screen was closed: the program ends");
+    return stayed;
+}
+
+// The flag files the game reads at its start (HeavenfallFlags.java): before every start and when the page saves
+void HeavenfallFlags() {
+    const int n = hfhome::write_flags(g_paths.save_folder, hfopt::read(hfopt::options_path()));
+    Logf("heavenfall: the options' flag files written into %d extdata folder(s)", n);
+}
+// END heavenfall
+
 }  // namespace
 
 const PcPaths& pc_paths() { return g_paths; }
@@ -1020,11 +1225,33 @@ bool pc_action(const char* method) {
         SDL_PushEvent(&e);
         return true;
     }
+    // BEGIN heavenfall: Heavenfall's page saved (the flag files now), and Back to Home: the PC's home is the start screen,
+    // so the program starts again (with the builder or the game folder screen when Home's entry asked for them first)
+    if (m == "writeHeavenfallFlags") {
+        HeavenfallFlags();
+        return true;
+    }
+    if (m == "homeAfterRebuild" || m == "homeAfterFolder") {
+        g_hf_home_after = m == "homeAfterRebuild" ? L"--builder" : L"--choose-folder";
+        return true;
+    }
+    if (m == "backToHome") {
+        g_restart = true;
+        g_restart_arg = g_hf_home_after;
+        SDL_Event e{};
+        e.type = SDL_EVENT_QUIT;
+        SDL_PushEvent(&e);
+        return true;
+    }
+    // END heavenfall
     return pc_files_action(m);  // (the log, the saves, mods and cheats, DLC, licenses: pc_files.cpp)
 }
 
 int main(int argc, char* argv[]) {
-    // BEGIN heavenfall: --version, --import-save (no window, no game: pc_app.h's pc_cli); one block, before anything starts
+    // BEGIN heavenfall: the modes with no window and no game, before anything starts: --mount, Heavenfall's mod made
+    // (pc_home.h); --version, --import-save, --undo-import (pc_app.h's pc_cli)
+    for (int i = 1; i < argc; ++i)
+        if (!std::strcmp(argv[i], "--mount")) return MountMode(argc, argv);
     if (const int status = pc_cli(argc, argv, FindPaths); status >= 0) return status;
     // END heavenfall
     diag_start();
@@ -1059,11 +1286,38 @@ int main(int argc, char* argv[]) {
         app_settings_save();
     }
     const bool es = settings_spanish();
-    // BEGIN heavenfall: the program's own update, first of the start (pc_app.h pc_self_update); started again as the new version
-    if (pc_self_update(es, nullptr)) {
-        SDL_Quit();
-        return 0;
+    // BEGIN heavenfall: the program's own update, first of the start (pc_app.h pc_self_update), on a thread with the start
+    // screen showing it (no window when it ends within a moment); the program started again as the new version ends here.
+    // The update cannot be stopped half done: closing the screen waits for it, then the program ends.
+    {
+        std::mutex mutex;
+        std::string line;
+        int permille = -1;
+        std::atomic<bool> finished{false}, restarted{false};
+        std::thread update([&] {
+            restarted = pc_self_update(es, [&](const std::string& text, int percent) {
+                std::lock_guard lock(mutex);
+                line = text, permille = percent < 0 ? -1 : std::min(percent, 100) * 10;
+            });
+            finished = true;
+        });
+        const bool stayed = pc_start_screen(es, [&](PcStartView* v) {
+            {
+                std::lock_guard lock(mutex);
+                v->line = line, v->permille = permille;
+            }
+            return finished.load();
+        }, [] {});
+        update.join();
+        if (restarted || !stayed) {
+            Logf("the start: %s", restarted ? "the program's new version started" : "the start screen was closed");
+            SDL_Quit();
+            return 0;
+        }
     }
+    // Heavenfall's files in <home>/heavenfall (the settings panel's Heavenfall page: hfopt::files_dir)
+    hfhome::use_places(HfPlaces());
+    std::string hf_done_for;  // (the game folder Heavenfall's start ran for)
     // END heavenfall
 
     // the game folder: the one chosen before, a folder given on the command line, or the game folder screen's
@@ -1076,6 +1330,13 @@ int main(int argc, char* argv[]) {
     }
     PcGameFolder game_folder = pc_look_at_folder(folder, es);
     for (;;) {
+        // BEGIN heavenfall: the mod's update and its code library before the folder's problems are shown (a library
+        // missing or stale is built at the start screen, with no button)
+        if (!choose && !HeavenfallFor(&game_folder, &hf_done_for, es)) {
+            SDL_Quit();
+            return 0;
+        }
+        // END heavenfall
         if (choose || !game_folder.problem.empty() || !Env("MH4U_LAUNCHER_SHOT").empty()) {
             const std::string chosen = pc_launcher(game_folder, es, builder);
             builder = false;
@@ -1086,6 +1347,13 @@ int main(int argc, char* argv[]) {
             game_folder = pc_look_at_folder(chosen, es);
             choose = false;
             if (!game_folder.problem.empty()) continue;
+            // BEGIN heavenfall: a folder just chosen gets the same start
+            if (!HeavenfallFor(&game_folder, &hf_done_for, es)) {
+                SDL_Quit();
+                return 0;
+            }
+            if (!game_folder.problem.empty()) continue;
+            // END heavenfall
         }
         if (const std::string error = PrepareGameFiles(game_folder); !error.empty()) {
             Logf("the game's files: %s", error.c_str());
@@ -1101,6 +1369,7 @@ int main(int argc, char* argv[]) {
         Logf("%s: %s", title.c_str(), text.c_str());
         if (Env("MH4U_TEST_ANSWER").empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title.c_str(), text.c_str(), nullptr);
     }
+    HeavenfallFlags();  // heavenfall: the options the game reads at its start, before every start (GameActivity's)
     SetEnv("MH4N_SAVE_BACKUPS", g_paths.backups);  // (the runtime's own backups there too: DLC in every save)
     const std::string game = g_paths.game_files, user = g_paths.user, code = game_folder.library;
     Logf("game folder %s: game %s, update %s, code library %s (%s)", game_folder.folder.c_str(), game_folder.base.c_str(),
@@ -1147,14 +1416,37 @@ int main(int argc, char* argv[]) {
     game_options_init(user);
     // a code mod that is on (the single-screen mod): the touch screen's menus are on the top screen
     bool code_mod = false, touch_start_set = false;
+    bool menus_on_top = false;  // heavenfall (A16): a code mod draws the touch screen's menus on the top screen
     {
         const auto mods = mh4n::mods::Enabled(mh4n::mods::Folder(user), content_title_of(game));
         code_mod = std::any_of(mods.begin(), mods.end(), [](const mh4n::mods::Mod& m) { return m.code; });
+        // BEGIN heavenfall: as android_main.cpp: Heavenfall's own code mod on (yield_table.h), its installed variant
+        // (Single Screen off, TwoScreens: the touch screen's menus stay on it), the HUD size it draws at, Mod Settings'
+        // files (the mod's rows file, the save's folder) and the letters' page of a pack made on the game's update
+        const bool heavenfall_mod = content_launcher_code_mod_on(mods);
+        const bool other = std::any_of(mods.begin(), mods.end(),
+                                       [](const mh4n::mods::Mod& m) { return m.code && !content_mod_is_launcher(m.name); });
+        const std::string variant = hfopt::installed_variant_now();
+        menus_on_top = hfopt::menus_on_top(other, heavenfall_mod, variant);
+        if (heavenfall_mod) {
+            Logf("Heavenfall's variant: \"%s\", menus on the top screen: %d", variant.c_str(), menus_on_top);
+            Port::Hooks::SetModHudSize(hfopt::variant_hud_size(variant) / 100.0f);
+        }
+        Port::Yield::SetOn(heavenfall_mod);  // (before the options are read: Hooks Install)
+        for (const mh4n::mods::Mod& m : mods) {
+            if (!heavenfall_mod || !m.on || !m.code || !content_mod_is_launcher(m.name)) continue;
+            std::string dir = m.path;
+            while (!dir.empty() && (dir.back() == '/' || dir.back() == '\\')) dir.pop_back();
+            hfms::paths().mod_dir = dir;
+            if (Exists(dir + "/hd_font.json")) SetEnv("MH4N_HD_RECUT", dir + "/hd_font.json", false);  // (B434)
+        }
+        hfms::paths().save_root = g_paths.save_folder;
+        // END heavenfall
         const std::string start = Env("MH4U_TOUCH_START");
         if (start == "hidden" || start == "shown") {
             ui_set_bottom_default(start == "shown");
             touch_start_set = true;
-        } else if (code_mod) {
+        } else if (menus_on_top) {  // heavenfall (A16): was `code_mod`
             ui_set_bottom_default(false);
         }
     }
@@ -1177,7 +1469,9 @@ int main(int argc, char* argv[]) {
         const std::string env_one = Env("MH4U_SINGLE_SCREEN");
         const std::string run_one = env_one.empty() ? one : env_one;
         const bool run_on = run_one == "1" || run_one == "on" || run_one == "true" || run_one == "yes";
-        ui_set_one_screen(code_mod || (run_on && content_title() == kContentTitle));
+        // (heavenfall, A16: was `code_mod || (run_on && ...)`: Heavenfall with Single Screen off has its menus on the touch
+        // screen, so the app does not move its settings button; the app's own mode stays off with any code mod)
+        ui_set_one_screen(menus_on_top || (!code_mod && run_on && content_title() == kContentTitle));
         if (code_mod) {
             SetEnv("MH4U_SINGLE_SCREEN", "off");
             if (on) Logf("one screen: off for this start (a code mod is on)");

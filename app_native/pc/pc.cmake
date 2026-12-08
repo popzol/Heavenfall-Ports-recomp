@@ -62,6 +62,25 @@ set_source_files_properties(${HF_C_DIR}/json.c PROPERTIES COMPILE_OPTIONS "-std=
 if(MH4UHF_TEST_HOOKS)
   target_compile_definitions(MH4U PRIVATE MH4UHF_TEST_HOOKS)
 endif()
+# Heavenfall's mod on the PC (pc/pc_home.cpp): the patch set's applier (heavenfall/c and its layer heavenfall/jni/hf_core.c,
+# the Android app's libheavenfall.so without its JNI, compiled as heavenfall/jni/CMakeLists.txt compiles them) and the
+# app's editions table (android/app/src/main/assets/heavenfall/editions.json) bundled as a header
+set(HF_JNI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../heavenfall/jni)
+set(HF_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/heavenfall_gen)
+set(HF_EDITIONS ${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/assets/heavenfall/editions.json)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${HF_EDITIONS})
+file(READ ${HF_EDITIONS} HF_EDITIONS_JSON)
+file(CONFIGURE OUTPUT ${HF_GEN_DIR}/pc_home_editions.h
+     CONTENT "// Made from the app's editions.json (android/app/src/main/assets/heavenfall): not to be edited\n#pragma once\nstatic const char kHfEditionsJson[] = R\"hfjson(@HF_EDITIONS_JSON@)hfjson\";\n"
+     @ONLY)
+set(HF_APPLIER_SRC ${HF_C_DIR}/sha256.c ${HF_C_DIR}/romfs.c ${HF_C_DIR}/ncch.c ${HF_C_DIR}/dump.c ${HF_C_DIR}/blz.c
+    ${HF_C_DIR}/patchset.c)
+set(HF_HOME_SRC pc/pc_home.cpp ${HF_JNI_DIR}/hf_core.c ${HF_C_DIR}/zlib_mini.c ${HF_APPLIER_SRC})
+target_sources(MH4U PRIVATE ${HF_HOME_SRC})
+set_property(SOURCE ${HF_HOME_SRC} APPEND PROPERTY INCLUDE_DIRECTORIES ${HF_C_DIR} ${HF_JNI_DIR} ${HF_GEN_DIR})
+set_source_files_properties(${HF_APPLIER_SRC} PROPERTIES COMPILE_OPTIONS "-std=c99")
+set_source_files_properties(${HF_JNI_DIR}/hf_core.c PROPERTIES COMPILE_OPTIONS "-std=gnu99")
+set_source_files_properties(${HF_C_DIR}/zlib_mini.c PROPERTIES COMPILE_OPTIONS "-std=c99;-w")
 # END heavenfall
 # (the POSIX calls MinGW spells otherwise, for the shared sources: pc/compat/pc_compat.h; android/log.h is a stand-in there)
 target_compile_options(MH4U PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-include${CMAKE_CURRENT_SOURCE_DIR}/pc/compat/pc_compat.h>)

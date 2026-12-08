@@ -4630,6 +4630,15 @@ void heavenfall_rows(std::vector<Row>& r) {
     hfopt::Options& o = s.draft.hf;
     header(r, "hf.head.screen", say("Screen", "Pantalla"));
     if (hfopt::needs_other_version(o, hf_installed_variant())) {
+#ifndef __ANDROID__  // BEGIN heavenfall: the PC has no Home: its start makes the mod again (pc_home.h), so the game restarts
+        note(r, "hf.other", say("Needs another version of the mod: when the game starts again, Heavenfall downloads it and prepares "
+                                "the game again (a few minutes).",
+                                "Necesita otra versión del mod: cuando el juego vuelve a empezar, Heavenfall la descarga y "
+                                "prepara el juego de nuevo (unos minutos)."));
+        action(r, "hf.home", tr("Restart the game"), []() { push(View::Restart, "dialog.cancel"); });
+        r.back().help = say("Closes the game and starts it again: its start makes the version of the mod these options need.",
+                            "Cierra el juego y lo vuelve a empezar: su inicio hace la versión del mod que piden estas opciones.");
+#else   // (Android's Home)
         note(r, "hf.other", say("Needs another version of the mod: Heavenfall's home downloads it and prepares the game again (a few minutes).",
                                 "Necesita otra versión del mod: el inicio de Heavenfall la descarga y prepara el juego de nuevo "
                                 "(unos minutos)."));
@@ -4639,6 +4648,7 @@ void heavenfall_rows(std::vector<Row>& r) {
         });
         r.back().help = say("Closes these options and goes back to Heavenfall's home, which offers to apply them.",
                             "Cierra estas opciones y vuelve al inicio de Heavenfall, que ofrece aplicarlas.");
+#endif  // END heavenfall
     }
     add_bool(r, "hf.single", "Single Screen Mode", &o.single_screen);
     r.back().help = say("The game's touch-screen menus are drawn on the top screen, so a phone needs no second screen. Off: the game "

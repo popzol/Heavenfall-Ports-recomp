@@ -24,6 +24,7 @@
 #include "imgui_impl_sdlrenderer3.h"
 #include "pc_app.h"
 #include "pc_builder.h"
+#include "pc_home.h"  // heavenfall: the start screen (pc_start_screen)
 #include "services/fs/dump_source.h"
 #include "services/fs/positioned_file.h"
 
@@ -1147,3 +1148,113 @@ int pc_message_screen(const std::string& title, const std::string& text, const s
     SDL_DestroyWindow(win);
     return answer < n ? answer : -1;
 }
+
+// BEGIN heavenfall: the start screen (pc_home.h): Heavenfall's update and the code library's build at each start, with no
+// button, in the game folder screen's look: the program's name, what is going on, a bar, and a failure said under them
+bool pc_start_screen(bool es, const std::function<bool(PcStartView*)>& step, const std::function<void()>& cancel) {
+    g_es = es;
+    PcStartView view;
+    // (a start with nothing to do shows no window: the work gets a moment first)
+    const Uint64 quiet_until = SDL_GetTicks() + 600;
+    while (SDL_GetTicks() < quiet_until) {
+        if (step(&view)) return true;
+        SDL_Delay(15);
+    }
+    float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
+    if (scale < 1.f) scale = 1.f;
+    SDL_Window* win = SDL_CreateWindow("MH4U Heavenfall PC", static_cast<int>(760 * scale), static_cast<int>(300 * scale),
+                                       SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    SDL_Renderer* ren = win != nullptr ? SDL_CreateRenderer(win, nullptr) : nullptr;
+    if (ren == nullptr) {  // (no window: the work goes on without one)
+        if (win != nullptr) SDL_DestroyWindow(win);
+        while (!step(&view)) SDL_Delay(15);
+        return true;
+    }
+    SDL_SetRenderVSync(ren, 1);
+    ImGuiContext* previous = ImGui::GetCurrentContext();
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGui::SetCurrentContext(ctx);
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.LogFilename = nullptr;
+    ImGuiStyle& st = ImGui::GetStyle();
+    st.WindowRounding = 0, st.FrameRounding = 3, st.WindowBorderSize = 0, st.FramePadding = ImVec2(14, 8);
+    st.Colors[ImGuiCol_Text] = ImGui::ColorConvertU32ToFloat4(TEXT);
+    st.Colors[ImGuiCol_WindowBg] = ImGui::ColorConvertU32ToFloat4(PANEL);
+    st.Colors[ImGuiCol_FrameBg] = ImGui::ColorConvertU32ToFloat4(PLATE);
+    st.Colors[ImGuiCol_PlotHistogram] = ImGui::ColorConvertU32ToFloat4(GOLD);
+    st.Colors[ImGuiCol_Border] = ImGui::ColorConvertU32ToFloat4(BRONZE_LIT);
+    st.ScaleAllSizes(scale);
+    LoadFont(22.0f * scale);
+    ImGui_ImplSDL3_InitForSDLRenderer(win, ren);
+    ImGui_ImplSDLRenderer3_Init(ren);
+
+    bool stayed = true, finished = false;
+    while (!finished) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            ImGui_ImplSDL3_ProcessEvent(&e);
+            if ((e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) && stayed) {
+                stayed = false;  // (the player closed it: the work stops where it is, then the program ends)
+                cancel();
+            }
+        }
+        finished = step(&view);
+        PcbJob job;
+        if (view.building) pcb_snapshot(&job);
+        ImGui_ImplSDLRenderer3_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
+        ImGui::NewFrame();
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(vp->Pos);
+        ImGui::SetNextWindowSize(vp->Size);
+        const float fsz = ImGui::GetFontSize(), band = fsz * 2.9f, pad = fsz * 1.2f, W = vp->Size.x, w = W - 2 * pad;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+        ImGui::Begin("##start", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                             ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav);
+        ImGui::PopStyleVar();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + W, vp->Pos.y + band), HEADER);
+        dl->AddRectFilled(ImVec2(vp->Pos.x, vp->Pos.y + band), ImVec2(vp->Pos.x + W, vp->Pos.y + band + 3 * scale), RED_RULE);
+        dl->AddRectFilled(ImVec2(vp->Pos.x, vp->Pos.y + band + 3 * scale), ImVec2(vp->Pos.x + W, vp->Pos.y + band + 5 * scale),
+                          GREEN_RULE);
+        dl->AddText(ImVec2(vp->Pos.x + pad, vp->Pos.y + (band - fsz) * .5f), GOLD, "MH4U Heavenfall PC");
+        ImGui::SetCursorPos(ImVec2(pad, band + pad));
+        ImGui::PushTextWrapPos(pad + w);
+        std::string line = view.line, detail;
+        int percent = view.permille < 0 ? -1 : view.permille / 10;
+        if (view.building) {
+            line = T("Building the game's code: it takes a few minutes, only after an update",
+                     "Construyendo el código del juego: tarda unos minutos, solo tras una actualización");
+            detail = StatusLine(job);
+            percent = Percent(job);
+        }
+        if (!stayed) line = T("Stopping...", "Deteniendo...");
+        Wrapped(line.empty() ? T("Starting...", "Iniciando...") : line, TEXT);
+        if (!detail.empty()) Wrapped(detail, DIM);
+        ImGui::Spacing();
+        const float frac = percent < 0 ? 0.f : std::min(1.f, percent / 100.f);
+        ImGui::ProgressBar(frac, ImVec2(w, fsz * 1.3f), percent < 0 ? "" : Fmt("%d %%", percent).c_str());
+        if (!view.note.empty()) {
+            ImGui::Spacing();
+            Wrapped(view.note, WARN);
+            Wrapped(T("What is installed stays as it is; log.txt says more.", "Lo instalado queda como está; log.txt dice más."),
+                    DIM);
+        }
+        ImGui::PopTextWrapPos();
+        ImGui::End();
+        ImGui::Render();
+        SDL_SetRenderDrawColor(ren, 50, 25, 24, 255);
+        SDL_RenderClear(ren);
+        ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), ren);
+        SDL_RenderPresent(ren);
+    }
+    ImGui_ImplSDLRenderer3_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::DestroyContext(ctx);
+    ImGui::SetCurrentContext(previous);
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    return stayed;
+}
+// END heavenfall

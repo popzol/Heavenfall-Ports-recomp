@@ -25,7 +25,17 @@ $CC -std=c99 -O1 -w -I "$shared" -c "$shared/zlib_mini.c" -o "$build/zlib_mini.o
 $CC -std=gnu99 -O1 -Wall -Wextra -Werror -I "$shared" -I "$jni" -c "$jni/hf_core.c" -o "$build/hf_core.o"
 objects="$objects $build/zlib_mini.o $build/hf_core.o"
 
+# the editions table bundled in the program (pc.cmake makes the same header)
+mkdir -p "$build/gen"
+{
+    printf '%s\n' "// Made from the app's editions.json (android/app/src/main/assets/heavenfall): not to be edited" '#pragma once'
+    printf '%s' 'static const char kHfEditionsJson[] = R"hfjson('
+    cat "$here/../../../android/app/src/main/assets/heavenfall/editions.json"
+    printf '%s\n' ')hfjson";'
+} > "$build/gen/pc_home_editions.h"
+
 flags="-std=c++20 -O1 -Wall -Wextra -Werror -DMH4UHF_TEST_HOOKS -DNOMINMAX -DWIN32_LEAN_AND_MEAN -I $shared -I $jni -I $here/.."
+flags="$flags -I $here/../.. -I $build/gen"
 libs="-lwinhttp -lbcrypt -lws2_32 -static"
 $CXX $flags "$here/pc_release_test.cpp" "$here/../pc_release.cpp" $objects $libs -o "$build/pc_release_test"
 if [ -f "$here/pc_home_test.cpp" ]; then
