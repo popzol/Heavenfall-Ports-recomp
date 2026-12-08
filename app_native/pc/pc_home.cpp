@@ -1141,6 +1141,8 @@ bool Apply(const Request& rq, const Plan& plan, size_t index, const std::string&
     if (rq.update.empty() || !input(rq.update, HF_STAGE_UPDATE, &update_fd))
         return fail(apply_failure(rq.update.empty() ? static_cast<int>(TITLE_E_NO_UPDATE) : static_cast<int>(HF_E_READ), HF_STAGE_UPDATE, es),
                     "cannot open the update " + rq.update);
+    if (plan.xx && !IsFile(rq.xx))  // (moved or deleted since it was given: the player is told which file)
+        return fail(T(es, "MH XX was not found: ", "No se encontró MH XX: ") + rq.xx, "no MH XX at " + rq.xx);
     if (plan.xx && !input(rq.xx, HF_STAGE_XX, &xx_fd)) return fail(apply_failure(HF_E_READ, HF_STAGE_XX, es), "cannot open MH XX " + rq.xx);
     if (!shared.empty() && !input(shared, HF_STAGE_SHARED, &shared_fd))
         return fail(apply_failure(HF_E_READ, HF_STAGE_SHARED, es), "cannot open " + shared);

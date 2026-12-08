@@ -524,6 +524,13 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
     CHECK(xx_path(p) == xx);
     CHECK(run_mount({"--mount", "--game-folder", "G", "--xx", (work / "none.3ds").string()}, game) == 1);
     CHECK(Slurp(out_file).find("@@error MH XX was not found") == 0);
+    // MH XX moved away after it was given (an update at start): it says so, by its path; the mod stays
+    rq.xx = (work / "none.3ds").string(), rq.force_mod = true;
+    c = Captured();
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::failed && o.error.find("MH XX was not found: ") == 0 && o.error.find("none.3ds") != std::string::npos);
+    CHECK(read_installed(p, &inst) && inst.xx && inst.mod_version == "v0.4.0" && fs::exists(p.mod));
+    rq.force_mod = false;
 
     // a newer release: made again, the save's copy replaced
     Publish(server, fixtures, "v0.4.1", files);
