@@ -859,7 +859,7 @@ void discord_mark(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
 // Discord buttons once View::OpenSite's or View::OpenDiscord's Open says so (the browser can make Android close the
 // game on a phone with little memory). With nothing to open it (a handheld or a TV box with no browser) the menu says
 // so, as in the MHGU port
-constexpr const char* OFFICIAL_PAGE = "https://github.com/popzol/heavenfall-recomp-android";  // (this version's page; the original's is in the credits)
+constexpr const char* OFFICIAL_PAGE = "https://github.com/popzol/Heavenfall-Ports-recomp";  // (this version's page; the original's is in the credits)
 constexpr const char* DISCORD_INVITE = "https://discord.gg/sk5xEjEMwF";  // (an invite that never expires)
 constexpr const char* NO_BROWSER = "No app here can open web pages.";
 void open_link(const char* what, const char* url) {
@@ -5063,7 +5063,7 @@ void rows_about_10(std::vector<Row>& r) {
     note(r, "about.gu", std::string(tr("Also by khorne-hub: MHGU for Android,")) + " github.com/khorne-hub/gu-native");
     credits_10_rows(r);
     note(r, "about.legal", tr("This app includes no game code, files, ROMs or keys: you need your own copy of the game. Not affiliated with the Great C or the Great N."));
-    note(r, "about.paid", tr("This version's downloads are only at github.com/popzol/heavenfall-recomp-android. If you got it anywhere else, paid for it, or it came with ads, it is not this version."));
+    note(r, "about.paid", tr("This version's downloads are only at github.com/popzol/Heavenfall-Ports-recomp. If you got it anywhere else, paid for it, or it came with ads, it is not this version."));
     action(r, "credits", tr("Show the credits"), []() { credits_show(); }, true, "credits");
     action(r, "licenses", tr("Licenses"), []() { app_call_activity("showLicenses"); }, true, "licenses");  // (1.0.2: as MHGU's)
 #ifndef __ANDROID__
@@ -7847,7 +7847,7 @@ void draw_credits() {
         tr("Based on MH4UltimateDC by CompaLarios18"),
     };
     const char* warns[] = {tr("Not made or endorsed by khorne-hub."),
-                           tr("This version's downloads are only at github.com/popzol/heavenfall-recomp-android")};
+                           tr("This version's downloads are only at github.com/popzol/Heavenfall-Ports-recomp")};
     // (sized to the screen's height, smaller when it doesn't fit its width)
     float f = std::floor(std::clamp(vp->Size.y * .034f, 12.f, 44.f)), w = 0;
     for (int pass = 0; pass < 2; pass++) {

@@ -27,7 +27,7 @@ public class UpdatePlanTest {
     @Rule
     public TemporaryFolder tmp = new TemporaryFolder();
 
-    private static final String APP_REPO = "popzol/heavenfall-recomp-android";
+    private static final String APP_REPO = "popzol/Heavenfall-Ports-recomp";
     private final Tuning tuning = Support.tuning();
 
     private static ReleaseRules.Asset asset(String repo, String tag, String name, long size) {

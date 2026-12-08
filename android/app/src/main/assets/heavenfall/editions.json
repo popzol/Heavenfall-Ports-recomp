@@ -1,9 +1,9 @@
 {
   "format": 1,
   "app": {
-    "repository": "popzol/heavenfall-recomp-android",
+    "repository": "popzol/Heavenfall-Ports-recomp",
     "apk": "Heavenfall-android.apk",
-    "release_file": "Heavenfall-android-release.json"
+    "release_file": "Heavenfall-release.json"
   },
   "editions": [
     {
