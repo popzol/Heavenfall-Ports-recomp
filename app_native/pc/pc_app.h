@@ -12,6 +12,7 @@
 // <home>/user and the backups <home>/save_backups; MH4U_SAVE_FOLDER stands in for a folder chosen.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -81,10 +82,16 @@ int pc_cli(int argc, char** argv, void (*find_paths)());
 // Undo the import (System, Your game): true while a copy an import kept can be given back
 bool pc_save_undo_available();
 // END heavenfall
-// The update notice, as Android's (pc_updates.cpp): at the start, GitHub's latest release asked at most once a day on a
-// thread of its own ([Interface] Updates); before the game, a newer one said at most once a day (View opens its page)
-void pc_updates_check(const std::string& home);
-void pc_update_notice(bool spanish);
+// BEGIN heavenfall: the program's own update (pc_updates.cpp, pc_selfupdate.h), replacing upstream's notice that only opened
+// its page. Called once, at the start, before the mod's update and before anything of the game: an update the power cut is
+// undone and the leftovers deleted; then, unless [Interface] Updates is off, the latest release of the app's repository
+// replaces the program's files if it is newer and the new program answers --version with its tag. Returns true when the
+// program started itself again as the new version: the caller ends at once, doing nothing else. Offline or any failure:
+// false, the program goes on as it is, the log says why. `progress` (none: nothing shown) gets what the start screen shows,
+// in the player's language, and a percent; it is called on the calling thread.
+using PcStartProgress = std::function<void(const std::string& text, int percent)>;
+bool pc_self_update(bool spanish, const PcStartProgress& progress);
+// END heavenfall
 // The game folder screen was asked for from the settings (Game folder): the game closes and the program starts again on it
 bool pc_restart_requested();
 // Frame generation's cadence (pc_platform.cpp's present_pacing_cadence): the vsyncs a game frame takes, set each frame by

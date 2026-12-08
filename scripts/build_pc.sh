@@ -5,6 +5,8 @@
 #
 #   bash scripts/build_pc.sh            (in Git Bash on Windows)
 #   PACK=1 bash scripts/build_pc.sh
+#   HOOKS=1 BUILD_DIR=<folder> bash scripts/build_pc.sh   (a test build that reads MH4UHF_TEST_API, a local test release;
+#                                                          never a release's: its bytes hold none of it with HOOKS unset)
 #
 # Needs llvm-mingw 20241217 for x86_64 with the UCRT (llvm-mingw-20241217-ucrt-x86_64.zip from
 # https://github.com/mstorsjo/llvm-mingw/releases; LLVM_MINGW=<its folder>), CMake 3.25 or newer and Ninja (on PATH, or
@@ -62,13 +64,14 @@ fi
 # the code library this build runs with: the game folder screen refuses a library made with other tools
 ID=$("$PYTHON" "$(m "$ROOT/mh4n/tools/build_game.py")" --print-id --pc)
 echo "PC code library id $ID"
-B="$ROOT/build/pc"
+B="${BUILD_DIR:-$ROOT/build/pc}"
 TYPE=${TYPE:-Release}
 # (no paths of this computer in the program: sources as app_native/..., mh4n/..., the compiler's as llvm-mingw/...)
 MAP="-ffile-prefix-map=$(m "$ROOT")/= -ffile-prefix-map=$(m "$TC")=llvm-mingw"
 "$CMAKE" -S "$(m "$ROOT/app_native")" -B "$(m "$B")" -G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA" "${COMPILERS[@]}" \
     -DCMAKE_C_FLAGS="$MAP" -DCMAKE_CXX_FLAGS="$MAP" -DCMAKE_BUILD_TYPE=$TYPE \
     "-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -DNDEBUG" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=-s" \
-    -DMH4N_DIR="$(m "$ROOT/mh4n")" -DSDL3_DIR="$(m "$SDL3")/lib/cmake/SDL3" -DMH4U_PC_CODE_ID=$ID
+    -DMH4N_DIR="$(m "$ROOT/mh4n")" -DSDL3_DIR="$(m "$SDL3")/lib/cmake/SDL3" -DMH4U_PC_CODE_ID=$ID \
+    -DMH4UHF_TEST_HOOKS=$([ -n "${HOOKS:-}" ] && echo ON || echo OFF)
 "$CMAKE" --build "$(m "$B")" --target MH4U zigcc --parallel
 B="$B" ROOT="$ROOT" MH4N="$ROOT/mh4n" TC="$TC" SDL3="$SDL3" PY="$PYTHON" ID="$ID" bash "$ROOT/app_native/pc/make_folder.sh"

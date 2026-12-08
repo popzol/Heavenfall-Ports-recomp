@@ -1059,7 +1059,12 @@ int main(int argc, char* argv[]) {
         app_settings_save();
     }
     const bool es = settings_spanish();
-    pc_updates_check(g_paths.home);  // (GitHub's latest release, at most once a day: pc_updates.cpp)
+    // BEGIN heavenfall: the program's own update, first of the start (pc_app.h pc_self_update); started again as the new version
+    if (pc_self_update(es, nullptr)) {
+        SDL_Quit();
+        return 0;
+    }
+    // END heavenfall
 
     // the game folder: the one chosen before, a folder given on the command line, or the game folder screen's
     bool choose = false, builder = false;
@@ -1096,7 +1101,6 @@ int main(int argc, char* argv[]) {
         Logf("%s: %s", title.c_str(), text.c_str());
         if (Env("MH4U_TEST_ANSWER").empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title.c_str(), text.c_str(), nullptr);
     }
-    pc_update_notice(es);  // (a newer release, at most once a day)
     SetEnv("MH4N_SAVE_BACKUPS", g_paths.backups);  // (the runtime's own backups there too: DLC in every save)
     const std::string game = g_paths.game_files, user = g_paths.user, code = game_folder.library;
     Logf("game folder %s: game %s, update %s, code library %s (%s)", game_folder.folder.c_str(), game_folder.base.c_str(),

@@ -88,6 +88,10 @@ set_source_files_properties(pc/MH4U.rc PROPERTIES
                             COMPILE_DEFINITIONS "MH4U_RC_NUMBERS=${MH4U_RC_NUMBERS};MH4U_RC_TEXT=${MH4U_VERSION}"
                             OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/pc/MH4U.ico;${CMAKE_CURRENT_SOURCE_DIR}/pc/MH4U.manifest")
 
+# BEGIN heavenfall: the program's own update (pc/pc_selfupdate.cpp, glue in pc_updates.cpp)
+target_sources(MH4U PRIVATE pc/pc_selfupdate.cpp)
+# END heavenfall
+
 # zigcc.exe, beside MH4UHeavenfallPC.exe: Zig's C compiler for the builder (pc/zigcc.c; pc_builder.cpp gives it to mh4n's
 # tools/pc_build.py as build_game.py's --cc). A console program of its own, with nothing of the app in it
 add_executable(zigcc pc/zigcc.c)
