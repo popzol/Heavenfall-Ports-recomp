@@ -64,5 +64,7 @@ bool pcb_start_over(bool tools);
 // Delete the tools and anything left of a build (the screen's "Delete the tools"): never while a build runs
 bool pcb_delete_tools();
 bool pcb_running();
+// Under Wine or Proton the builder's C compiler is llvm-mingw's (Zig can't run there, B490); the screen's texts say which
+bool pcb_uses_llvm();
 // The library id this program wants (MH4U_PC_CODE_ID)
 const char* pcb_wanted_id();

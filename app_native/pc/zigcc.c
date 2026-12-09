@@ -11,6 +11,12 @@
  * on -fwrapv and its friends, not on those checks, and its library needs no debug information. `-lm` is left out: on
  * Windows the C library has the math functions, and Zig's has no libm to link.
  *
+ * Under Wine and Proton Zig can't run (it asks for the path of its own program, and Wine's answer stops it: "unable to find
+ * zig self exe path", B490), so the builder brings llvm-mingw instead and names its x86_64-w64-mingw32-clang.exe in MH4U_CLANG;
+ * with that set, this program runs it with the same arguments, with no `cc` and no `-target` (the clang is the target's own),
+ * keeping `-fno-sanitize=undefined -g0` (the same C, the same flags, the same library as llvm-mingw's by hand) and leaving
+ * `-lm` out (MinGW-w64's C library has the math functions).
+ *
  * Its exit code is the compiler's; the build's job object (pc_builder.cpp) ends it with the build.
  */
 #define WIN32_LEAN_AND_MEAN
@@ -42,8 +48,13 @@ static void add_arg(wchar_t *cmd, size_t n, const wchar_t *arg) {
 
 int wmain(void) {
     static wchar_t zig[MAX_PATH * 2];
-    DWORD got = GetEnvironmentVariableW(L"MH4U_ZIG", zig, MAX_PATH * 2);
-    if (got == 0 || got >= MAX_PATH * 2) {
+    /* BEGIN heavenfall: llvm-mingw's clang under Wine (MH4U_CLANG) in place of Zig's `zig cc` */
+    int clang = 0;
+    DWORD got = GetEnvironmentVariableW(L"MH4U_CLANG", zig, MAX_PATH * 2);
+    if (got > 0 && got < MAX_PATH * 2) clang = 1;
+    else got = GetEnvironmentVariableW(L"MH4U_ZIG", zig, MAX_PATH * 2);
+    /* END heavenfall */
+    if (!clang && (got == 0 || got >= MAX_PATH * 2)) {
         if (!GetModuleFileNameW(NULL, zig, MAX_PATH)) return 127;
         wchar_t *slash = wcsrchr(zig, L'\\');
         if (!slash) return 127;
@@ -57,9 +68,27 @@ int wmain(void) {
     wchar_t *cmd = (wchar_t *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, need * sizeof *cmd);
     if (!cmd) return 127;
     const wchar_t *front[] = {zig, L"cc", L"-target", L"x86_64-windows-gnu", L"-fno-sanitize=undefined", L"-g0"};
-    for (size_t i = 0; i < sizeof front / sizeof *front; i++) add_arg(cmd, need, front[i]);
+    const wchar_t *front_clang[] = {zig, L"-fno-sanitize=undefined", L"-g0"};  /* (MH4U_CLANG: the clang of the target) */
+    if (clang)
+        for (size_t i = 0; i < sizeof front_clang / sizeof *front_clang; i++) add_arg(cmd, need, front_clang[i]);
+    else
+        for (size_t i = 0; i < sizeof front / sizeof *front; i++) add_arg(cmd, need, front[i]);
     for (int i = 1; i < argc; i++)
         if (wcscmp(argv[i], L"-lm") != 0) add_arg(cmd, need, argv[i]);
+#ifdef MH4UHF_TEST_HOOKS
+    /* BEGIN heavenfall: MH4U_ZIGCC_PRINT=1 (a test build): the command line it would run, on the standard output, and nothing run */
+    wchar_t print[4];
+    if (GetEnvironmentVariableW(L"MH4U_ZIGCC_PRINT", print, 4) && print[0] == L'1') {
+        char line[16384];
+        int len = WideCharToMultiByte(CP_UTF8, 0, cmd, -1, line, (int)sizeof line - 2, NULL, NULL);
+        if (len > 0) {
+            line[len - 1] = '\n';
+            fwrite(line, 1, (size_t)len, stdout);
+        }
+        return 0;
+    }
+    /* END heavenfall */
+#endif
     STARTUPINFOW si = {sizeof si};
     PROCESS_INFORMATION pi;
     if (!CreateProcessW(zig, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {

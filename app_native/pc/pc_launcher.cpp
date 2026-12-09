@@ -343,7 +343,8 @@ std::string ToolName(const char* detail) {
     const char* n = std::strchr(detail, ':');
     std::string name = n ? n + 1 : detail;
     if (name.find('@') != std::string::npos) name.resize(name.find('@'));
-    return name == "python" ? "Python 3.14.9" : name == "zig" ? "Zig 0.13.0" : T("the builder's scripts", "los scripts del creador");
+    return name == "python" ? "Python 3.14.9" : name == "zig" ? "Zig 0.13.0" : name == "llvm-mingw" ? "llvm-mingw 20241217"
+           : T("the builder's scripts", "los scripts del creador");
 }
 std::string ToolSource(const char* detail) {
     const char* at = std::strchr(detail, '@');
@@ -373,6 +374,13 @@ const char* FailureText(const char* stage) {
                  "and try again: it goes on from where it stopped.",
                  "No hay espacio suficiente en el disco donde está MH4U Heavenfall PC. Libera espacio (hacen falta unos 1,5 GB mientras crea) "
                  "y vuelve a intentarlo: sigue desde donde quedó.");
+    if (s == "download" && pcb_uses_llvm())
+        return T("The tools couldn't be downloaded. Check the internet connection and try again: the download goes on from "
+                 "where it stopped. Python comes from python.org and llvm-mingw from GitHub; if they are blocked, another "
+                 "network or DNS (such as 1.1.1.1) helps.",
+                 "No se pudieron descargar las herramientas. Revisa la conexión a internet y vuelve a intentarlo: la descarga "
+                 "sigue desde donde quedó. Python se descarga de python.org y llvm-mingw de GitHub; si están bloqueados, "
+                 "sirve otra red u otro DNS (como 1.1.1.1).");
     if (s == "download")
         return T("The tools couldn't be downloaded. Check the internet connection and try again: the download goes on from "
                  "where it stopped. When PyPI (files.pythonhosted.org) can't be reached, Zig comes from ziglang.org instead; "
@@ -782,12 +790,17 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
             if (!ran) {
                 Heading(T("WHAT IT NEEDS", "QUÉ HACE FALTA"));
                 if (info.to_download > 0)
-                    Wrapped(Fmt(T("- The first time it downloads its tools, about %s: Python (python.org) and Zig (PyPI, or "
-                                  "ziglang.org when PyPI can't be reached), free software, checked before they are used. "
-                                  "Nothing of the game is ever downloaded.",
-                                  "- La primera vez descarga sus herramientas, unos %s: Python (python.org) y Zig (PyPI, o "
-                                  "ziglang.org si PyPI no responde), software libre, verificadas antes de usarlas. Nunca se "
-                                  "descarga nada del juego."),
+                    Wrapped(Fmt(pcb_uses_llvm()
+                                    ? T("- The first time it downloads its tools, about %s: Python (python.org) and llvm-mingw (GitHub), "
+                                        "free software, checked before they are used. Nothing of the game is ever downloaded.",
+                                        "- La primera vez descarga sus herramientas, unos %s: Python (python.org) y llvm-mingw (GitHub), "
+                                        "software libre, verificadas antes de usarlas. Nunca se descarga nada del juego.")
+                                    : T("- The first time it downloads its tools, about %s: Python (python.org) and Zig (PyPI, or "
+                                        "ziglang.org when PyPI can't be reached), free software, checked before they are used. "
+                                        "Nothing of the game is ever downloaded.",
+                                        "- La primera vez descarga sus herramientas, unos %s: Python (python.org) y Zig (PyPI, o "
+                                        "ziglang.org si PyPI no responde), software libre, verificadas antes de usarlas. Nunca se "
+                                        "descarga nada del juego."),
                                 Mb(info.to_download).c_str()),
                             TEXT);
                 else
