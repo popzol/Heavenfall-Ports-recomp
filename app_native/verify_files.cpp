@@ -378,8 +378,10 @@ struct Report {
 };
 
 // The advice every port shares (VERIFY_SPEC.md)
-const char* const NEED_EN = "the game and its 1.3.0 update, USA, decrypted, from your own copy.";
-const char* const NEED_ES = "el juego y su actualización 1.3.0, de América, descifrados, de tu propia copia.";
+const char* const NEED_EN = "the game and its update, of one region (American, with the 1.3.0 update, or European, with the 1.1.0 "
+                            "update), decrypted, from your own copy.";
+const char* const NEED_ES = "el juego y su actualización, de una misma región (americana, con la actualización 1.3.0, o europea, con "
+                            "la 1.1.0), descifrados, de tu propia copia.";
 void todo_copy_again(Report& r) {
     r.todo(F("Make your copy again from your own game, as the README's steps say: %s", NEED_EN),
            F("Vuelve a hacer tu copia desde tu propio juego, como dicen los pasos del README: %s", NEED_ES));
@@ -1007,8 +1009,10 @@ void run() {
         todo_copy_again(r);
     }
     if (update_path.empty() && !folder.empty() && is_dir(folder)) {
-        r.problem("The 1.3.0 update (.cia, decrypted) is missing from the game folder: the port runs the game with it applied.",
-                  "Falta la actualización 1.3.0 (.cia, descifrada) en la carpeta del juego: el port corre el juego con ella aplicada.");
+        r.problem("The game's update (.cia, decrypted: 1.3.0 for the American game, 1.1.0 for the European one) is missing from "
+                  "the game folder: the port runs the game with it applied.",
+                  "Falta la actualización del juego (.cia, descifrada: la 1.3.0 del juego americano, la 1.1.0 del europeo) en la "
+                  "carpeta del juego: el port corre el juego con ella aplicada.");
         todo_copy_again(r);
     }
     if (games.size() > 1 || updates.size() > 1) {
