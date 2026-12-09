@@ -23,6 +23,13 @@
   "keep_free_mb": 1024,
   "max_mb": 2048
  },
+ "variants": {
+  "pc": {
+   "cache": {
+    "max_mb": 640
+   }
+  }
+ },
  "why": {
   "compile.job_mb": "the most memory one compile may take: the recompiled C is cut into units that fit it (recomp/units.py; with the two below, units of about 260 KiB of C), and the jobs that run at once share what the device has free at this much each; a function larger than a unit is alone and takes as many jobs' room as it needs",
   "compile.base_mb": "a compile's memory besides its C: the compiler with the runtime's headers and Zig's driver (the fitted line's base), plus how far 99 % of the compiles measured went over the line (a unit's peak also follows its largest function)",
@@ -38,6 +45,7 @@
   "space.library_mb": "the library, made beside the objects, then copied to the game's folder",
   "space.cache_floor_mb": "the least the objects' cache keeps (one build's objects: hard links of the build's own where the disk allows, a copy where not), so a mod update compiles only what changed",
   "cache.keep_free_mb": "the cache grows only while this much of the disk stays free; past it the oldest objects go",
-  "cache.max_mb": "the most the cache keeps whatever the free space"
+  "cache.max_mb": "the most the cache keeps whatever the free space",
+  "variants.pc.cache.max_mb": "the PC program's cache: it stays in the builder's folder on the player's disk between builds, so it keeps about four builds' objects (a build's are about 160 MB) instead of a phone's 2 GB; the oldest go first"
  }
 }

@@ -10,8 +10,10 @@
 // of it.
 //
 // Resuming and Start over are Android's: the work folder is kept (builder\work), a run cut short goes on from its objects
-// and from its translation when its inputs are the same (pc_build.py's inputs.txt); Start over sets the work folder (and,
-// chosen, the tools) aside in one rename and deletes it on a thread of its own.
+// and from its translation when its inputs are the same (pc_build.py's inputs.txt); a finished run deletes the work folder
+// but not the compiled objects' cache (builder\object-cache, beside it: pc_build.py's --cache), which a later build takes
+// its unchanged units from; Start over sets the work folder and that cache (and, chosen, the tools) aside in one rename
+// and deletes them on a thread of its own.
 #include "pc_builder.h"
 
 #include <winsock2.h>
@@ -48,7 +50,9 @@ namespace {
 using namespace pcbt;
 const ToolSet* g_tools = &ON_WINDOWS;  // (the run's tools: pcb_init says, once)
 const Tool* other_source(const Tool* t) { return t == &ZIG ? &ZIG_ORG : nullptr; }
-constexpr int64_t WORK_SPACE = 1300LL << 20;  // (tools/pc_build.py's: the C, the objects, Zig's cache, the library)
+// (tools/pc_build.py's, with room over: the C, the objects, the copies Zig makes of those being compiled, its cache of
+// the runtime the link builds, the library; the objects' cache beside the work folder only grows by what a build made new)
+constexpr int64_t WORK_SPACE = 1300LL << 20;
 
 // ---- paths (wide: the player's folders can have any name)
 wchar_t g_home[MAX_PATH], g_root[MAX_PATH], g_exe_dir[MAX_PATH];
@@ -255,6 +259,8 @@ DWORD WINAPI info_thread(void* arg) {
             }
         }
         in.used = is_dir(g_root) ? tree_size(g_root) : 0;
+        in_root(p, MAX_PATH, L"object-cache");
+        in.cache = is_dir(p) ? tree_size(p) : 0;
         in_root(p, MAX_PATH, L"work");
         int64_t work = is_dir(p) ? tree_size(p) : 0;
         in.needed += WORK_SPACE > work ? WORK_SPACE - work : 0;
@@ -1192,8 +1198,9 @@ bool pcb_start_over(bool tools) {
     pcb_init();
     if (g_busy) return false;
     wchar_t p[MAX_PATH];
-    const wchar_t* const parts[] = {L"work", L"tmp", L"python", L"zig", L"scripts", L"downloads", L"llvm-mingw"};
-    for (int i = 0; i < (tools ? 7 : 2); i++) {
+    const wchar_t* const parts[] = {L"work",    L"tmp",     L"object-cache", L"python",
+                                    L"zig",     L"scripts", L"downloads",    L"llvm-mingw"};
+    for (int i = 0; i < (tools ? 8 : 3); i++) {
         in_root(p, MAX_PATH, parts[i]);
         set_aside(p);
     }

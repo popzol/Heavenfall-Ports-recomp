@@ -19,8 +19,10 @@ class TuningError(ValueError):
     pass
 
 
-def load(path: str | None = None) -> dict:
-    """The file's numbers (format 1), every one of them present and positive."""
+def load(path: str | None = None, variant: str | None = None) -> dict:
+    """The file's numbers (format 1), every one of them present and positive. `variant` ("pc"): the numbers the file's
+    "variants" section gives for that app are laid over the general ones, key by key (the PC's objects' cache holds less
+    than a phone's disk can spare; what the compile and the units go by is never a variant's: it keys the objects)."""
     path = path or PATH
     try:
         with open(path, encoding="utf-8") as f:
@@ -29,6 +31,11 @@ def load(path: str | None = None) -> dict:
         raise TuningError(f"{path} can't be read: {e}") from None
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise TuningError(f"{path} is not format {FORMAT}")
+    over = data.get("variants", {}).get(variant) if variant and isinstance(data.get("variants"), dict) else None
+    if isinstance(over, dict):
+        for part, values in over.items():
+            if isinstance(data.get(part), dict) and isinstance(values, dict):
+                data[part] = {**data[part], **values}
     wanted = {"compile": ("job_mb", "base_mb", "mb_per_mib_of_c", "reserve_mb", "poll_s", "crash_retries"),
               "translation": ("peak_mb",),
               "space": ("dump_mb", "sources_mb", "objects_mb", "zig_copies_mb", "library_mb", "cache_floor_mb"),
