@@ -256,4 +256,22 @@ public class RegionSaveTest {
         assertFalse(RegionSave.isNoticeKey("hf_btn_close"));
         assertFalse(RegionSave.isNoticeKey(""));
     }
+
+    /**
+     * B507: catches Import save not offering the other region's save the change of region left in the app's own save
+     * folder (its notice sends the player to Import save for it): the other region's save with a hunter is named, one
+     * without a hunter or the game's own region is not.
+     */
+    @Test
+    public void theOtherRegionsSaveLeftInTheSaveFolderIsTheOneImportSaveOffers() throws IOException {
+        save("00126300", "00001263", 1, "user1");
+        assertNull("no European save yet", rule.otherSave(Regions.USA));
+        save("00126100", "00001261", 5);
+        assertNull("a European save without a hunter", rule.otherSave(Regions.USA));
+        write(new File(data("00126100"), "user2"), bytes(200, 9));
+        assertEquals(data("00126100").getAbsoluteFile(), rule.otherSave(Regions.USA).getAbsoluteFile());
+        assertEquals(data("00126300").getAbsoluteFile(), rule.otherSave(Regions.EUR).getAbsoluteFile());
+        assertNull(rule.otherSave("jpn"));
+        assertNull(rule.otherSave(null));
+    }
 }

@@ -383,7 +383,8 @@ public class ExtraImportActivity extends Activity {
                 return es ? q.getName() + " no parece un archivo de misiones (" + n + " bytes). No se copió nada."
                           : q.getName() + " doesn't look like a quest file (" + n + " bytes). Nothing was copied.";
             String p = q.getAbsolutePath(), own = home(this).getAbsolutePath(), save = SaveFolder.active(this).getAbsolutePath();
-            if (p.startsWith(own + "/") || p.startsWith(save + "/"))
+            boolean kept = p.startsWith(SaveFolder.backups(this).getAbsolutePath() + "/");  // (B507: its own save_backups copies come in)
+            if (!kept && (p.startsWith(own + "/") || p.startsWith(save + "/")))
                 return es ? "Esas son las misiones que el juego ya usa." : "Those are the quests the game already uses.";
         }
         if (!new File(SaveFolder.extDir(SaveFolder.active(this), mine), "user").isDirectory())

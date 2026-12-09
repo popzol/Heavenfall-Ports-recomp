@@ -96,6 +96,17 @@ public final class RegionSave {
         return new Result(Outcome.MOVED, oldRegion, newRegion, copy);
     }
 
+    /**
+     * The other MH4U region's save in this save folder when it has a hunter, else null. A change of region leaves it
+     * there when both games had hunters ({@link Outcome#EACH_KEEPS_OWN}), and the notice sends the player to Import save
+     * for it: it is not the save the game uses (Heavenfall's docs/bugs.md B507; the PC program's OwnOtherSave).
+     */
+    public File otherSave(String region) {
+        if (!Regions.isKnown(region)) return null;
+        String other = Regions.EUR.equals(region) ? Regions.USA : Regions.EUR;
+        return hasHunters(other) ? data(other) : null;
+    }
+
     /** The region's save has a hunter: {@code user1}, {@code user2} or {@code user3} with bytes. */
     public boolean hasHunters(String region) {
         for (String name : USER_FILES) {
