@@ -17,6 +17,7 @@
 
 #include "test_server.h"
 #include "../pc_home.h"
+#include "../../../mh4n/native/src/services/fs/extdata_seed.h"  // heavenfall: the extdata service's seed (P8)
 
 namespace fs = std::filesystem;
 using namespace hfhome;
@@ -189,7 +190,7 @@ static void editions_and_variants() {
     CHECK(beta.set_name(kUsa, true, "HUD80") == "HeavenfallBeta-android-USA-XX-HUD80.hfpatch");
     CHECK(beta.set_name(kUsa, false, "TwoScreens") == "HeavenfallBeta-android-USA-TwoScreens.hfpatch");
     CHECK(beta.shared_file == "HeavenfallBeta-3ds-shared.hfpack" && beta.wanted_names().size() == beta.sets.size() + 1);
-    for (const char* v : {"HUD90", "HUD80", "HUD70", "HUD60", "TwoScreens"}) {
+    for (const char* v : {"HUD90", "HUD80", "HUD70", "HUD60", "HUD50", "TwoScreens"}) {
         CHECK(!beta.set_name(kUsa, false, v).empty() && !beta.set_name(kUsa, true, v).empty());
         CHECK(variant_known(v));
     }
@@ -220,7 +221,7 @@ static void editions_and_variants() {
         CHECK(region_save_title(kUsa) == "00126300" && region_save_title(kEur) == "00126100");
         CHECK(region_extdata(kUsa) == "00001263" && region_extdata(kEur) == "00001261");
     }
-    CHECK(variant_known("") && !variant_known("HUD50") && !variant_known("../x"));
+    CHECK(variant_known("") && !variant_known("HUD40") && !variant_known("../x"));
     CHECK(variant_set_key("usa", true, "HUD80") == "usa_xx.HUD80" && variant_set_key("usa", false, "") == "usa");
     CHECK(variant_effective("HUD80", true) == "HUD80" && variant_effective("HUD80", false).empty() && variant_effective("", true).empty());
     hfopt::Options o;
@@ -434,6 +435,31 @@ static void backups_flags_order(const fs::path& work) {
     CHECK(!fs::exists(SdmcOf(root) / "extdata" / "00000000" / "00001261"));
     CHECK(write_flags("", o) == 0);
 
+    // a new port's first session (the audit's P8): the game makes the extdata's user/ folder during its first boot, after
+    // the program wrote its flags, so they wait in the extdata's hf_seed/ folder and the extdata service copies them into
+    // user/ as it makes it (the break: the game read no file and played the Beta's defaults, Skip the prologue and the
+    // cheats the installer chose lost, for the whole session)
+    {
+        const fs::path fresh = work / "fresh_save";
+        const fs::path ext = SdmcOf(fresh) / "extdata" / "00000000" / "00001263";
+        CHECK(extdata_id_of_title(0x0004000000126300ULL) == "00001263" && extdata_id_of_title(0x0004000000126100ULL) == "00001261");
+        CHECK(extdata_id_of_title(0).empty());
+        CHECK(write_flags(fresh.string(), o) == 0 && !fs::exists(ext));    // (no title: nothing is made, as before)
+        CHECK(write_flags(fresh.string(), o, "00001263") == 1);
+        CHECK(!fs::exists(ext / "user") && Slurp(ext / "hf_seed" / "hfoption") == std::string(opt.begin(), opt.end()));
+        CHECK(Slurp(ext / "hf_seed" / "hfcheat").size() == 16 && !fs::exists(SdmcOf(fresh) / "extdata" / "00000000" / "00001261"));
+        // the service makes user/ and applies the seed: both files in it, the seed gone, what was there kept
+        fs::create_directories(ext / "user");
+        Spit(ext / "user" / "hfcheat", "the game's own");
+        CHECK(mh4n::fs::ApplyExtDataSeed(ext) == 1);                          // (hfoption copied, hfcheat kept)
+        CHECK(Slurp(ext / "user" / "hfoption") == std::string(opt.begin(), opt.end()) && Slurp(ext / "user" / "hfcheat") == "the game's own");
+        CHECK(!fs::exists(ext / "hf_seed") && mh4n::fs::ApplyExtDataSeed(ext) == 0);   // (no seed: nothing to do)
+        // a second session, the folder is there: written into user/ and a seed left behind goes
+        Spit(ext / "hf_seed" / "hfoption", "old");
+        CHECK(write_flags(fresh.string(), o, "00001263") == 1 && !fs::exists(ext / "hf_seed"));
+        CHECK(Slurp(ext / "user" / "hfoption") == std::string(opt.begin(), opt.end()) && Slurp(ext / "user" / "hfcheat").size() == 16);
+    }
+
     // load_order.txt: the mod kept on, nothing else touched
     const fs::path mods = work / "order";
     CHECK(keep_mod_on(mods.string()));  // (no file: all on)
@@ -588,7 +614,7 @@ static void arguments() {
     CHECK(mount_args({"--mount", "--variant", "TwoScreens", "--game-folder", "G"}, &m, &why) && m.variant == "TwoScreens");
     CHECK(!mount_args({"--mount"}, &m, &why) && !why.empty());
     CHECK(!mount_args({"--mount", "--game-folder"}, &m, &why));
-    CHECK(!mount_args({"--mount", "--game-folder", "G", "--variant", "HUD50"}, &m, &why));
+    CHECK(!mount_args({"--mount", "--game-folder", "G", "--variant", "HUD40"}, &m, &why));
     CHECK(!mount_args({"--mount", "--game-folder", "G", "--xx"}, &m, &why));
     CHECK(!mount_args({"--mount", "--game-folder", "G", "--other"}, &m, &why));
 }

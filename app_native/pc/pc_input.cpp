@@ -24,6 +24,7 @@
 #include "town.h"
 #include "ui.h"
 #include "weapon_tree_ui.h"
+#include "yield_table.h"  // heavenfall: the features that yield to Heavenfall are left out of the controls list
 
 namespace {
 
@@ -127,7 +128,11 @@ std::vector<Line> keyboard_lines() {
     row(L("ZL: target camera", "ZL: cámara de objetivo"), keys_of(b, BIND_ZL));
     row(L("ZR", "ZR"), keys_of(b, BIND_ZR));
     row(L("START: the game's menu", "START: el menú del juego"), keys_of(b, BIND_START));
-    row(L("SELECT: town actions", "SELECT: acciones del pueblo"), keys_of(b, BIND_SELECT));
+    // (heavenfall: with Heavenfall's mod the town's actions, SELECT's list of them and the app's weapon tree do nothing:
+    // town_available() and weapon_tree_available() are false, so the list leaves their keys out)
+    const bool yields = Port::Yield::On();
+    if (Port::Yield::ControlsListHas("town_actions", yields))
+        row(L("SELECT: town actions", "SELECT: acciones del pueblo"), keys_of(b, BIND_SELECT));
     row(L("D-pad", "Cruceta"), four_of(b, BIND_DPAD_UP, BIND_DPAD_LEFT, BIND_DPAD_DOWN, BIND_DPAD_RIGHT));
     {
         std::string bar = keys_of(b, BIND_ITEM_LEFT, " / ");
@@ -140,7 +145,8 @@ std::vector<Line> keyboard_lines() {
     row(!SDL_strcasecmp(r3.c_str(), "lockon") ? L("Lock-on", "Fijar al monstruo") : L("Right stick click", "Clic del stick derecho"),
         keys_of(b, BIND_RSTICK));
     // (1.0.2: in the Smithy, with a weapon shown, the right stick's click opens its weapon tree: weapon_tree_ui.h)
-    row(L("Weapon tree (in the Smithy)", "Árbol de armas (en la herrería)"), keys_of(b, BIND_RSTICK));
+    if (Port::Yield::ControlsListHas("weapon_tree", yields))
+        row(L("Weapon tree (in the Smithy)", "Árbol de armas (en la herrería)"), keys_of(b, BIND_RSTICK));
     row(L("Touch screen: show, hide", "Pantalla táctil: mostrar, ocultar"), keys_of(b, BIND_LSTICK));
     {
         std::string items;
@@ -148,10 +154,12 @@ std::vector<Line> keyboard_lines() {
             if (b.keys[i][0]) items += (items.empty() ? "" : " ") + key_label(b.keys[i][0]);
         row(L("Item shortcuts (touch screen)", "Atajos de objetos (pantalla táctil)"), items);
     }
-    row(L("Guild Cards", "Tarjetas de gremio"), keys_of(b, BIND_TOWN_CARDS));
-    row(L("Gestures", "Gestos"), keys_of(b, BIND_TOWN_GESTURES));
-    row(L("Friends", "Amigos"), keys_of(b, BIND_TOWN_FRIENDS));
-    row(L("Hunters for Hire", "Cazadores a sueldo"), keys_of(b, BIND_TOWN_HIRE));
+    if (Port::Yield::ControlsListHas("town_actions", yields)) {
+        row(L("Guild Cards", "Tarjetas de gremio"), keys_of(b, BIND_TOWN_CARDS));
+        row(L("Gestures", "Gestos"), keys_of(b, BIND_TOWN_GESTURES));
+        row(L("Friends", "Amigos"), keys_of(b, BIND_TOWN_FRIENDS));
+        row(L("Hunters for Hire", "Cazadores a sueldo"), keys_of(b, BIND_TOWN_HIRE));
+    }
     for (int k = 0; k < kCombos; k++) {
         const std::string keys = keys_of(b, BIND_COMBO1 + k);
         if (keys.empty()) continue;
@@ -176,9 +184,11 @@ std::vector<Line> other_lines() {
     row(L("Camera", "Cámara"), L("Right stick", "Stick derecho"));
     const std::string r3 = app_setting("Controls", "R3", "lockon");
     if (!SDL_strcasecmp(r3.c_str(), "lockon")) row(L("Lock-on", "Fijar al monstruo"), L("Right stick click", "Clic del stick derecho"));
-    row(L("Weapon tree (in the Smithy)", "Árbol de armas (en la herrería)"), L("Right stick click", "Clic del stick derecho"));
+    const bool yields = Port::Yield::On();
+    if (Port::Yield::ControlsListHas("weapon_tree", yields))
+        row(L("Weapon tree (in the Smithy)", "Árbol de armas (en la herrería)"), L("Right stick click", "Clic del stick derecho"));
     row(L("Touch screen: show, hide", "Pantalla táctil: mostrar, ocultar"), L("Left stick click", "Clic del stick izquierdo"));
-    row(L("Town actions", "Acciones del pueblo"), "SELECT");
+    if (Port::Yield::ControlsListHas("town_actions", yields)) row(L("Town actions", "Acciones del pueblo"), "SELECT");
     row(L("The game's A", "La A del juego"), !SDL_strcasecmp(app_setting("Controls", "FaceButtons", "position").c_str(), "label")
                                                  ? L("The button marked A", "El botón marcado A")
                                                  : L("The right button, as on the 3DS", "El botón de la derecha, como en la 3DS"));
@@ -186,7 +196,7 @@ std::vector<Line> other_lines() {
                       "Un mando que el juego lee mal: Opciones, Controles, Mando, Mapear un mando."), ""});
     v.push_back({1, L("The mouse", "El ratón"), ""});
     row(L("A click on the game", "Un clic en el juego"), L("the mouse turns the camera", "el ratón gira la cámara"));
-    row(L("Esc or F1", "Esc o F1"), L("the settings, with the mouse free", "las opciones, con el ratón libre"));
+    row(L("Esc or F1", "Esc o F1"), L("the settings, and the mouse is let go", "las opciones, y se suelta el ratón"));
     row(L("A click on the touch screen", "Un clic en la pantalla táctil"), L("a tap there", "un toque ahí"));
     row(L("A click on the quick items", "Un clic en los objetos rápidos"), L("uses that item", "usa ese objeto"));
     v.push_back({1, L("Your own", "A tu gusto"), ""});
@@ -361,6 +371,7 @@ bool pc_settings_key(const SDL_Event& e) {
     } else if (!ui_settings_open() || settings_panel_chat_floating()) {
         // (the settings, the same for both keys; 1.0.2: the chat window afloat: the menu in its place, ui_open_settings)
         if (!f1) std::fprintf(stderr, "[input] Esc: the settings, as F1\n");
+        if (pc_escape::LetsMouseGo(does, ui_settings_open())) controls_mouse_let_go();  // (for good: a click captures it again)
         ui_open_settings();
     } else {
         settings_panel_request_close();  // (F1 again closes them; Escape is the open menu's Back, never here)
@@ -377,8 +388,8 @@ void pc_input_frame(int, int) {
         if (seen < 3 && app_setting_bool("Interface", "StartMessages", true)) {
             app_setting_set_int("Interface", "PcHintsShown", seen + 1);
             app_settings_save();
-            settings_panel_notice("Esc or F1: the settings. F2: the list of the controls. A click on the game: the mouse turns the camera.",
-                                  "Esc o F1: las opciones. F2: la lista de los controles. Un clic en el juego: el ratón gira la cámara.",
+            settings_panel_notice("Esc or F1: the settings, and the mouse is let go. F2: the list of the controls. A click on the game: the mouse turns the camera.",
+                                  "Esc o F1: las opciones, y se suelta el ratón. F2: la lista de los controles. Un clic en el juego: el ratón gira la cámara.",
                                   10);
         }
     }

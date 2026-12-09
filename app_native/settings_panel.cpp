@@ -381,6 +381,9 @@ Draft defaults() {
     d.single_screen = kSingleScreenDefault;
     d.bloom = d.motion_blur = d.depth_of_field = d.radial_blur = d.haze = "on";
     d.dither = render_scale_used(d.scale, d.adreno_fix) > 1 ? "off" : "on";  // (a grid above 1x)
+#ifndef __ANDROID__  // heavenfall: the PC with Heavenfall's mod starts sharp, as its emulator build: no glow, no far blur, no dither
+    if (Port::Yield::On()) d.bloom = d.depth_of_field = d.dither = "off";  // (first_run.cpp writes the same keys; Reset puts them back)
+#endif
     d.antialiasing = "on", d.fov = "1";
     d.steady = "off";
     d.target = "ZL", d.skip = "ZR", d.skip_end = "ZL+ZR", d.skip_end_hold = "1.0";
@@ -5569,9 +5572,9 @@ int s_capture_bind = 0;  // (View::KeyCapture: the keybind a key is chosen for, 
 bool s_capture_add = false;
 void keyboard_mouse_rows(std::vector<Row>& r) {
     action(r, "keybinds", tr("Keybinds"), []() { push(View::Keybinds, "bind.0"); });
-#ifndef __ANDROID__  // (the PC: Escape opens the settings, as F1, and the mouse is free while they are open: pc/pc_input.h)
-    r.back().help = en_es("The keys and mouse buttons for the game's buttons, for moving, the camera, the item bar and the combined buttons. A left click on the game's picture captures the mouse to turn the camera; Esc or F1 opens the settings, with the mouse free while they are open. A click on the touch screen or on a touch control is a tap there. These rows show while a keyboard and a mouse are connected.",
-                          "Las teclas y los botones del ratón para los botones del juego, para moverse, la cámara, la barra de objetos y los botones combinados. Un clic izquierdo en la imagen del juego captura el ratón para girar la cámara; Esc o F1 abre las opciones, con el ratón libre mientras están abiertas. Un clic en la pantalla táctil o en un control táctil es un toque ahí. Estas filas aparecen mientras hay un teclado y un ratón conectados.");
+#ifndef __ANDROID__  // (the PC: Escape opens the settings, as F1, and lets the mouse go for good: a click on the game captures it again: pc/pc_input.h)
+    r.back().help = en_es("The keys and mouse buttons for the game's buttons, for moving, the camera, the item bar and the combined buttons. A left click on the game's picture captures the mouse to turn the camera; Esc or F1 opens the settings and lets the mouse go: one click on the game captures it again. A click on the touch screen or on a touch control is a tap there. These rows show while a keyboard and a mouse are connected.",
+                          "Las teclas y los botones del ratón para los botones del juego, para moverse, la cámara, la barra de objetos y los botones combinados. Un clic izquierdo en la imagen del juego captura el ratón para girar la cámara; Esc o F1 abre las opciones y suelta el ratón: un clic en el juego lo captura otra vez. Un clic en la pantalla táctil o en un control táctil es un toque ahí. Estas filas aparecen mientras hay un teclado y un ratón conectados.");
 #else
     r.back().help = tr("The keys and mouse buttons for the game's buttons, for moving, the camera, the item bar and the combined buttons. A left click on the game's picture captures the mouse: it turns the camera until Escape lets it go. A click on the touch screen or on a touch control is a tap there. These rows show while a keyboard and a mouse are connected.");
 #endif

@@ -187,6 +187,15 @@ void first_run_write(const std::string& ini_path, const FirstRunDevice& device) 
     ini << "# what Heavenfall sets (the app's own rows for these are gone)\n";
     bool unused = false;
     for (const std::string& line : Port::Yield::NeutralIni({}, &unused)) ini << line << "\n";
+#ifndef __ANDROID__  // the PC's sharper picture: glow, far blur and dithering off with Heavenfall's mod (a weak start's are off already)
+    {
+        std::vector<std::string> have;
+        if (device.weak)
+            for (const char* filter : kLowEndFilters) have.push_back(std::string(filter) + " = off");
+        const std::vector<std::string> sharp = Port::Yield::SharpIni(have, Port::Yield::On(), &unused);
+        for (size_t i = have.size(); i < sharp.size(); i++) ini << sharp[i] << "\n";
+    }
+#endif
     ini.close();
     if (!device.weak) {
         Log(device.why + ": the app's own options");
@@ -253,9 +262,14 @@ void first_run_fill(const std::string& ini_path) {
     bool neutral = false;
     lines = Port::Yield::NeutralIni(lines, &neutral);
     if (neutral) std::fprintf(stderr, "[Info] App: mh4u.ini: the settings Heavenfall sets written at their neutral values\n");
+    bool sharp = false;
+#ifndef __ANDROID__  // the PC's sharper picture: the keys the player never set start off (yield_table.h SharpIni)
+    lines = Port::Yield::SharpIni(lines, Port::Yield::On(), &sharp);
+    if (sharp) std::fprintf(stderr, "[Info] App: mh4u.ini: glow, far blur and dithering off by default with Heavenfall (keys the file lacked)\n");
+#endif
     heavenfall_camera_choice();
     // END heavenfall
-    if (added.empty() && !neutral) return;
+    if (added.empty() && !neutral && !sharp) return;
     std::ofstream out(ini_path, std::ios::trunc);
     for (const std::string& line : lines) out << line << '\n';
     if (!added.empty()) std::fprintf(stderr, "[Info] App: mh4u.ini lacked %s (the settings' defaults): added\n", added.c_str());

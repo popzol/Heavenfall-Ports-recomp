@@ -129,12 +129,13 @@ public class HeavenfallOptionsTest {
         assertEquals("HUD80", options(true, 80, true, true, false).variant());
         assertEquals("HUD70", options(true, 70, true, true, false).variant());
         assertEquals("HUD60", options(true, 60, true, true, false).variant());
+        assertEquals("HUD50", options(true, 50, true, true, false).variant());
         assertEquals("Single Screen off: the two screens' set", "TwoScreens", options(false, 100, true, true, false).variant());
         assertEquals("there is no HUD size without Single Screen", "TwoScreens", options(false, 60, true, true, false).variant());
         assertEquals("the run-time options choose no variant", "", options(true, 100, false, false, true).variant());
         for (String v : Variants.others()) assertTrue(v, Variants.isKnown(v));
         assertTrue(Variants.isKnown(""));
-        assertFalse(Variants.isKnown("HUD50"));
+        assertFalse(Variants.isKnown("HUD40"));
     }
 
     /** Catches a set key that editions.json does not have: every variant has a plain and an MH XX set. */

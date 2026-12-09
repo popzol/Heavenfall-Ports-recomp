@@ -111,7 +111,7 @@ bool editions_parse(const std::string& json, Editions* out, std::string* error);
 // The bundled table (the edition is its first: Heavenfall Beta)
 const Editions& editions();
 
-// ---- variants (Variants.java): "" the default set, HUD90..HUD60, TwoScreens
+// ---- variants (Variants.java): "" the default set, HUD90..HUD50, TwoScreens
 std::string variant_set_key(const std::string& region, bool xx, const std::string& variant);
 bool variant_known(const std::string& variant);
 // The variant applied: the one wanted when the release carries its set, else the default
@@ -258,7 +258,13 @@ std::string save_move_notice(SaveMove what, const std::string& to, bool es);
 // ---- the flag files (HeavenfallFlags.java): 16 bytes each into the extdata user/ folders that are there
 std::array<uint8_t, 16> cheat_bytes(bool allowed);
 std::array<uint8_t, 16> option_bytes(const hfopt::Options& o);
-int write_flags(const std::string& save_root, const hfopt::Options& o);  // the folders written
+// The folders written. `seed_id` (the running game's extdata id, "00001263"): an extdata that is not there yet (a new port's
+// first start: the game makes its user/ folder during its first boot, after this call) gets the files in its hf_seed/ folder
+// instead, which the extdata service copies into user/ as the game makes it (mh4n/native/src/services/fs/extdata_seed.h), so
+// the first session reads the installer's choices, not the Beta's defaults. "": only the folders that are there
+int write_flags(const std::string& save_root, const hfopt::Options& o, const std::string& seed_id = "");
+// The extdata folder's name of a title (0004000000126300 -> "00001263"), "" for 0
+std::string extdata_id_of_title(unsigned long long title);
 
 // ---- the places (above)
 struct Places {
