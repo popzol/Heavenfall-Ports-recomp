@@ -78,6 +78,7 @@
 #include "colour_filter.h"
 #include "mh4n/pipeline_progress.h"
 #include "settings_icons.h"
+#include "heavenfall_palette.h"  // (the PC's purple and gold; Android keeps its colours)
 #ifndef __ANDROID__
 #include "pc_input.h"  // (the PC's list of the controls: pc/pc_input.cpp)
 #include "pc/pc_home.h"  // heavenfall: the MH XX file's row on the Heavenfall page (hfhome::xx_path_in)
@@ -722,10 +723,19 @@ struct Theme {
     bool game;  // Hunter: the game's window frame (draw_frame), lines between the rows
 };
 const Theme& theme() {
-    static const Theme hunter = {IM_COL32(50, 25, 24, 252),   IM_COL32(0, 0, 0, 255),       IM_COL32(236, 212, 44, 255),
-                                 IM_COL32(255, 232, 84, 255), IM_COL32(242, 238, 232, 255), IM_COL32(196, 176, 166, 255),
-                                 IM_COL32(132, 112, 106, 255), IM_COL32(255, 96, 72, 255),   IM_COL32(96, 88, 88, 255),
-                                 IM_COL32(56, 28, 27, 250),   0.f,                          true};
+    namespace pal = hf_palette;  // (the PC's colours; pc_or keeps the Android ones)
+    static const Theme hunter = {pal::pc_or(IM_COL32(50, 25, 24, 252), pal::PANEL),
+                                 pal::pc_or(IM_COL32(0, 0, 0, 255), pal::BORDER),
+                                 pal::pc_or(IM_COL32(236, 212, 44, 255), pal::GOLD),
+                                 pal::pc_or(IM_COL32(255, 232, 84, 255), pal::GOLD_BRIGHT),
+                                 pal::pc_or(IM_COL32(242, 238, 232, 255), pal::TEXT),
+                                 pal::pc_or(IM_COL32(196, 176, 166, 255), pal::MUTED),
+                                 pal::pc_or(IM_COL32(132, 112, 106, 255), pal::INK_OFF),
+                                 pal::pc_or(IM_COL32(255, 96, 72, 255), pal::WARN),
+                                 pal::pc_or(IM_COL32(96, 88, 88, 255), pal::VIOLET_DARK),
+                                 pal::pc_or(IM_COL32(56, 28, 27, 250), pal::POPUP),
+                                 0.f,
+                                 true};
     static const Theme gold = {IM_COL32(34, 25, 19, 252),    IM_COL32(139, 97, 40, 255),   IM_COL32(213, 162, 79, 255),
                                IM_COL32(247, 226, 162, 255), IM_COL32(242, 216, 170, 255), IM_COL32(175, 150, 128, 255),
                                IM_COL32(124, 107, 90, 255),  IM_COL32(210, 106, 80, 255),  IM_COL32(139, 97, 40, 90),
@@ -747,15 +757,28 @@ struct Look {
 };
 Look touch_look() {
     const Theme& t = theme();
+    namespace pal = hf_palette;
     if (t.game)
-        return {IM_COL32(28, 20, 15, 235),   IM_COL32(112, 76, 34, 255),  IM_COL32(222, 186, 96, 255),
-                IM_COL32(92, 62, 22, 255),   IM_COL32(244, 232, 200, 255), IM_COL32(204, 186, 160, 255),
-                IM_COL32(255, 214, 92, 255), IM_COL32(206, 158, 42, 240),  IM_COL32(122, 82, 22, 225),
-                IM_COL32(74, 34, 31, 255)};
+        return {pal::pc_or(IM_COL32(28, 20, 15, 235), pal::PLATE),
+                pal::pc_or(IM_COL32(112, 76, 34, 255), pal::EDGE),
+                pal::pc_or(IM_COL32(222, 186, 96, 255), pal::GOLD),
+                pal::pc_or(IM_COL32(92, 62, 22, 255), pal::HELD),
+                pal::pc_or(IM_COL32(244, 232, 200, 255), pal::TEXT),
+                pal::pc_or(IM_COL32(204, 186, 160, 255), pal::MUTED),
+                pal::pc_or(IM_COL32(255, 214, 92, 255), pal::GOLD_BRIGHT),
+                pal::pc_or(IM_COL32(206, 158, 42, 240), pal::PICK_LIT),
+                pal::pc_or(IM_COL32(122, 82, 22, 225), pal::PICK_DEEP),
+                pal::pc_or(IM_COL32(74, 34, 31, 255), pal::BAND)};
     return {t.popup, t.divider | IM_COL32_A_MASK, t.accent, fade(t.accent, .35f), t.text, t.text_dim, t.accent_bright,
             fade(t.accent, .55f), fade(t.accent, .25f), t.popup};
 }
-const ImU32 RULE_RED = IM_COL32(176, 34, 30, 255), RULE_GREEN = IM_COL32(80, 142, 54, 255);
+// A near-black inset (a gauge's slot, the chat's field and strips): brown on Android, the PC's purple with the same opacity
+ImU32 dark_inset(int r, int g, int b, int a) {
+    return hf_palette::kPurple ? (hf_palette::INSET & 0x00ffffffu) | ((ImU32)a << IM_COL32_A_SHIFT) : IM_COL32(r, g, b, a);
+}
+// (the frame's two rules: the game's red and green; the PC's violet and gold)
+const ImU32 RULE_RED = hf_palette::pc_or(IM_COL32(176, 34, 30, 255), hf_palette::RULE_OUTER),
+            RULE_GREEN = hf_palette::pc_or(IM_COL32(80, 142, 54, 255), hf_palette::RULE_INNER);
 // The serif the game's titles look like (ui.cpp loads it second), else the letters' own
 ImFont* title_font() {
     ImGuiIO& io = ImGui::GetIO();
@@ -883,13 +906,16 @@ void open_discord() { open_link("community's Discord", DISCORD_INVITE); }
 void switch_mark(ImDrawList* dl, const ImRect& r, bool on) {
     const Look k = touch_look();
     float line = s.m.line, in = line * 1.3f, side = r.GetHeight() - in * 2;
-    dl->AddRectFilled(r.Min, r.Max, on ? IM_COL32(58, 112, 40, 255) : IM_COL32(18, 12, 10, 230));
+    dl->AddRectFilled(r.Min, r.Max, on ? hf_palette::pc_or(IM_COL32(58, 112, 40, 255), hf_palette::GOLD_DEEP)
+                                      : hf_palette::pc_or(IM_COL32(18, 12, 10, 230), hf_palette::INSET));
     dl->AddRect(r.Min, r.Max, on ? k.rule : k.edge, 0, line * .7f);
     float x = on ? r.Max.x - in - side : r.Min.x + in;
     ImRect knob(x, r.Min.y + in, x + side, r.Max.y - in);
-    dl->AddRectFilled(knob.Min, knob.Max, on ? k.glow : IM_COL32(128, 108, 92, 255));
+    dl->AddRectFilled(knob.Min, knob.Max, on ? k.glow : hf_palette::pc_or(IM_COL32(128, 108, 92, 255), hf_palette::KNOB_OFF));
     dl->AddRect(knob.Min, knob.Max, IM_COL32(0, 0, 0, 170), 0, std::max(1.f, line * .4f));
-    diamond(dl, knob.GetCenter(), side * .2f, on ? IM_COL32(28, 20, 15, 255) : IM_COL32(60, 48, 40, 255));
+    diamond(dl, knob.GetCenter(), side * .2f,
+            on ? hf_palette::pc_or(IM_COL32(28, 20, 15, 255), hf_palette::PANEL)
+               : hf_palette::pc_or(IM_COL32(60, 48, 40, 255), hf_palette::KNOB_MARK));
 }
 // The sections' marks in the column at the left (the MHGU port's the same), drawn as lines in col at c, about size
 // across: a controller, an eye, two crossed swords, two hunters, the smithy's hammer, a cog and a scroll (heavenfall:
@@ -986,7 +1012,7 @@ void help_seal(ImDrawList* dl, ImVec2 c, float r, bool open, bool held) {
 // stud on each corner
 void draw_frame(ImGuiWindow* w) {
     if (!theme().game) return;
-    const ImU32 gold = IM_COL32(222, 190, 40, 255);
+    const ImU32 gold = hf_palette::pc_or(IM_COL32(222, 190, 40, 255), hf_palette::GOLD);
     float b = w->WindowBorderSize, x0 = w->Pos.x + b, x1 = w->Pos.x + w->Size.x - b, y0 = w->Pos.y + b,
           y1 = w->Pos.y + w->Size.y - b, line = std::max(2.f, ImGui::GetFontSize() * .14f);
     ImDrawList* dl = w->DrawList;
@@ -6563,7 +6589,7 @@ void help_box(ImGuiWindow* w, const Row& r, float width) {
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(ImVec2(width, box.GetHeight()));
     ImDrawList* dl = w->DrawList;
-    dl->AddRectFilled(box.Min, box.Max, theme().game ? IM_COL32(62, 42, 30, 240) : fade(k.plate, .9f));
+    dl->AddRectFilled(box.Min, box.Max, theme().game ? hf_palette::pc_or(IM_COL32(62, 42, 30, 240), hf_palette::BOX) : fade(k.plate, .9f));
     dl->AddRect(box.Min, box.Max, fade(k.edge, .9f), 0, std::max(1.f, line * .5f));
     dl->AddRectFilled(box.Min, ImVec2(box.Min.x + line * 1.2f, box.Max.y), k.rule);
     diamond(dl, ImVec2(box.Min.x + line * .6f, box.Min.y + f * .85f), f * .2f, k.glow);
@@ -6631,13 +6657,13 @@ void draw_rows(std::vector<Row>& rows, bool list = false) {
             if (strip)                              // game - grass, snow - in the see-through window; the text bright. How
                 w->DrawList->AddRectFilled(         // solid: the chat's options, Message background)
                     ImVec2(p.x, p.y), ImVec2(p.x + width, p.y + h - font * .05f),
-                    IM_COL32(10, 7, 5, (int)std::lround(2.55f * chat::opacity(chat::OPACITY_LINES))), font * .25f);
+                    dark_inset(10, 7, 5, (int)std::lround(2.55f * chat::opacity(chat::OPACITY_LINES))), font * .25f);
             if (!r.sub)
                 diamond(w->DrawList, ImVec2(p.x + font * .55f, p.y + top + size * .55f), size * .16f,
                         r.mark ? r.mark : r.ink ? r.ink : fade(k.rule, .8f));
             if (bar) {  // (a gauge as the game's: a dark slot in a bronze frame, filled gold from the left)
                 ImVec2 b0(p.x + indent, p.y + top + text_h + font * .3f), b1(p.x + width - font * .4f, b0.y + bar);
-                w->DrawList->AddRectFilled(b0, b1, IM_COL32(14, 10, 8, 235), theme().rounding * .5f);
+                w->DrawList->AddRectFilled(b0, b1, dark_inset(14, 10, 8, 235), theme().rounding * .5f);
                 float fill = b0.x + (b1.x - b0.x) * std::clamp(r.progress, 0.f, 1.f);
                 if (fill > b0.x + 1) {
                     w->DrawList->AddRectFilledMultiColor(b0, ImVec2(fill, b1.y), k.rule, k.glow, k.glow, k.rule);
@@ -6746,7 +6772,7 @@ void draw_rows(std::vector<Row>& rows, bool list = false) {
             }
             const Look k = touch_look();
             const float round = std::min(bh * .5f, theme().rounding), fill = bar.Min.x + bar.GetWidth() * std::clamp(r.progress, 0.f, 1.f);
-            w->DrawList->AddRectFilled(bar.Min, bar.Max, IM_COL32(14, 10, 8, 235), round);
+            w->DrawList->AddRectFilled(bar.Min, bar.Max, dark_inset(14, 10, 8, 235), round);
             if (fill > bar.Min.x + 1) w->DrawList->AddRectFilledMultiColor(bar.Min, ImVec2(fill, bar.Max.y), k.rule, k.glow, k.glow, k.rule);
             w->DrawList->AddRect(bar.Min, bar.Max, k.edge, round, std::max(1.f, s.m.line * .6f));
             w->DrawList->AddCircleFilled(ImVec2(fill, bar.GetCenter().y), bh * .95f, sliding == me ? k.glow : k.ink, 16);
@@ -6889,6 +6915,7 @@ void touch_picker(std::vector<Row>& options) {
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
     ImGui::SetNextWindowFocus();  // (over the menu)
     ImGui::PushStyleColor(ImGuiCol_WindowBg, vec(look.popup));
+    const int widget_colours = hf_palette::push_widgets();  // (the PC's purple and gold; none on Android)
     ImGui::Begin("Settings##picker", nullptr, fixed_window);
     auto* win = ImGui::GetCurrentWindow();
     auto* dl = win->DrawList;
@@ -6934,7 +6961,7 @@ void touch_picker(std::vector<Row>& options) {
         ImRect box(p, ImVec2(p.x + cw, p.y + help_h - spacing));
         ImGui::Dummy(box.GetSize());
         ImDrawList* cl = choices_window->DrawList;
-        cl->AddRectFilled(box.Min, box.Max, theme().game ? IM_COL32(62, 42, 30, 240) : fade(k.plate, .9f));
+        cl->AddRectFilled(box.Min, box.Max, theme().game ? hf_palette::pc_or(IM_COL32(62, 42, 30, 240), hf_palette::BOX) : fade(k.plate, .9f));
         cl->AddRect(box.Min, box.Max, fade(k.edge, .9f), 0, std::max(1.f, line * .5f));
         cl->AddRectFilled(box.Min, ImVec2(box.Min.x + line * 1.2f, box.Max.y), k.rule);
         diamond(cl, ImVec2(box.Min.x + line * .6f, box.Min.y + f * .85f), f * .2f, k.glow);
@@ -6948,7 +6975,7 @@ void touch_picker(std::vector<Row>& options) {
     s.dropdown.hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
     draw_frame(win);
     ImGui::End();
-    ImGui::PopStyleColor();
+    ImGui::PopStyleColor(1 + widget_colours);
 }
 // The controller's buttons at the panel's foot, while one is connected: what each does here
 void draw_guides(ImDrawList* dl, float x, float y, float right, float size) {
@@ -7147,6 +7174,7 @@ void touch_panel(bool* open) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_Text, vec(look.text));
     ImGui::PushStyleColor(ImGuiCol_Border, vec(look.edge));
+    const int widget_colours = hf_palette::push_widgets();  // (the PC's purple and gold; none on Android)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, look.game ? 0.f : look.rounding * 2);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -7170,7 +7198,7 @@ void touch_panel(bool* open) {
     if (!*open) {  // (closed by Back this frame)
         ImGui::End();
         ImGui::PopStyleVar(4);
-        ImGui::PopStyleColor(4);
+        ImGui::PopStyleColor(4 + widget_colours);
         return;
     }
     page_keys();
@@ -7444,7 +7472,7 @@ void touch_panel(bool* open) {
         bool hf = false;
         if (touch_button("###chatfield", field, can, &hf)) later = []() { chat_say_open(); };
         dl->AddRectFilled(field.Min, field.Max,  // (1.0.2: as solid as the chat's options say, Typing field background)
-                          IM_COL32(14, 10, 8, (int)std::lround(chat_solid(chat::OPACITY_FIELD) * (can ? 255 : 165))));
+                          dark_inset(14, 10, 8, (int)std::lround(chat_solid(chat::OPACITY_FIELD) * (can ? 255 : 165))));
         dl->AddRect(field.Min, field.Max, hf ? k.glow : k.rule, 0.f, line * .7f);
         const char* hint = cs("Say something", "Decir algo");
         ImVec2 hs = ImGui::CalcTextSize(hint);
@@ -7555,7 +7583,7 @@ void touch_panel(bool* open) {
             const float rh = f * 1.9f;
             const ImRect fr(left, y, end, y + rh);
             chat_claim(ImRect(x0, y, x1, y + rh));
-            dl->AddRectFilled(fr.Min, fr.Max, IM_COL32(10, 7, 5, (int)std::lround(chat_solid(chat::OPACITY_LINES) * 255)), f * .25f);
+            dl->AddRectFilled(fr.Min, fr.Max, dark_inset(10, 7, 5, (int)std::lround(chat_solid(chat::OPACITY_LINES) * 255)), f * .25f);
             dl->AddRectFilled(fr.Min, ImVec2(fr.Min.x + line * 1.5f, fr.Max.y), (ImU32)chat::channel_ink(chat::FRIEND));
             if (friends.size() > 1)
                 for (int d = -1; d <= 1; d += 2) {
@@ -7612,7 +7640,7 @@ void touch_panel(bool* open) {
         if (chat_field)  // (the chat window's: Send and Keys beside the text, the chat's lines under)
             field.Max.x = left + chat_first_row(true, true, top);
         dl->AddRectFilled(field.Min, field.Max,  // (1.0.2, the chat's: as solid as its options say)
-                          IM_COL32(14, 10, 8, chat_field ? (int)std::lround(chat_solid(chat::OPACITY_FIELD) * 255) : 235));
+                          dark_inset(14, 10, 8, chat_field ? (int)std::lround(chat_solid(chat::OPACITY_FIELD) * 255) : 235));
         dl->AddRect(field.Min, field.Max, k.rule, 0.f, line * .7f);
         float small = std::floor(f * .8f);
         ImVec2 hs = font->CalcTextSizeA(small, FLT_MAX, 0, kb.hint.c_str());
@@ -7749,7 +7777,7 @@ void touch_panel(bool* open) {
     else
         s.dropdown.hovered = false;
     ImGui::PopStyleVar(4);
-    ImGui::PopStyleColor(4);
+    ImGui::PopStyleColor(4 + widget_colours);
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) s.swallow = false;  // (the press it was for has let go)
 }
 
@@ -7776,7 +7804,7 @@ float notice_plate(float y, float a, const std::string& who, const std::string& 
     float w = ts.x + who_w + f + pad * 2, h = ts.y + pad * 2 + line * 1.7f * 2;
     ImVec2 p0(vp->Pos.x + (W - w) * .5f, y), p1(p0.x + w, y + h);
     dl->AddRectFilled(ImVec2(p0.x, p0.y + line), ImVec2(p1.x, p1.y + line), fade(IM_COL32(0, 0, 0, 120), a));
-    dl->AddRectFilled(p0, p1, fade(IM_COL32(50, 25, 24, 236), a));
+    dl->AddRectFilled(p0, p1, fade(hf_palette::pc_or(IM_COL32(50, 25, 24, 236), hf_palette::PANEL), a));
     dl->AddRect(p0, p1, fade(IM_COL32(0, 0, 0, 255), a), 0, line);
     dl->AddRectFilled(p0, ImVec2(p1.x, p0.y + line), fade(RULE_RED, a));
     dl->AddRectFilled(ImVec2(p0.x, p0.y + line), ImVec2(p1.x, p0.y + line * 1.7f), fade(RULE_GREEN, a));
@@ -7901,7 +7929,7 @@ void draw_credits() {
     // (the game's window: a wine-dark panel, a bronze edge, a gold rule inside and gold studs on its corners)
     dl->AddRectFilled(ImVec2(box.Min.x + line * 2, box.Min.y + line * 2), ImVec2(box.Max.x + line * 2, box.Max.y + line * 2),
                       fade(IM_COL32(0, 0, 0, 140), a));
-    dl->AddRectFilled(box.Min, box.Max, fade(th.game ? IM_COL32(50, 25, 24, 246) : th.panel, a));
+    dl->AddRectFilled(box.Min, box.Max, fade(th.game ? hf_palette::pc_or(IM_COL32(50, 25, 24, 246), hf_palette::PANEL) : th.panel, a));
     dl->AddRect(box.Min, box.Max, fade(k.edge, a), 0, line * 1.6f);
     const float in = line * 3.2f;
     dl->AddRect(ImVec2(box.Min.x + in, box.Min.y + in), ImVec2(box.Max.x - in, box.Max.y - in), fade(k.rule, a * .75f), 0, line * .7f);
@@ -8026,7 +8054,7 @@ void draw_thanks() {
     // (the credits' window: a wine-dark panel, a bronze edge, a gold rule inside and gold studs on its corners)
     dl->AddRectFilled(ImVec2(box.Min.x + line * 2, box.Min.y + line * 2), ImVec2(box.Max.x + line * 2, box.Max.y + line * 2),
                       fade(IM_COL32(0, 0, 0, 140), a));
-    dl->AddRectFilled(box.Min, box.Max, fade(th.game ? IM_COL32(50, 25, 24, 248) : th.panel, a));
+    dl->AddRectFilled(box.Min, box.Max, fade(th.game ? hf_palette::pc_or(IM_COL32(50, 25, 24, 248), hf_palette::PANEL) : th.panel, a));
     dl->AddRect(box.Min, box.Max, fade(k.edge, a), 0, line * 1.6f);
     const float in = line * 3.2f;
     dl->AddRect(ImVec2(box.Min.x + in, box.Min.y + in), ImVec2(box.Max.x - in, box.Max.y - in), fade(k.rule, a * .75f), 0, line * .7f);
