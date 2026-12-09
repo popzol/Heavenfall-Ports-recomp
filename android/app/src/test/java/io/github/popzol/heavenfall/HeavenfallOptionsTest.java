@@ -258,6 +258,29 @@ public class HeavenfallOptionsTest {
         assertFalse(user(ext, "00001263").exists());
     }
 
+    /**
+     * B505 on Android: catches a new install's first session playing the defaults: with no user/ yet, the game's own
+     * region's files wait in hf_seed/ (the extdata service copies them in as the game makes the folder), the other
+     * region's are not made, and a seed left behind goes once user/ is there.
+     */
+    @Test
+    public void theFirstSessionsFlagsWaitInTheSeedOfTheGamesOwnExtdata() throws IOException {
+        File ext = extdata();
+        HeavenfallOptions o = options(true, 100, false, true, true);
+        assertEquals(1, HeavenfallFlags.write(ext, o, "00001261"));
+        File seed = new File(new File(ext, "00001261"), HeavenfallFlags.SEED_FOLDER);
+        assertArrayEquals(HeavenfallFlags.cheatBytes(true), Files.readAllBytes(new File(seed, "hfcheat").toPath()));
+        assertArrayEquals(HeavenfallFlags.optionBytes(o), Files.readAllBytes(new File(seed, "hfoption").toPath()));
+        assertFalse("no user/ is made: the game makes it", user(ext, "00001261").exists());
+        assertFalse("the other region's extdata is not made", new File(ext, "00001263").exists());
+        assertTrue(user(ext, "00001261").mkdirs());
+        assertEquals(1, HeavenfallFlags.write(ext, o, "00001261"));
+        assertFalse("the seed goes once user/ is there", seed.exists());
+        assertArrayEquals(HeavenfallFlags.optionBytes(o), Files.readAllBytes(new File(user(ext, "00001261"), "hfoption").toPath()));
+        assertEquals("the folder name the native service reads", "hf_seed", HeavenfallFlags.SEED_FOLDER);
+        assertTrue(Support.readRepo("mh4n/native/src/services/fs/extdata_seed.h").contains("kExtDataSeedFolder = \"hf_seed\""));
+    }
+
     /** Catches the wrong game's folder written, or only one of the two regions: both are written where their user/ is. */
     @Test
     public void bothRegionsAreWrittenWhereTheyExist() throws IOException {

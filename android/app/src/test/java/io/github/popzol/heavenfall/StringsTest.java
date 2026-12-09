@@ -26,6 +26,9 @@ import io.github.popzol.heavenfall.HomeModel.Source;
 import io.github.popzol.heavenfall.HomeModel.Storage;
 
 public class StringsTest {
+    /** Literals of the package that start like a key but are names of files or folders (HeavenfallFlags.SEED_FOLDER). */
+    private static final Set<String> NOT_KEYS = new TreeSet<>(java.util.Arrays.asList("hf_seed"));
+
     private static Map<String, String> strings(String relative) throws Exception {
         File f = new File(relative);
         if (!f.exists()) f = new File("app", relative);
@@ -105,7 +108,7 @@ public class StringsTest {
             if (!f.isFile()) continue;   // the Android classes sit in the sub-folder app/ and name no key themselves
             try {
                 Matcher m = literal.matcher(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
-                while (m.find()) keys.add(m.group(1));
+                while (m.find()) if (!NOT_KEYS.contains(m.group(1))) keys.add(m.group(1));
             } catch (IOException e) {
                 throw new IllegalStateException(e);
             }

@@ -283,7 +283,10 @@ public class GameActivity extends SDLActivity {
         try {
             File options = new File(c.getFilesDir(), io.github.popzol.heavenfall.HeavenfallOptions.FILE);
             File extdata = new File(SaveFolder.sdmc(SaveFolder.active(c)), "extdata/00000000");
-            int n = io.github.popzol.heavenfall.HeavenfallFlags.write(extdata, io.github.popzol.heavenfall.HeavenfallOptions.read(options));
+            // (B505: the game's own extdata takes them in its seed before the game has made it)
+            String title = SaveFolder.gameTitle(c);
+            String seedId = "00126300".equals(title) ? "00001263" : "00126100".equals(title) ? "00001261" : null;
+            int n = io.github.popzol.heavenfall.HeavenfallFlags.write(extdata, io.github.popzol.heavenfall.HeavenfallOptions.read(options), seedId);
             Log.i(TAG, "Heavenfall's flag files: written in " + n + " extra data folder(s)");
         } catch (RuntimeException e) {
             Log.w(TAG, "Heavenfall's flag files: " + e);
