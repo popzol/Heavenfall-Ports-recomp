@@ -814,8 +814,11 @@ std::string PrepareGameFiles(const PcGameFolder& f) {
         std::error_code ec;
         return fs::equivalent(P(a), P(b), ec) || a == b;
     };
+    // (the same files, and of the same region: a game folder whose files were replaced by the other region's under the same
+    // names, as an installed update's 00000000.cxi of either region, has them read again)
+    const bool same_region = f.region.empty() || hfhome::region_of_title(content_title_of(g_paths.game_files)) == f.region;
     if (Exists(g_paths.game_files + "/code.bin") && Exists(g_paths.game_files + "/exheader.bin") && source.count("base") &&
-        source.count("update") && same(source.at("base"), f.base) && same(source.at("update"), f.update))
+        source.count("update") && same(source.at("base"), f.base) && same(source.at("update"), f.update) && same_region)
         return "";
     MakeDirs(g_paths.game_files);
     std::string error;
@@ -1054,12 +1057,14 @@ int MountMode(int argc, char* argv[]) {
     std::error_code ec;
     const fs::path whole = fs::absolute(P(m.game_folder), ec);
     if (!ec) m.game_folder = mh4n::utf8::PathToUtf8(whole);
+    hfhome::use_places(HfPlaces());  // (installed.json's region: the one a folder with both regions' games keeps)
     const PcGameFolder f = pc_look_at_folder(m.game_folder, es);
     if (f.base.empty() || f.update.empty()) {
         report.error(f.problem);
         return end(1);
     }
-    const int rc = hfhome::mount(m, HfPlaces(), f.base, f.update, es, MH4U_APP_VERSION, report);
+    report.log("mount: the " + f.region + " game, " + f.base + ", its update " + f.update);
+    const int rc = hfhome::mount(m, HfPlaces(), f.base, f.update, f.region, es, MH4U_APP_VERSION, report);
     if (rc == 0) WriteText(g_paths.home + "/game_folder.txt", f.folder + "\n");
     return end(rc);
 }
@@ -1092,7 +1097,7 @@ public:
         hfhome::use_places(places_);
         const hfopt::Options options = hfopt::read(places_.options_file());
         rq_.places = places_;
-        rq_.base = f->base, rq_.update = f->update, rq_.xx = hfhome::xx_path(places_);
+        rq_.base = f->base, rq_.update = f->update, rq_.region = f->region, rq_.xx = hfhome::xx_path(places_);
         rq_.variant = hfopt::variant(options);
         rq_.es = es;
         rq_.app_version = MH4U_APP_VERSION;
@@ -1121,6 +1126,15 @@ public:
                 worker_.join();
                 Logf("heavenfall: the mod's update: %s%s, %s", hfhome::result_name(outcome_.result), outcome_.offline ? " (offline)" : "",
                      outcome_.detail.c_str());
+                if (outcome_.wrong_region) {
+                    // the mod in place is the other region's and could not be made again for this game (offline, or the
+                    // release has no set for it): it does not play; the game folder screen says why, and choosing the
+                    // folder again tries once more
+                    f_->problem = WrongRegionText(outcome_);
+                    Logf("heavenfall: the mod is for the %s game and the folder has the %s one: not played", outcome_.installed_region.c_str(),
+                         f_->region.c_str());
+                    return Done("the mod is the other region's");
+                }
                 if (outcome_.result == hfhome::Result::failed && !outcome_.offline) Hold(v, outcome_.error);
                 else if (!outcome_.note.empty()) Hold(v, outcome_.note);  // (MH XX was given and is not there any more)
                 phase_ = Phase::library;
@@ -1175,6 +1189,16 @@ private:
         const std::string path = f_->library.empty() ? f_->folder + "/" + kPcLibrary : f_->library;
         return hfhome::LibraryOnDisk{path, f_->library_id, MH4U_PC_CODE_ID};
     }
+    // The game folder screen's line when the mod in place is the other region's and was not made again
+    std::string WrongRegionText(const hfhome::Outcome& o) const {
+        const bool to_eur = f_->region == hfhome::kEur;
+        std::string s = es_ ? std::string("Heavenfall está hecho para el juego ") + (to_eur ? "americano" : "europeo") + " y esta carpeta tiene el " +
+                                  (to_eur ? "europeo" : "americano") + ": hay que volver a crearlo para él, y no se pudo"
+                            : std::string("Heavenfall is made for the ") + (to_eur ? "American" : "European") + " game and this folder has the " +
+                                  (to_eur ? "European" : "American") + " one: it has to be made again for it, and that could not be done";
+        if (!o.error.empty()) s += " (" + o.error + ")";
+        return s + (es_ ? ". Elegir carpeta, la misma, lo vuelve a intentar." : ". Choose folder, the same one, tries again.");
+    }
     void Hold(PcStartView* v, const std::string& note) {
         v->note = note;
         hold_until_ = SDL_GetTicks() + (cancel_ ? 0 : 4000);
@@ -1205,7 +1229,18 @@ bool HeavenfallFor(PcGameFolder* f, std::string* done_for, bool es) {
     HfStart start(f, es);
     const bool stayed = pc_start_screen(es, [&](PcStartView* v) { return start.Step(v); }, [&] { start.Cancel(); });
     if (!stayed) Logf("heavenfall: the start screen was closed: the program ends");
+    if (!f->problem.empty()) done_for->clear();  // (the mod is the other region's: the folder chosen again tries again)
     return stayed;
+}
+
+// The notice a change of region's save move left (pc_home.h take_region_notice: the start's, or an installer's --mount's),
+// shown once before the game
+void HeavenfallRegionNotice(bool es) {
+    const std::string text = hfhome::take_region_notice(HfPlaces(), es);
+    if (text.empty()) return;
+    Logf("heavenfall: the save and the game's region: %s", text.c_str());
+    if (Env("MH4U_TEST_ANSWER").empty())
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, es ? "TU PARTIDA" : "YOUR SAVE", text.c_str(), nullptr);
 }
 
 // The flag files the game reads at its start (HeavenfallFlags.java): before every start and when the page saves
@@ -1390,6 +1425,7 @@ int main(int argc, char* argv[]) {
         Logf("%s: %s", title.c_str(), text.c_str());
         if (Env("MH4U_TEST_ANSWER").empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title.c_str(), text.c_str(), nullptr);
     }
+    HeavenfallRegionNotice(es);  // heavenfall: the save moved to the game folder's region (or why not), once
     HeavenfallFlags();  // heavenfall: the options the game reads at its start, before every start (GameActivity's)
     SetEnv("MH4N_SAVE_BACKUPS", g_paths.backups);  // (the runtime's own backups there too: DLC in every save)
     const std::string game = g_paths.game_files, user = g_paths.user, code = game_folder.library;

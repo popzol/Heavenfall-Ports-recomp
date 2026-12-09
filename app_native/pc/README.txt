@@ -6,7 +6,8 @@ code, game files, ROMs or keys. You need your own copy of the game.
 
 1. Unzip all of this zip into a folder of your own, such as C:\Games (not Program Files, and not from inside the zip).
 2. Open MH4UHeavenfallPC.exe. Windows may say it doesn't know the program, because it isn't signed: More info, Run anyway.
-3. Choose your game folder: the one with your game (.3ds or .cci) and its 1.3.0 update (.cia), both decrypted.
+3. Choose your game folder: the one with your game, American or European (.3ds or .cci), and its 1.1 update (.cia; some
+   programs show the American game's as 1.3.0), both decrypted.
 4. The first time, press "Build the game code on this PC", then Build: the program makes the game code from your own
    copy, once (about 90 MB of tools the first time, 150 MB under Proton, then 10 to 40 minutes). Then Play. After an update
    it builds again, but only what changed.
@@ -29,7 +30,8 @@ programa: nada de código del juego, archivos del juego, ROMs ni claves. Necesit
 1. Descomprime todo este zip en una carpeta tuya, como C:\Juegos (no en Archivos de programa, y no desde dentro del zip).
 2. Abre MH4UHeavenfallPC.exe. Windows puede decir que no conoce el programa, porque no está firmado: Más información, Ejecutar de
    todas formas.
-3. Elige tu carpeta del juego: la que tiene tu juego (.3ds o .cci) y su actualización 1.3.0 (.cia), los dos descifrados.
+3. Elige tu carpeta del juego: la que tiene tu juego, americano o europeo (.3ds o .cci), y su actualización 1.1 (.cia;
+   algunos programas muestran la del juego americano como 1.3.0), los dos descifrados.
 4. La primera vez, toca "Crear el código del juego en esta PC" y después Crear: el programa arma el código del juego con
    tu propia copia, una sola vez (unos 90 MB de herramientas la primera vez, 150 MB con Proton, y después de 10 a 40 minutos). Luego, Jugar.
    Después de una actualización vuelve a armarlo, pero solo lo que cambió.

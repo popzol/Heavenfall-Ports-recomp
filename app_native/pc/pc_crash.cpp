@@ -269,9 +269,11 @@ bool CodeModsOff() {
     for (const std::string& name : ModFolders()) {
         std::error_code ec;
         const fs::path d = ModsDir() / P(name);
-        if (!fs::is_directory(d / "exefs", ec) && !fs::is_directory(d / "0004000000126300" / "exefs", ec) &&
-            !fs::is_directory(d / "0004000E00126300" / "exefs", ec))
-            continue;
+        // (a mod's own exefs, or one in the emulators' layout under either region's game or update title)
+        bool code = fs::is_directory(d / "exefs", ec);
+        for (const char* t : {"0004000000126300", "0004000E00126300", "0004000000126100", "0004000E00126100"})
+            code = code || fs::is_directory(d / t / "exefs", ec);
+        if (!code) continue;
         n++;
         bool listed = false;
         for (std::string& l : lines) {

@@ -39,11 +39,14 @@ std::string pc_game_folder();
 constexpr const char* kPcLibrary = "mh4u_code_native.dll";
 constexpr const char* kPcLibraryId = "mh4u_code_native.id";
 
-// A game folder as the player made it: the game (.3ds, .cci or .cxi) and its 1.3.0 update (.cia), both decrypted, the
-// code library (mh4u_code_native.dll and its .id) and, if wanted, mods/ and textures/. What is in it, and what is wrong.
+// A game folder as the player made it: the game (.3ds, .cci or .cxi) and its update (.cia), both decrypted and of one
+// region (the American game with its 1.3.0 update, the European one with its 1.1.0 update), the code library
+// (mh4u_code_native.dll and its .id) and, if wanted, mods/ and textures/. What is in it, and what is wrong.
 struct PcGameFolder {
     std::string folder;              // UTF-8, as chosen
-    std::string base, update;        // the game and its update ("" when missing)
+    std::string base, update;        // the game and its update ("" when missing; both "" when they are of two regions)
+    std::string region;              // their region, hfhome::kUsa or kEur, by their titles ("" no game nor update). With both
+                                     // regions' pairs in the folder, the one installed.json names (else the American)
     std::string library;             // mh4u_code_native.dll ("" when missing)
     std::string library_id;          // its id (the one inside it, else the .id file's; "" none)
     std::string problem;             // what keeps it from being played, in the player's language ("" none)

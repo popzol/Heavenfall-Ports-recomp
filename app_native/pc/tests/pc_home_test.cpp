@@ -68,7 +68,7 @@ static void installed_json() {
         CHECK(json == "{\"format\":2,\"edition\":\"beta\",\"mod_version\":\"0.2.3\",\"set_name\":\"HeavenfallBeta-android-USA.hfpatch\","
                       "\"set_sha256\":\"" + sha('a') + "\",\"xx\":false,\"code_sha256\":\"" + sha('b') +
                       "\",\"mod_code_sha256\":\"" + sha('c') + "\",\"library_id\":\"tools-7\",\"library_code_sha256\":\"" + sha('c') +
-                      "\",\"library_sha256\":\"" + sha('f') + "\",\"library_size\":120,\"library_modified_ms\":7}");
+                      "\",\"library_sha256\":\"" + sha('f') + "\",\"library_size\":120,\"library_modified_ms\":7,\"region\":\"usa\"}");
         Installed back;
         CHECK(installed_parse(json, &back));
         CHECK(back.edition == "beta" && back.mod_version == "0.2.3" && back.set_name == "HeavenfallBeta-android-USA.hfpatch");
@@ -145,7 +145,34 @@ static void installed_json() {
               back.full_build_s == 0);
         CHECK(installed_parse(Replace(good, "}", ",\"library_key\":\"0123abcd\",\"full_build_s\":300}"), &back) &&
               back.library_key == "0123abcd" && back.full_build_s == 300);
-        CHECK(back.to_json() == Replace(good, "}", ",\"library_key\":\"0123abcd\",\"full_build_s\":300}"));
+        CHECK(back.to_json() == Replace(good, ",\"region\"", ",\"library_key\":\"0123abcd\",\"full_build_s\":300,\"region\""));
+    }
+    {  // the game's region: written every time; a record without one (every one written before the European game) is the
+       // American game's; the European one is kept; any other region, or one that is not a string, is no record
+        const std::string good = Built().to_json();
+        const std::string before = Replace(good, ",\"region\":\"usa\"", "");
+        CHECK(before.find("region") == std::string::npos);
+        Installed back;
+        CHECK(installed_parse(before, &back) && back.region == kUsa && back.to_json() == good);
+        Installed eur = Built();
+        eur.region = kEur;
+        CHECK(eur.to_json() == Replace(good, "\"region\":\"usa\"", "\"region\":\"eur\""));
+        CHECK(installed_parse(eur.to_json(), &back) && back.region == kEur && back.has_library);
+        CHECK(Installed::fresh("beta", "1", "s", sha('a'), false, sha('b'), sha('c'), "").to_json().find(",\"region\":\"usa\"}") != std::string::npos);
+        for (const std::string& bad : {Replace(good, "\"region\":\"usa\"", "\"region\":\"jpn\""), Replace(good, "\"region\":\"usa\"", "\"region\":\"\""),
+                                       Replace(good, "\"region\":\"usa\"", "\"region\":\"USA\""), Replace(good, "\"region\":\"usa\"", "\"region\":1")}) {
+            std::string why;
+            const bool read = installed_parse(bad, &back, &why);
+            if (read) std::printf("  (must be refused: %s)\n", bad.c_str());
+            CHECK(!read && why.find("region") != std::string::npos);
+        }
+        // a change of region drops the library's record, the rest kept
+        const Installed none = eur.without_library();
+        CHECK(!none.has_library && none.library_id.empty() && none.library_code_sha256.empty() && none.library_key.empty() &&
+              none.region == kEur && none.mod_code_sha256 == eur.mod_code_sha256 && installed_check(&eur).empty());
+        Installed checked = none;
+        CHECK(installed_check(&checked).empty());
+        CHECK(library_state(&none, true, "tools-7", "tools-7", true) == Library::unknown);
     }
 }
 
@@ -157,13 +184,41 @@ static void editions_and_variants() {
     const Edition& beta = e.list[0];
     CHECK(e.app_repository == pcrel::kAppRepository);  // (the one constant the program's own update reads is the table's too)
     CHECK(beta.id == "heavenfall_beta" && beta.repository == "popzol/4u-heavenfall-mod-beta");
-    CHECK(beta.set_name(false) == "HeavenfallBeta-android-USA.hfpatch" && beta.set_name(true) == "HeavenfallBeta-android-USA-XX.hfpatch");
-    CHECK(beta.set_name(true, "HUD80") == "HeavenfallBeta-android-USA-XX-HUD80.hfpatch");
-    CHECK(beta.set_name(false, "TwoScreens") == "HeavenfallBeta-android-USA-TwoScreens.hfpatch");
+    CHECK(beta.set_name(kUsa, false) == "HeavenfallBeta-android-USA.hfpatch" &&
+          beta.set_name(kUsa, true) == "HeavenfallBeta-android-USA-XX.hfpatch");
+    CHECK(beta.set_name(kUsa, true, "HUD80") == "HeavenfallBeta-android-USA-XX-HUD80.hfpatch");
+    CHECK(beta.set_name(kUsa, false, "TwoScreens") == "HeavenfallBeta-android-USA-TwoScreens.hfpatch");
     CHECK(beta.shared_file == "HeavenfallBeta-3ds-shared.hfpack" && beta.wanted_names().size() == beta.sets.size() + 1);
     for (const char* v : {"HUD90", "HUD80", "HUD70", "HUD60", "TwoScreens"}) {
-        CHECK(!beta.set_name(false, v).empty() && !beta.set_name(true, v).empty());
+        CHECK(!beta.set_name(kUsa, false, v).empty() && !beta.set_name(kUsa, true, v).empty());
         CHECK(variant_known(v));
+    }
+    {  // the European game's sets: the American names with EUR, every variant (the 50 % HUD too) of both regions, and each
+       // region's titles (the edition's own title and update_title stay the American ones, for the apps released before)
+        CHECK(beta.set_name(kEur, false) == "HeavenfallBeta-android-EUR.hfpatch" &&
+              beta.set_name(kEur, true) == "HeavenfallBeta-android-EUR-XX.hfpatch");
+        CHECK(beta.set_name(kEur, true, "HUD80") == "HeavenfallBeta-android-EUR-XX-HUD80.hfpatch");
+        CHECK(beta.set_name(kEur, false, "TwoScreens") == "HeavenfallBeta-android-EUR-TwoScreens.hfpatch");
+        for (const char* region : {kUsa, kEur})
+            for (const char* v : {"", "HUD90", "HUD80", "HUD70", "HUD60", "HUD50", "TwoScreens"})
+                for (bool xx : {false, true}) {
+                    const std::string name = beta.set_name(region, xx, v), up = region == std::string(kEur) ? "EUR" : "USA";
+                    CHECK(name == "HeavenfallBeta-android-" + up + (xx ? "-XX" : "") + (*v ? std::string("-") + v : "") + ".hfpatch");
+                }
+        CHECK(beta.sets.size() == 28);
+        CHECK(beta.title == "0004000000126300" && beta.update_title == "0004000E00126300" && beta.titles.size() == 2);
+        CHECK(beta.titles.size() == 2 && beta.titles[0].first == kUsa && beta.titles[0].second.first == "0004000000126300" &&
+              beta.titles[0].second.second == "0004000E00126300");
+        CHECK(beta.titles.size() == 2 && beta.titles[1].first == kEur && beta.titles[1].second.first == "0004000000126100" &&
+              beta.titles[1].second.second == "0004000E00126100");
+        // the region of a title: the game's or its update's, either region's; nothing else
+        CHECK(region_of_title(0x0004000000126300ull) == kUsa && region_of_title(0x0004000E00126300ull) == kUsa);
+        CHECK(region_of_title(0x0004000000126100ull) == kEur && region_of_title(0x0004000E00126100ull) == kEur);
+        CHECK(region_of_title(0x000400000011D700ull).empty() && region_of_title(0x0004000000197100ull).empty() &&
+              region_of_title(0x0004008C00126300ull).empty() && region_of_title(0).empty());
+        CHECK(region_known(kUsa) && region_known(kEur) && !region_known("") && !region_known("jpn"));
+        CHECK(region_save_title(kUsa) == "00126300" && region_save_title(kEur) == "00126100");
+        CHECK(region_extdata(kUsa) == "00001263" && region_extdata(kEur) == "00001261");
     }
     CHECK(variant_known("") && !variant_known("HUD50") && !variant_known("../x"));
     CHECK(variant_set_key("usa", true, "HUD80") == "usa_xx.HUD80" && variant_set_key("usa", false, "") == "usa");
@@ -180,7 +235,20 @@ static void editions_and_variants() {
         Editions out;
         std::string why;
         CHECK(editions_parse("{\"format\":1," + app + ",\"editions\":[" + ed + "]}", &out, &why) && out.list.size() == 1);
-        CHECK(out.list[0].shared_file.empty() && out.list[0].wanted_names().size() == 1);
+        CHECK(out.list[0].shared_file.empty() && out.list[0].wanted_names().size() == 1 && out.list[0].titles.empty());
+        const std::string titles = ",\"titles\":{\"usa\":{\"title\":\"0004000000126300\",\"update_title\":\"0004000e00126300\"}}";
+        CHECK(editions_parse("{\"format\":1," + app + ",\"editions\":[" + Replace(ed, ",\"sets\"", titles + ",\"sets\"") + "]}", &out, &why) &&
+              out.list[0].titles.size() == 1 && out.list[0].titles[0].second.second == "0004000E00126300");
+        for (const std::string& bad_titles :
+             {std::string(",\"titles\":[]"), std::string(",\"titles\":{\"usa\":\"0004000000126300\"}"),
+              std::string(",\"titles\":{\"usa\":{\"title\":\"0004000000126300\"}}"),
+              std::string(",\"titles\":{\"USA\":{\"title\":\"0004000000126300\",\"update_title\":\"0004000E00126300\"}}"),
+              std::string(",\"titles\":{\"usa\":{\"title\":\"12\",\"update_title\":\"0004000E00126300\"}}")}) {
+            const std::string bad = "{\"format\":1," + app + ",\"editions\":[" + Replace(ed, ",\"sets\"", bad_titles + ",\"sets\"") + "]}";
+            const bool read = editions_parse(bad, &out, &why);
+            if (read) std::printf("  (must be refused: %s)\n", bad.c_str());
+            CHECK(!read && why.find("titles") != std::string::npos);
+        }
         for (const std::string& bad :
              {std::string("{\"format\":2,") + app + ",\"editions\":[" + ed + "]}", "{\"format\":1," + app + ",\"editions\":[]}",
               "{\"format\":1," + app + ",\"editions\":[" + ed + "," + ed + "]}",
@@ -373,6 +441,143 @@ static void backups_flags_order(const fs::path& work) {
     CHECK(keep_mod_on(mods.string()) && Slurp(mods / "load_order.txt") == "# Written by the app\nOther\nHeavenfall\n# off: Tweak\n");
 }
 
+// ---- the save when the game's region changes (save_move_for_region): synthetic save trees, never a player's
+static fs::path DataOf(const fs::path& root, const std::string& region) {
+    return SdmcOf(root) / "title" / "00040000" / region_save_title(region) / "data" / "00000001";
+}
+static fs::path MetaOf(const fs::path& root, const std::string& region) {
+    return SdmcOf(root) / "title" / "00040000" / region_save_title(region) / "data" / "00000001.metadata";
+}
+static fs::path ExtOf(const fs::path& root, const std::string& region) {
+    return SdmcOf(root) / "extdata" / "00000000" / region_extdata(region);
+}
+// The same in a change of region's copy (their paths from the SD card's Nintendo 3DS/<id0>/<id1>/ folder)
+static fs::path CopyData(const fs::path& copy, const std::string& region) {
+    return copy / "title" / "00040000" / region_save_title(region) / "data" / "00000001";
+}
+static fs::path CopyMeta(const fs::path& copy, const std::string& region) {
+    return copy / "title" / "00040000" / region_save_title(region) / "data" / "00000001.metadata";
+}
+static fs::path CopyExt(const fs::path& copy, const std::string& region) {
+    return copy / "extdata" / "00000000" / region_extdata(region);
+}
+// A save of `region`: its system file, `hunters` hunter files (user1...) of 100 bytes, an empty user3 slot, its
+// .metadata and its extdata, each holding `tag`
+static void RegionSave(const fs::path& root, const std::string& region, const std::string& tag, int hunters) {
+    Spit(DataOf(root, region) / "system", "system " + tag);
+    for (int u = 1; u <= hunters; u++) Spit(DataOf(root, region) / ("user" + std::to_string(u)), std::string(100, 'h') + tag);
+    Spit(DataOf(root, region) / "user3", "");
+    Spit(MetaOf(root, region), "meta " + tag);
+    Spit(ExtOf(root, region) / "user" / "cardbox", "ext " + tag);
+}
+static int Count(const fs::path& dir) {
+    std::error_code ec;
+    int n = 0;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) n++;
+    return n;
+}
+// No "<place>.region-replaced" left anywhere in the save tree
+static bool NoAside(const fs::path& root) {
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+        if (it->path().filename().string().find(".region-replaced") != std::string::npos) return false;
+    return true;
+}
+static void region_saves(const fs::path& work) {
+    const int64_t t = 1700000000000LL;
+    {  // a save with hunters: a hunter file with bytes (an empty slot is none)
+        const fs::path root = work / "rs_hunters";
+        CHECK(!save_has_hunters(root.string(), kUsa));
+        Spit(DataOf(root, kUsa) / "system", "s");
+        Spit(DataOf(root, kUsa) / "user2", "");
+        CHECK(!save_has_hunters(root.string(), kUsa));
+        Spit(DataOf(root, kUsa) / "user2", "x");
+        CHECK(save_has_hunters(root.string(), kUsa) && !save_has_hunters(root.string(), kEur) && !save_has_hunters("", kUsa));
+    }
+    {  // 1. the new region has no save with hunters: the copy of both first, then the old region's save and extdata move
+        const fs::path root = work / "rs_move", backups = work / "rs_move_backups" / "region";
+        RegionSave(root, kUsa, "A", 2);
+        Spit(DataOf(root, kEur) / "system", "system E");  // (the European game started once: no hunter yet)
+        Spit(ExtOf(root, kEur) / "user" / "hfoption", "flags E");
+        Spit(SdmcOf(root) / "title" / "00040000" / "0004008c" / "keep.txt", "another title");  // (never touched)
+        const SaveMoveResult r = save_move_for_region(root.string(), backups.string(), kUsa, kEur, t);
+        CHECK(r.what == SaveMove::moved && !r.backup.empty() && r.line.find("moved") != std::string::npos);
+        // the European places hold the American save, byte for byte; the American places are empty
+        CHECK(Slurp(DataOf(root, kEur) / "system") == "system A" && Slurp(DataOf(root, kEur) / "user1") == std::string(100, 'h') + "A");
+        CHECK(Slurp(DataOf(root, kEur) / "user2") == std::string(100, 'h') + "A" && fs::exists(DataOf(root, kEur) / "user3"));
+        CHECK(Slurp(MetaOf(root, kEur)) == "meta A" && Slurp(ExtOf(root, kEur) / "user" / "cardbox") == "ext A");
+        CHECK(!fs::exists(ExtOf(root, kEur) / "user" / "hfoption"));
+        CHECK(!fs::exists(DataOf(root, kUsa)) && !fs::exists(MetaOf(root, kUsa)) && !fs::exists(ExtOf(root, kUsa)));
+        CHECK(save_has_hunters(root.string(), kEur) && !save_has_hunters(root.string(), kUsa));
+        CHECK(NoAside(root) && Slurp(SdmcOf(root) / "title" / "00040000" / "0004008c" / "keep.txt") == "another title");
+        // the copy: both regions' save folders and extdata as they were, under their paths from the save root
+        const fs::path copy = r.backup;
+        std::error_code ec;
+        CHECK(fs::equivalent(copy.parent_path(), backups, ec) && copy.filename().string().size() == 19 && Count(backups) == 1);
+        CHECK(Slurp(CopyData(copy, kUsa) / "system") == "system A" && Slurp(CopyData(copy, kUsa) / "user1") == std::string(100, 'h') + "A");
+        CHECK(Slurp(CopyMeta(copy, kUsa)) == "meta A" && Slurp(CopyExt(copy, kUsa) / "user" / "cardbox") == "ext A");
+        CHECK(Slurp(CopyData(copy, kEur) / "system") == "system E" && Slurp(CopyExt(copy, kEur) / "user" / "hfoption") == "flags E");
+        CHECK(!fs::exists(fs::path(copy) / "title" / "00040000" / "0004008c"));
+        // and back: the American game has none now, so it moves back; a second copy in the same second is -2
+        const SaveMoveResult back = save_move_for_region(root.string(), backups.string(), kEur, kUsa, t);
+        CHECK(back.what == SaveMove::moved && fs::path(back.backup).filename().string() == fs::path(r.backup).filename().string() + "-2");
+        CHECK(Slurp(DataOf(root, kUsa) / "system") == "system A" && Slurp(MetaOf(root, kUsa)) == "meta A" && !fs::exists(DataOf(root, kEur)));
+        CHECK(Slurp(CopyData(back.backup, kEur) / "user1") == std::string(100, 'h') + "A" && NoAside(root));
+    }
+    {  // 2. both have a save with hunters: nothing moves, no copy, the notice says how to bring one into the other
+        const fs::path root = work / "rs_both", backups = work / "rs_both_backups" / "region";
+        RegionSave(root, kUsa, "A", 1);
+        RegionSave(root, kEur, "E", 3);
+        const SaveMoveResult r = save_move_for_region(root.string(), backups.string(), kUsa, kEur, t);
+        CHECK(r.what == SaveMove::both_kept && r.backup.empty() && !fs::exists(backups));
+        CHECK(Slurp(DataOf(root, kUsa) / "system") == "system A" && Slurp(DataOf(root, kEur) / "system") == "system E");
+        CHECK(Slurp(ExtOf(root, kUsa) / "user" / "cardbox") == "ext A" && Slurp(ExtOf(root, kEur) / "user" / "cardbox") == "ext E");
+    }
+    {  // 3. the old region has no save (none, or no hunter in it): nothing; nor for the same region or no region
+        const fs::path root = work / "rs_none", backups = work / "rs_none_backups" / "region";
+        CHECK(save_move_for_region(root.string(), backups.string(), kUsa, kEur, t).what == SaveMove::nothing);
+        RegionSave(root, kUsa, "A", 0);
+        RegionSave(root, kEur, "E", 0);
+        CHECK(save_move_for_region(root.string(), backups.string(), kUsa, kEur, t).what == SaveMove::nothing);
+        CHECK(Slurp(DataOf(root, kUsa) / "system") == "system A" && Slurp(DataOf(root, kEur) / "system") == "system E");
+        RegionSave(root, kUsa, "A", 1);
+        CHECK(save_move_for_region(root.string(), backups.string(), kUsa, kUsa, t).what == SaveMove::nothing);
+        CHECK(save_move_for_region(root.string(), backups.string(), "", kEur, t).what == SaveMove::nothing);
+        CHECK(save_move_for_region(root.string(), backups.string(), kUsa, "jpn", t).what == SaveMove::nothing);
+        CHECK(save_move_for_region("", backups.string(), kUsa, kEur, t).what == SaveMove::nothing);
+        CHECK(!fs::exists(backups) && Slurp(DataOf(root, kUsa) / "user1") == std::string(100, 'h') + "A");
+    }
+    {  // a move cut short (a file of the old extdata held open: its folder cannot move): everything put back, the copy kept
+        const fs::path root = work / "rs_cut", backups = work / "rs_cut_backups" / "region";
+        RegionSave(root, kUsa, "A", 1);
+        Spit(DataOf(root, kEur) / "system", "system E");
+        Spit(MetaOf(root, kEur), "meta E");
+        Spit(ExtOf(root, kEur) / "user" / "cardbox", "ext E");
+        std::FILE* held = _wfopen((ExtOf(root, kUsa) / "user" / "cardbox").wstring().c_str(), L"rb");
+        CHECK(held != nullptr);
+        const SaveMoveResult r = save_move_for_region(root.string(), backups.string(), kUsa, kEur, t);
+        if (held != nullptr) std::fclose(held);
+        CHECK(r.what == SaveMove::failed && !r.backup.empty() && r.line.find("put back") != std::string::npos);
+        CHECK(Slurp(DataOf(root, kUsa) / "system") == "system A" && Slurp(MetaOf(root, kUsa)) == "meta A" &&
+              Slurp(ExtOf(root, kUsa) / "user" / "cardbox") == "ext A");
+        CHECK(Slurp(DataOf(root, kEur) / "system") == "system E" && Slurp(MetaOf(root, kEur)) == "meta E" &&
+              Slurp(ExtOf(root, kEur) / "user" / "cardbox") == "ext E" && !fs::exists(DataOf(root, kEur) / "user1"));
+        CHECK(NoAside(root) && Slurp(CopyData(r.backup, kUsa) / "system") == "system A");
+    }
+    {  // the notices, as the batch's contract words them; none for nothing
+        CHECK(save_move_notice(SaveMove::moved, kEur, false) == "Your save moved to the European game (a copy is in save_backups/region).");
+        CHECK(save_move_notice(SaveMove::moved, kEur, true) == "Tu partida pasó al juego europeo (hay una copia en save_backups/region).");
+        CHECK(save_move_notice(SaveMove::moved, kUsa, false) == "Your save moved to the American game (a copy is in save_backups/region).");
+        CHECK(save_move_notice(SaveMove::moved, kUsa, true) == "Tu partida pasó al juego americano (hay una copia en save_backups/region).");
+        CHECK(save_move_notice(SaveMove::both_kept, kEur, false) ==
+              "Each game keeps its own save; System, Your game, Import brings one into the other.");
+        CHECK(save_move_notice(SaveMove::both_kept, kUsa, true) == "Cada juego conserva su partida; Sistema, Tu partida, Importar lleva una al otro.");
+        CHECK(save_move_notice(SaveMove::failed, kEur, false).find("could not be moved to the European game") != std::string::npos);
+        CHECK(save_move_notice(SaveMove::failed, kEur, true).find("sigue en el juego americano") != std::string::npos);
+        CHECK(save_move_notice(SaveMove::nothing, kEur, false).empty());
+    }
+}
+
 // ---- --mount's arguments
 static void arguments() {
     MountArgs m;
@@ -531,7 +736,7 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
         if (!mount_args(args, &m, &why)) return -2;
         std::FILE* out = _wfopen(out_file.wstring().c_str(), L"wb");
         LineReport report(out, nullptr);
-        const int rc = mount(m, p, base, upd, false, "1.2.0", report);
+        const int rc = mount(m, p, base, upd, kUsa, false, "1.2.0", report);
         std::fclose(out);
         return rc;
     };
@@ -671,10 +876,11 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
     CHECK(o.result == Result::up_to_date && fs::exists(fs::path(p.mod) / "exefs" / "code.bin") && !fs::exists(p.old) &&
           !fs::exists(p.staging));
 
-    // a game the set was not made for: refused, the installed mod untouched, the error in the player's language
+    // a game the set was not made for (the European game under the American sets): refused by the applier, the installed mod
+    // untouched, the error in the player's language
     std::string kept = Slurp(p.installed_file());
     CHECK(run_mount({"--mount", "--game-folder", "G", "--xx", xx}, (fixtures / "made_up_game_eur.cxi.bin").string()) == 1);
-    CHECK(Slurp(out_file).find("@@error This copy of the game is not the American one\n") != std::string::npos);
+    CHECK(Slurp(out_file).find("@@error This copy of the game is not of the region this mod was made for\n") != std::string::npos);
     CHECK(Slurp(p.installed_file()) == kept && Sha(fs::path(p.mod) / "exefs" / "code.bin") == code_android && !fs::exists(p.staging));
     {
         MountArgs m;
@@ -682,9 +888,9 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
         mount_args({"--mount", "--game-folder", "G"}, &m, &w);
         std::FILE* out = _wfopen(out_file.wstring().c_str(), L"wb");
         LineReport report(out, nullptr);
-        CHECK(mount(m, p, (fixtures / "made_up_game_eur.cxi.bin").string(), upd, true, "1.2.0", report) == 1);
+        CHECK(mount(m, p, (fixtures / "made_up_game_eur.cxi.bin").string(), upd, kUsa, true, "1.2.0", report) == 1);
         std::fclose(out);
-        CHECK(Slurp(out_file).find("@@error Esta copia del juego no es la americana\n") != std::string::npos);
+        CHECK(Slurp(out_file).find("@@error Esta copia del juego no es de la región para la que se hizo este mod\n") != std::string::npos);
     }
 
     // a release with no sets with MH XX, and --mount asked for MH XX: it says so and changes nothing
@@ -707,7 +913,7 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
         mount_args({"--mount", "--game-folder", "G"}, &m, &w);
         std::FILE* out = _wfopen(out_file.wstring().c_str(), L"wb");
         LineReport report(out, nullptr);
-        CHECK(mount(m, p, game, upd, true, "1.2.0", report) == 1);
+        CHECK(mount(m, p, game, upd, kUsa, true, "1.2.0", report) == 1);
         std::fclose(out);
         CHECK(Slurp(out_file).find("@@error Este mod necesita una versión más nueva del programa: abre MH4UHeavenfallPC.exe una vez") != std::string::npos);
         // the program is running (the window, another mode): --mount waits briefly and then exits 3, changing nothing
@@ -717,7 +923,7 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
         out = _wfopen(out_file.wstring().c_str(), L"wb");
         LineReport busy(out, nullptr);
         const auto t0 = std::chrono::steady_clock::now();
-        CHECK(mount(m, p, game, upd, false, "1.2.0", busy, 200) == kExitRunning);
+        CHECK(mount(m, p, game, upd, kUsa, false, "1.2.0", busy, 200) == kExitRunning);
         std::fclose(out);
         CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5));
         CHECK(Slurp(out_file).find("@@error MH4U Heavenfall PC is open") == 0);
@@ -756,6 +962,117 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
     _putenv_s("MH4UHF_TEST_API", "");
 }
 
+// ---- the game folder's game changes region: the update over the same fixtures. The European sets are the American fixture
+// sets served under the European names (the update chooses the sets by the region it is given; the applier's own refusal of
+// a set of another region is its own tests', and the American refusal is the case above)
+static void region_change(const fs::path& work, const fs::path& fixtures) {
+    if (!fs::exists(fixtures / "android.hfpatch")) {
+        std::printf("SKIP the change of region: no fixtures at %s\n", fixtures.string().c_str());
+        return;
+    }
+    TestServer server;
+    _putenv_s("MH4UHF_TEST_API", server.base().c_str());
+    const std::vector<Served> both = {{"HeavenfallBeta-android-USA.hfpatch", "android.hfpatch"},
+                                      {"HeavenfallBeta-android-EUR.hfpatch", "android.hfpatch"},
+                                      {"HeavenfallBeta-3ds-shared.hfpack", "shared.hfpack"}};
+    Publish(server, fixtures, "v0.5.0", both);
+    const fs::path home = work / "rc_home", saves = work / "rc_saves";
+    const Places p = places_of(home.string(), (home / "user").string(), saves.string(), (work / "rc_save_backups").string());
+    CHECK(fs::path(p.region_backups).filename() == "region" && fs::path(p.backups).filename() == "update");
+    const std::string game = (fixtures / "made_up_game.cxi.bin").string(), upd = (fixtures / "made_up_update.cia.bin").string();
+    RegionSave(saves, kUsa, "A", 2);
+    Request rq;
+    rq.places = p, rq.base = game, rq.update = upd, rq.app_version = "1.2.0", rq.region = kUsa;
+    Installed inst;
+
+    // the American game: its sets, the record says so
+    Captured c;
+    Outcome o = update(rq, c, nullptr);
+    CHECK(o.result == Result::updated && o.installed && !o.wrong_region && o.installed_region == kUsa);
+    CHECK(read_installed(p, &inst) && inst.region == kUsa && inst.set_name == "HeavenfallBeta-android-USA.hfpatch");
+    const fs::path dll = work / "rc_gamefolder" / "mh4u_code_native.dll";
+    Spit(dll, std::string(4000, 'L'));
+    const LibraryOnDisk lib{dll.string(), "id-1", "id-1"};
+    std::string why;
+    CHECK(record_library(p, lib, &why) && library_now(p, lib) == Library::good);
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::up_to_date && take_region_notice(p, false).empty());
+
+    // the game folder now has the European game: the mod made again from the European sets, the library's record dropped
+    // (built again), the save moved there (its copy first), the notice kept for the window
+    rq.region = kEur;
+    c = Captured();
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::updated && !o.wrong_region && o.installed_region == kEur && Joined(c.stages) == "check set shared backup apply done");
+    CHECK(read_installed(p, &inst) && inst.region == kEur && inst.set_name == "HeavenfallBeta-android-EUR.hfpatch" && !inst.has_library);
+    CHECK(library_now(p, lib) == Library::unknown);
+    CHECK(Slurp(DataOf(saves, kEur) / "user1") == std::string(100, 'h') + "A" && !fs::exists(DataOf(saves, kUsa)));
+    CHECK(Slurp(ExtOf(saves, kEur) / "user" / "cardbox") == "ext A" && fs::exists(ExtOf(saves, kEur) / "user" / "hfoption") == false);
+    CHECK(Count(fs::path(p.region_backups)) == 1);
+    CHECK(Slurp(p.region_notice_file()) == "moved eur\n");
+    CHECK(installed_region_in(p.dir) == kEur && installed_region_in((work / "rc_nothing").string()).empty());
+    CHECK(take_region_notice(p, false) == "Your save moved to the European game (a copy is in save_backups/region).");
+    CHECK(take_region_notice(p, false).empty() && !fs::exists(p.region_notice_file()));  // (once)
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::up_to_date && !fs::exists(p.region_notice_file()));
+
+    // back to the American game: the American places are empty, so it moves back
+    rq.region = kUsa;
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::updated && read_installed(p, &inst) && inst.region == kUsa && inst.set_name == "HeavenfallBeta-android-USA.hfpatch");
+    CHECK(Slurp(DataOf(saves, kUsa) / "user1") == std::string(100, 'h') + "A" && !fs::exists(DataOf(saves, kEur)));
+    CHECK(take_region_notice(p, true) == "Tu partida pasó al juego americano (hay una copia en save_backups/region).");
+
+    // both games with hunters: nothing moves, the notice says how to bring one into the other
+    RegionSave(saves, kEur, "E", 1);
+    rq.region = kEur;
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::updated && read_installed(p, &inst) && inst.region == kEur);
+    CHECK(Slurp(DataOf(saves, kUsa) / "system") == "system A" && Slurp(DataOf(saves, kEur) / "system") == "system E");
+    CHECK(take_region_notice(p, false) == "Each game keeps its own save; System, Your game, Import brings one into the other.");
+    const int copies = Count(fs::path(p.region_backups));
+    CHECK(copies == 2);
+
+    // offline with a change of region: the mod in place is the other region's, so it must not play (wrong_region); nothing
+    // of the record nor of the saves changes, and no notice
+    const std::string kept = Slurp(p.installed_file());
+    _putenv_s("MH4UHF_TEST_API", "http://127.0.0.1:1");
+    rq.region = kUsa;
+    c = Captured();
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::failed && o.offline && o.installed && o.wrong_region && o.installed_region == kEur);
+    CHECK(Slurp(p.installed_file()) == kept && !fs::exists(p.region_notice_file()) && Count(fs::path(p.region_backups)) == copies);
+    CHECK(Slurp(DataOf(saves, kUsa) / "system") == "system A" && Slurp(DataOf(saves, kEur) / "system") == "system E");
+    // the same game as the mod's, offline: it plays
+    rq.region = kEur;
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::up_to_date && o.offline && !o.wrong_region);
+
+    // a release with no set for the folder's region: refused, the mod in place the other region's (wrong_region)
+    _putenv_s("MH4UHF_TEST_API", server.base().c_str());
+    Publish(server, fixtures, "v0.5.1", {{"HeavenfallBeta-android-EUR.hfpatch", "android.hfpatch"}, {"HeavenfallBeta-3ds-shared.hfpack", "shared.hfpack"}});
+    rq.region = kUsa;
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::failed && !o.offline && o.wrong_region && o.error == "This release has no mod for your game");
+    CHECK(Slurp(p.installed_file()) == kept);
+
+    // --mount takes the folder's region the same way
+    Publish(server, fixtures, "v0.5.2", both);
+    {
+        MountArgs m;
+        std::string w;
+        mount_args({"--mount", "--game-folder", "G"}, &m, &w);
+        const fs::path out_file = work / "rc_mount_out.txt";
+        std::FILE* out = _wfopen(out_file.wstring().c_str(), L"wb");
+        LineReport report(out, nullptr);
+        CHECK(mount(m, p, game, upd, kUsa, false, "1.2.0", report) == 0);
+        std::fclose(out);
+        CHECK(read_installed(p, &inst) && inst.region == kUsa && inst.mod_version == "v0.5.2" && Slurp(out_file).find("@@error") == std::string::npos);
+        CHECK(take_region_notice(p, false) == "Each game keeps its own save; System, Your game, Import brings one into the other.");
+    }
+    _putenv_s("MH4UHF_TEST_API", "");
+}
+
 int main(int argc, char** argv) {
     const fs::path work = fs::absolute(fs::path(argc > 1 ? argv[1] : "pc_home_work"));
     const fs::path fixtures = fs::path(argc > 2 ? argv[2] : "fixtures");
@@ -768,10 +1085,12 @@ int main(int argc, char** argv) {
     mod_code(work);
     swaps(work);
     backups_flags_order(work);
+    region_saves(work);
     arguments();
     run_lock(work);
     small_things(work);
     updates(work, fixtures);
+    region_change(work, fixtures);
     std::printf("pc_home_test: %d failed\n", failures);
     return failures;
 }

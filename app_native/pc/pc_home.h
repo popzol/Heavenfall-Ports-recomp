@@ -18,7 +18,9 @@
 // variant, a mod that is missing or not the one recorded), the save copied, the sets downloaded, the applier
 // (heavenfall/jni/hf_core.h) making the mod in the staging folder, its code checked, the swap, installed.json. The code
 // library is the caller's (pc_builder.h): library_state says whether it is good for the installed mod, record_library
-// writes the library made into installed.json.
+// writes the library made into installed.json. The game folder's game chooses the region (the American or the European
+// game) and so the sets; a game of the other region than installed.json's makes the mod again, drops the library's record
+// (it is built again) and moves the save to the new region's places (save_move_for_region).
 #pragma once
 
 #include <array>
@@ -73,14 +75,29 @@ bool sync_may_touch(const std::string& name);
 // for the program started by its own update (append), the old process's log.txt kept to be written on (returns "a")
 const wchar_t* log_rotate(const std::string& home, bool append);
 
+// ---- the game's region: the game folder's game says it (its title), and the mod's sets and installed.json follow it
+//   "usa"  the American game, 0004000000126300, with its 1.1 update (1.3.0 inside, 0004000E00126300)
+//   "eur"  the European game, 0004000000126100, with its 1.1 update (1.1.0, 0004000E00126100)
+inline constexpr const char* kUsa = "usa";
+inline constexpr const char* kEur = "eur";
+// The region of a game's or an update's title (the program id); "" for any other title (MH4G, MH XX, another game)
+std::string region_of_title(uint64_t title_id);
+bool region_known(const std::string& region);
+// The region's save title folder (00126300, 00126100) and extdata folder (00001263, 00001261)
+std::string region_save_title(const std::string& region);
+std::string region_extdata(const std::string& region);
+
 // ---- the editions table (Editions.java): the app's editions.json, bundled in the program (pc.cmake makes a header of it)
-inline constexpr const char* kRegion = "usa";  // (USA 1.3.0 only on the PC)
 struct Edition {
     std::string id, name, repository, title, update_title, shared_file, release_file;  // shared_file "" none
-    std::vector<std::pair<std::string, std::string>> sets;                               // key (usa, usa_xx.HUD80...), file
+    // (title and update_title are the American game's, for the apps released before the European one was played; titles has
+    // each region's: region, {title, update_title})
+    std::vector<std::pair<std::string, std::pair<std::string, std::string>>> titles;
+    std::vector<std::pair<std::string, std::string>> sets;  // key (usa, usa_xx.HUD80, eur, eur_xx.HUD80...), file
     // The file of a set key ("" when the edition has none)
     std::string set(const std::string& key) const;
-    std::string set_name(bool xx, const std::string& variant = "") const;
+    // The file of the region's set, with MH XX or not, of a variant ("" its default set)
+    std::string set_name(const std::string& region, bool xx, const std::string& variant = "") const;
     // Every file a release of this edition may carry: the sets, then the shared file
     std::vector<std::string> wanted_names() const;
 };
@@ -118,6 +135,9 @@ struct Installed {
     std::string library_key;   // a hint, "" when not known
     int64_t full_build_s = 0;  // a hint, 0 when none
     std::string variant;       // "" the default set's
+    // The game's region the mod was made for, always written (last); a record without one is the American game's (every one
+    // written before the European game was played), one naming another region is not read
+    std::string region = kUsa;
     // The record in Installed.toJson's form: the same keys in the same order, compact, '/' written \/ (org.json)
     std::string to_json() const;
     // The record after a new mod was applied (the library's record kept: library_state finds it stale when the code
@@ -128,6 +148,8 @@ struct Installed {
                            const std::string& set_sha, bool with_xx, const std::string& code, const std::string& mod_code,
                            const std::string& variant_name);
     Installed with_library(const std::string& id, const std::string& built_from, const LibraryFile& file) const;
+    // The record with no library (a change of region: the library was built from the other region's game)
+    Installed without_library() const;
 };
 constexpr int kInstalledFormat = 2;
 // The record's rules (Installed's constructor): "" when it keeps them, else why not. Hashes are lower-cased on the way.
@@ -209,6 +231,30 @@ std::string backup_make(const std::string& dir, const std::string& save_root, co
 std::string backup_expected(const std::string& dir);  // the folder latest.txt names, when its marker is intact
 std::string backup_clean(const std::string& version);
 
+// ---- the save when the game's region changes (the European batch's rule; Android's Java does the same steps). `from`: the
+// region installed.json names, `to`: the game folder's. A save "with hunters" has a user1, user2 or user3 with bytes.
+//   1. `to` has no save with hunters and `from` has one: both regions' save folders and extdata folders (whatever is there)
+//      are copied first into <region_backups>/<yyyy-MM-dd_HH-mm-ss>/, under their own paths in the SD card's
+//      Nintendo 3DS/<id0>/<id1>/ folder (title/00040000/<00126300|00126100>/data/..., extdata/00000000/<00001263|00001261>/...);
+//      then `from`'s save folder (data/00000001, its .metadata with it) and its extdata take `to`'s places (what was in those
+//      places is in the copy). Moved.
+//   2. Both have a save with hunters: nothing moves. Both kept.
+//   3. `from` has none (or the regions are the same, or one is not a region): nothing.
+// No save file's bytes change (the two regions' saves are of one format: Heavenfall's B502), and no other title is touched.
+// A move cut short is put back (what was set aside returns); the copy stays either way.
+enum class SaveMove { nothing, moved, both_kept, failed };
+struct SaveMoveResult {
+    SaveMove what = SaveMove::nothing;
+    std::string backup;  // the copy's folder ("" none made)
+    std::string line;    // one line for the log
+};
+bool save_has_hunters(const std::string& save_root, const std::string& region);
+SaveMoveResult save_move_for_region(const std::string& save_root, const std::string& region_backups, const std::string& from,
+                                    const std::string& to, int64_t time_ms);
+// The player's notice ("" for nothing): moved ("Your save moved to the European game (a copy is in save_backups/region)."),
+// both kept, or failed
+std::string save_move_notice(SaveMove what, const std::string& to, bool es);
+
 // ---- the flag files (HeavenfallFlags.java): 16 bytes each into the extdata user/ folders that are there
 std::array<uint8_t, 16> cheat_bytes(bool allowed);
 std::array<uint8_t, 16> option_bytes(const hfopt::Options& o);
@@ -216,15 +262,18 @@ int write_flags(const std::string& save_root, const hfopt::Options& o);  // the 
 
 // ---- the places (above)
 struct Places {
-    std::string home, dir, mods, mod, staging, old, save_root, backups;
+    std::string home, dir, mods, mod, staging, old, save_root, backups, region_backups;
     std::string installed_file() const { return dir + "/installed.json"; }
     std::string options_file() const { return dir + "/" + hfopt::kFile; }
     std::string xx_file() const { return dir + "/xx_path.txt"; }
     std::string downloads() const { return dir + "/downloads"; }
+    // The save's move for a change of region, kept for the window's next start to tell (--mount has no window): one line,
+    // "<moved|both_kept|failed> <region>"
+    std::string region_notice_file() const { return dir + "/region_notice.txt"; }
     Swap swap() const { return Swap{mod, staging, old}; }
 };
 // `user`: the program's user folder (mods in its load/mods); `save_root`: the folder with sdmc/; `save_backups`: the
-// program's save_backups (the update's copies in its update/)
+// program's save_backups (the update's copies in its update/, a change of region's in its region/)
 Places places_of(const std::string& home, const std::string& user, const std::string& save_root,
                  const std::string& save_backups);
 // heavenfall_options.h's files there (hfopt::files_dir, hfopt::installed_dir) and the folder made
@@ -238,6 +287,10 @@ bool set_xx_path_in(const std::string& dir, const std::string& path);
 bool keep_mod_on(const std::string& mods_dir);
 bool read_installed(const Places& p, Installed* out);
 bool write_installed(const Places& p, const Installed& in);
+// The notice a change of region left (save_move_notice's, in the player's language), the file then deleted; "" none
+std::string take_region_notice(const Places& p, bool es);
+// The region of the mod installed.json in the Heavenfall folder `dir` records ("" nothing installed)
+std::string installed_region_in(const std::string& dir);
 
 // ---- the update (UpdateRunner.java)
 // What a run says as it goes: a step's word (@@stage) and its line in the player's language, the bar (0..1000), the log
@@ -257,7 +310,9 @@ struct LibraryOnDisk {
 struct Request {
     Places places;
     const Edition* edition = nullptr;  // null: the bundled table's first
-    std::string base, update, xx;      // the game, its 1.3.0 update and MH XX ("" none)
+    std::string base, update, xx;      // the game, its update and MH XX ("" none)
+    std::string region;                // the game's (kUsa, kEur; "" the American): its sets. Another region than the one
+                                       // installed.json names makes the mod again and moves the save (save_move_for_region)
     std::string variant;               // the variant the options ask for
     bool force_mod = false;
     bool xx_required = false;          // MH XX was asked for (--mount --xx): a release without sets with it is a failure
@@ -272,6 +327,9 @@ struct Outcome {
     std::string error;        // the player's line ("" when it did not fail)
     std::string detail;       // the log's
     bool installed = false;   // a mod is in place with its record (after this)
+    // installed, but for the other region's game (its mod could not be made again for the game folder's): it must not play
+    bool wrong_region = false;
+    std::string installed_region;  // the region of the mod in place ("" none)
     bool needs_newer = false; // failed: the set is of a format newer than this program reads
     // A line for the player that is not a failure (the update went on): MH XX was given and is not there any more, so the
     // mod is made without it (or left as it is) until it is chosen again
@@ -311,10 +369,11 @@ private:
 };
 // The mount: the variant (asked, else the options'), the MH XX path kept (or forgotten), the options set to the
 // variant, then update() with the mod made again. `base`/`update`: the game folder's game and update ("" when the
-// folder lacks one: an error). Everything is checked before anything is changed (the options, xx_path.txt). It holds the
-// run lock (waiting `lock_wait_ms` for it). Exit code: 0 done, 1 failed, kExitRunning (3) the program is running.
-int mount(const MountArgs& args, const Places& p, const std::string& base, const std::string& update, bool es,
-          const std::string& app_version, LineReport& report, int lock_wait_ms = 3000);
+// folder lacks one: an error), `region` their region (Request::region). Everything is checked before anything is changed
+// (the options, xx_path.txt). It holds the run lock (waiting `lock_wait_ms` for it). Exit code: 0 done, 1 failed,
+// kExitRunning (3) the program is running.
+int mount(const MountArgs& args, const Places& p, const std::string& base, const std::string& update, const std::string& region,
+          bool es, const std::string& app_version, LineReport& report, int lock_wait_ms = 3000);
 
 }  // namespace hfhome
 

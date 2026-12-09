@@ -2376,18 +2376,19 @@ void chat_claim(ImRect r) {
 // ---- Crossplay with Azahar and Citra (S36): the rooms are theirs, so their players and this app's play together. A
 // note says so plainly, and a member playing another game (Monster Hunter 4G, another title) is marked: it can't meet
 // you in the Gathering Hall. A different update of MH4U can't be told from the room (Azahar's game information has no
-// version): the note asks for 1.3.0.
+// version): the note asks for each region's last update (1.3.0 the American game's, 1.1.0 the European game's).
 bool other_game(const rooms::Member& m) {
     return m.game.id && m.game.id != rooms::kMh4uUsa && m.game.id != rooms::kMh4uEurope;
 }
 void crossplay_note(std::vector<Row>& r, const rooms::Status& st) {
     note(r, "net.cross",
          say("Crossplay: these rooms are the same as Azahar's and Citra's (and Lime3DS's) multiplayer rooms. Their players "
-             "join a room of this app, and you join theirs, the same way. Everyone needs MH4U with the 1.3.0 update; "
-             "another version doesn't find your Gathering Hall.",
+             "join a room of this app, and you join theirs, the same way. Everyone needs MH4U with its last update (1.3.0 for "
+             "the American game, 1.1.0 for the European one); another version doesn't find your Gathering Hall.",
              "Juego cruzado: estas salas son las mismas que las salas multijugador de Azahar y Citra (y Lime3DS). Sus "
-             "jugadores entran a una sala de esta app, y tú a las suyas, de la misma manera. Todos necesitan MH4U con la "
-             "actualización 1.3.0; otra versión no encuentra tu Gathering Hall."),
+             "jugadores entran a una sala de esta app, y tú a las suyas, de la misma manera. Todos necesitan MH4U con su "
+             "última actualización (la 1.3.0 del juego americano, la 1.1.0 del europeo); otra versión no encuentra tu "
+             "Gathering Hall."),
          touch_look().glow);
     int others = 0;
     std::string who;
@@ -2740,8 +2741,8 @@ void rows_multiplayer_15(std::vector<Row>& r) {
                {en_es("This app's hubs", "Los hubs de esta app"), en_es("Azahar and Citra rooms", "Salas de Azahar y Citra"),
                 en_es("Both", "Los dos")},
                [](int v) { s.draft.play_with = std::clamp(v, 0, 2); });
-    r.back().help = en_es("This app's hubs: a hub server lists them and carries the players, so nobody types an address or opens a port; only this app's players, with the same region of the game. Azahar and Citra rooms: the rooms of 1.0 (an address, this Wi-Fi, the public lobby), with the emulators' players too. Both: both lists, and a hub you create also takes Azahar and Citra players at this phone's address. A room or hub you are in stays.",
-                          "Los hubs de esta app: un servidor de hubs los lista y lleva a los jugadores, así que nadie escribe una dirección ni abre un puerto; solo jugadores de esta app, con la misma región del juego. Salas de Azahar y Citra: las salas de la 1.0 (una dirección, esta Wi-Fi, el lobby público), también con los jugadores de los emuladores. Los dos: las dos listas, y un hub que crees también recibe a jugadores de Azahar y Citra en la dirección de este teléfono. La sala o el hub en que estás sigue.");
+    r.back().help = en_es("This app's hubs: a hub server lists them and carries the players, so nobody types an address or opens a port; only this app's players, the American and the European game together. Azahar and Citra rooms: the rooms of 1.0 (an address, this Wi-Fi, the public lobby), with the emulators' players too. Both: both lists, and a hub you create also takes Azahar and Citra players at this phone's address. A room or hub you are in stays.",
+                          "Los hubs de esta app: un servidor de hubs los lista y lleva a los jugadores, así que nadie escribe una dirección ni abre un puerto; solo jugadores de esta app, el juego americano y el europeo juntos. Salas de Azahar y Citra: las salas de la 1.0 (una dirección, esta Wi-Fi, el lobby público), también con los jugadores de los emuladores. Los dos: las dos listas, y un hub que crees también recibe a jugadores de Azahar y Citra en la dirección de este teléfono. La sala o el hub en que estás sigue.");
 }
 void reset_multiplayer_15() { s.draft.play_with = defaults().play_with; }
 MENU_ENTRY("multiplayer", 15, rows_multiplayer_15, reset_multiplayer_15);
@@ -3027,8 +3028,8 @@ void rows_multiplayer_guide_10(std::vector<Row>& r) {
                                   "Un cazador: Multijugador > Crear un hub. Los demás: Multijugador > Entrar a un hub, y un toque en él. Nadie escribe una dirección ni abre un puerto: el servidor de hubs lleva a los jugadores."));
     note(r, "guide.hubs.2", en_es("Then, in the game: the Gathering Hall's Local Play. One creates a hall, the others find it there. The chat button talks to the hub.",
                                   "Después, en el juego: Local Play (juego local) en el Gathering Hall. Uno crea una sala del gremio y los demás la buscan ahí. El botón del chat habla con el hub."));
-    note(r, "guide.hubs.3", en_es("Everyone needs the same region of the game (USA with USA, Europe with Europe) and should have the same version of this app. Keep the app open while you play together.",
-                                  "Todos necesitan la misma región del juego (EE. UU. con EE. UU., Europa con Europa) y conviene la misma versión de esta app. Deja la app abierta mientras juegan juntos."));
+    note(r, "guide.hubs.3", en_es("The American and the European game play together in the same hubs; everyone should have the same version of this app. Keep the app open while you play together.",
+                                  "El juego americano y el europeo juegan juntos en los mismos hubs; conviene que todos tengan la misma versión de esta app. Deja la app abierta mientras juegan juntos."));
     header(r, "guide.rooms", en_es("Rooms (also Azahar and Citra)", "Salas (también Azahar y Citra)"));
     note(r, "guide.rooms.1", en_es("Join a room by its address, on this Wi-Fi or from the public lobby, or host one on this phone (from the internet, its UDP port must be forwarded to this phone). Emulator players can be in the same room.",
                                    "Entra a una sala por su dirección, en esta Wi-Fi o desde el lobby público, o crea una en este teléfono (desde internet, hay que redirigir su puerto UDP a este teléfono). Los jugadores de emuladores pueden estar en la misma sala."));
@@ -3125,8 +3126,9 @@ std::string import_problem(const ContentImport& in) {
                                             "El archivo no trae trucos: un truco empieza con su [Nombre] y sigue con sus líneas de código.")
         : in.error == "no_parts"      ? say("No romfs or exefs folder, nor the game's own folders (data, eng...), was found in it (up to four folders down).",
                                             "No se encontró una carpeta romfs ni exefs adentro, ni las carpetas propias del juego (data, eng...) (hasta cuatro carpetas de profundidad).")
-        : in.error == "not_this_game" ? fmt(say("It is a mod for another game (%s): this one is 0004000000126300.",
-                                                "Es un mod de otro juego (%s): este es el 0004000000126300."), in.detail.c_str())
+        : in.error == "not_this_game" ? fmt(say("It is a mod for another game (%s): MH4U's are 0004000000126300 (American) and 0004000000126100 (European).",
+                                                "Es un mod de otro juego (%s): los de MH4U son 0004000000126300 (americano) y 0004000000126100 (europeo)."),
+                                            in.detail.c_str())
         : in.error == "not_zip"       ? say("The file is not a .zip.", "El archivo no es un .zip.")
         : in.error == "too_large"     ? say("The file is too large for a cheats file.", "El archivo es demasiado grande para ser de trucos.")
         : in.error == "unwritable"    ? say("It could not be written in the app's folder: is the phone's storage full?",
@@ -3575,8 +3577,10 @@ void cheat_rows(std::vector<Row>& r) {
     }
     header(r, "cheats.head", tr("Cheats"));
     if (list.empty())
-        note(r, "cheats.none", say("No cheats yet. Add cheats takes a .txt of cheats for MH4U USA 1.3.0 in the format of Azahar and Citra.",
-                                   "Todavía no hay trucos. Agregar trucos toma un .txt de trucos para MH4U de EE. UU. 1.3.0 en el formato de Azahar y Citra."),
+        note(r, "cheats.none", say("No cheats yet. Add cheats takes a .txt of cheats for your MH4U (the American game's 1.3.0 update or the European "
+                                   "game's 1.1.0) in the format of Azahar and Citra.",
+                                   "Todavía no hay trucos. Agregar trucos toma un .txt de trucos para tu MH4U (la actualización 1.3.0 del juego "
+                                   "americano o la 1.1.0 del europeo) en el formato de Azahar y Citra."),
              touch_look().dim);
     for (size_t i = 0; i < list.size() && i < c.cheats.size(); i++) {
         const ContentCheat& cheat = list[i];
@@ -6188,10 +6192,10 @@ const Help HELP[] = {
      "Cierra el juego y abre la pantalla de inicio de la app, donde puedes volver a jugar o cambiar lo que tiene la app. Guarda antes tu cacería en el juego."},
     {"exit", "Closes the game and the app. Save your hunt in the game first.", "Cierra el juego y la app. Guarda antes tu cacería en el juego."},
     {"back", "Closes this menu.", "Cierra este menú."},
-    {"ModImport", "Adds a mod from its .zip: a mod for MH4U USA, with a romfs folder, an exefs folder or both, or the 3DS emulators' layout with a 0004000000126300 folder. It is copied into the app: the .zip can be deleted afterwards.",
-     "Agrega un mod desde su .zip: un mod para MH4U de EE. UU., con una carpeta romfs, una carpeta exefs o las dos, o con la estructura de los emuladores de 3DS, con una carpeta 0004000000126300. Se copia dentro de la app: después puedes borrar el .zip."},
-    {"ModFolderImport", "Adds a mod from its folder, unpacked: the folder with romfs and exefs in it, or the one that holds 0004000000126300. It is copied into the app.",
-     "Agrega un mod desde su carpeta, ya descomprimida: la que tiene romfs y exefs adentro, o la que contiene 0004000000126300. Se copia dentro de la app."},
+    {"ModImport", "Adds a mod from its .zip: a mod for MH4U, American or European, with a romfs folder, an exefs folder or both, or the 3DS emulators' layout with a 0004000000126300 or 0004000000126100 folder. It is copied into the app: the .zip can be deleted afterwards.",
+     "Agrega un mod desde su .zip: un mod para MH4U, americano o europeo, con una carpeta romfs, una carpeta exefs o las dos, o con la estructura de los emuladores de 3DS, con una carpeta 0004000000126300 o 0004000000126100. Se copia dentro de la app: después puedes borrar el .zip."},
+    {"ModFolderImport", "Adds a mod from its folder, unpacked: the folder with romfs and exefs in it, or the one that holds 0004000000126300 or 0004000000126100. It is copied into the app.",
+     "Agrega un mod desde su carpeta, ya descomprimida: la que tiene romfs y exefs adentro, o la que contiene 0004000000126300 o 0004000000126100. Se copia dentro de la app."},
     {"CodeLibrary", "A mod with an exefs folder changes the game's code, and this port runs that code translated ahead of time: your code library has to be made with the same code mods turned on (System › Game code › Build the game code, on this phone; or the guide's tool on a PC). If they don't match, the game won't start.",
      "Un mod con carpeta exefs cambia el código del juego, y este port ejecuta ese código traducido de antemano: tu librería de código tiene que hacerse con los mismos mods de código activados (Sistema › Código del juego › Crear el código del juego, en este teléfono; o la herramienta de la guía en una PC). Si no coinciden, el juego no arranca."},
     {"ModConflicts", "Mods that change the same game files: where both are on, the one lower in the list is used. Select it to see each pair and choose which mod is used.",
@@ -6200,8 +6204,8 @@ const Help HELP[] = {
      "Ordena los mods que cambian los mismos archivos del más grande al más chico, para que un retoque pequeño gane sobre una reforma grande. Los demás quedan donde están."},
     {"ModRescan", "Reads the mods folder again: a mod added there joins the end of the list, on; one deleted there leaves it.",
      "Vuelve a leer la carpeta de mods: un mod agregado ahí se suma al final de la lista, activado; uno borrado de ahí sale de ella."},
-    {"CheatImport", "Adds the cheats of a .txt file in the format of Azahar and Citra ([Name] and the code lines), for MH4U USA 1.3.0. They come off: turn on the ones you want and save. A cheat with the same name is replaced.",
-     "Agrega los trucos de un archivo .txt en el formato de Azahar y Citra ([Nombre] y las líneas de código), para MH4U de EE. UU. 1.3.0. Llegan apagados: activa los que quieras y guarda. Un truco con el mismo nombre se reemplaza."},
+    {"CheatImport", "Adds the cheats of a .txt file in the format of Azahar and Citra ([Name] and the code lines), for your MH4U (the American game's 1.3.0 update or the European game's 1.1.0). They come off: turn on the ones you want and save. A cheat with the same name is replaced.",
+     "Agrega los trucos de un archivo .txt en el formato de Azahar y Citra ([Nombre] y las líneas de código), para tu MH4U (la actualización 1.3.0 del juego americano o la 1.1.0 del europeo). Llegan apagados: activa los que quieras y guarda. Un truco con el mismo nombre se reemplaza."},
     {"CheatRemove", "Deletes a cheat from the cheats file.", "Borra un truco del archivo de trucos."},
     {"qol_hold_gather", "Hold A to carve, gather, mine and catch bugs again and again, as in later Monster Hunter games, until you let go. jM5557's idea.",
      "Mantén A para tallar, recolectar, minar y atrapar insectos una y otra vez, como en los Monster Hunter más nuevos, hasta que lo sueltes. Idea de jM5557."},
