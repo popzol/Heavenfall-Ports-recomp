@@ -805,12 +805,20 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
                             TEXT);
                 else
                     Wrapped(T("- The tools are already on this PC.", "- Las herramientas ya están en esta PC."), TEXT);
-                Wrapped(Fmt(T("- Space: %s free while it builds (there are %s). When it ends the temporary files go and the "
-                              "tools stay (about 300 MB).",
-                              "- Espacio: %s libres mientras crea (hay %s). Al terminar se borra lo temporal y quedan las "
-                              "herramientas (unos 300 MB)."),
+                Wrapped(Fmt(T("- Space: %s free while it builds (there are %s). When it ends the temporary files go; the "
+                              "tools stay (about 300 MB), and so do the parts it compiled, so a later build only compiles "
+                              "what changed.",
+                              "- Espacio: %s libres mientras crea (hay %s). Al terminar se borra lo temporal; quedan las "
+                              "herramientas (unos 300 MB) y las partes que compiló, así que una creación posterior solo "
+                              "compila lo que cambió."),
                             Mb(info.needed).c_str(), Mb(info.free).c_str()),
                         info.free < info.needed ? WARN : TEXT);
+                if (info.cache > (1 << 20))
+                    Wrapped(Fmt(T("- Kept from earlier builds: %s of compiled parts (Delete the tools removes them too).",
+                                  "- Guardado de creaciones anteriores: %s de partes compiladas (Borrar las herramientas las "
+                                  "borra también)."),
+                                Mb(info.cache).c_str()),
+                            TEXT);
                 Wrapped(T("- Time: about 10 to 40 minutes, depending on the PC (about 13 with 12 cores). It uses all the "
                           "processor's cores but one, at low priority: you can use the PC meanwhile.",
                           "- Tiempo: de unos 10 a 40 minutos, según la PC (unos 13 con 12 núcleos). Usa todos los núcleos del "
@@ -955,19 +963,23 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
                     stop ? std::string(T("What is done is kept: the next time it goes on from where it stopped.",
                                          "Lo ya hecho se guarda: la próxima vez sigue desde donde quedó."))
                     : confirm == "tools"
-                        ? Fmt(T("The tools and anything left from a build are deleted (%s). The game code you already made "
-                                "stays in your folder. If you build it again, they are downloaded again.",
-                                "Se borran las herramientas y lo que haya quedado de una creación (%s). El código del juego que "
-                                "ya creaste queda en tu carpeta. Si vuelves a crearlo, se descargan otra vez."),
+                        ? Fmt(T("The tools, the compiled parts kept for later builds and anything left from a build are deleted "
+                                "(%s). The game code you already made stays in your folder. If you build it again, the tools "
+                                "are downloaded again and everything is compiled again.",
+                                "Se borran las herramientas, las partes compiladas que se guardan para creaciones posteriores y "
+                                "lo que haya quedado de una creación (%s). El código del juego que ya creaste queda en tu "
+                                "carpeta. Si vuelves a crearlo, se descargan las herramientas otra vez y se compila todo de "
+                                "nuevo."),
                               Mb(info.used).c_str())
-                        : std::string(T("What this build has done so far is deleted, and the next one starts from the "
-                                        "beginning. Your game folder, its files and any game code already made stay as they are. "
-                                        "The downloaded tools stay too, unless you choose to delete them (a later build "
-                                        "downloads them again).",
-                                        "Se borra lo que esta creación lleva hecho, y la próxima empieza desde el principio. Tu "
-                                        "carpeta del juego, sus archivos y el código del juego que ya hayas creado quedan como "
-                                        "están. Las herramientas descargadas también quedan, salvo que elijas borrarlas (una "
-                                        "creación posterior las vuelve a descargar)."));
+                        : std::string(T("What this build has done so far is deleted, with the compiled parts kept from "
+                                        "earlier builds, and the next one starts from the beginning. Your game folder, its "
+                                        "files and any game code already made stay as they are. The downloaded tools stay too, "
+                                        "unless you choose to delete them (a later build downloads them again).",
+                                        "Se borra lo que esta creación lleva hecho, con las partes compiladas que se guardan de "
+                                        "creaciones anteriores, y la próxima empieza desde el principio. Tu carpeta del juego, "
+                                        "sus archivos y el código del juego que ya hayas creado quedan como están. Las "
+                                        "herramientas descargadas también quedan, salvo que elijas borrarlas (una creación "
+                                        "posterior las vuelve a descargar)."));
                 ImGui::PushTextWrapPos(0);
                 ImGui::TextUnformatted(body.c_str());
                 ImGui::PopTextWrapPos();

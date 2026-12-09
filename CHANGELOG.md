@@ -9,6 +9,7 @@
 - MH4UHeavenfallPC.exe plays Heavenfall Beta on Windows 10 and 11, from its own zip.
 - Heavenfall Beta Installer sets it up: your game and its update, your HD texture pack and, if you want, your save.
 - At each start it updates itself and Heavenfall, then builds the game's code by itself; offline, it plays what it has.
+- After an update, or a new HUD size or Single Screen, the game's code builds again only for what changed.
 - Settings has Heavenfall's page as on Android: HUD size, Single Screen, cheats and Mod Settings.
 - Your save: Import, Export and now Undo the import, in System, Your game.
 - Its saves are its own, in %APPDATA%\MH4UHeavenfallPC, apart from 4u-native's.
@@ -884,6 +885,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - MH4UHeavenfallPC.exe juega Heavenfall Beta en Windows 10 y 11, desde su propio zip.
 - Heavenfall Beta Installer lo prepara: tu juego y su actualización, tu pack de texturas HD y, si quieres, tu partida.
 - En cada inicio se actualiza a sí mismo y a Heavenfall, y construye el código del juego solo; sin internet, juega lo que tiene.
+- Tras una actualización, o un nuevo tamaño del HUD o la pantalla única, el código del juego se construye solo para lo que cambió.
 - Los ajustes tienen la página de Heavenfall como en Android: tamaño del HUD, pantalla única, trucos y Mod Settings.
 - Tu partida: Importar, Exportar y ahora Deshacer la importación, en Sistema, Tu juego.
 - Sus partidas son suyas, en %APPDATA%\MH4UHeavenfallPC, aparte de las de 4u-native.
