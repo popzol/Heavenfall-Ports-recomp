@@ -12,6 +12,10 @@
       "repository": "popzol/4u-heavenfall-mod-beta",
       "title": "0004000000126300",
       "update_title": "0004000E00126300",
+      "titles": {
+        "usa": {"title": "0004000000126300", "update_title": "0004000E00126300"},
+        "eur": {"title": "0004000000126100", "update_title": "0004000E00126100"}
+      },
       "sets": {
         "usa": "HeavenfallBeta-android-USA.hfpatch",
         "usa_xx": "HeavenfallBeta-android-USA-XX.hfpatch",
@@ -23,8 +27,24 @@
         "usa_xx.HUD70": "HeavenfallBeta-android-USA-XX-HUD70.hfpatch",
         "usa.HUD60": "HeavenfallBeta-android-USA-HUD60.hfpatch",
         "usa_xx.HUD60": "HeavenfallBeta-android-USA-XX-HUD60.hfpatch",
+        "usa.HUD50": "HeavenfallBeta-android-USA-HUD50.hfpatch",
+        "usa_xx.HUD50": "HeavenfallBeta-android-USA-XX-HUD50.hfpatch",
         "usa.TwoScreens": "HeavenfallBeta-android-USA-TwoScreens.hfpatch",
-        "usa_xx.TwoScreens": "HeavenfallBeta-android-USA-XX-TwoScreens.hfpatch"
+        "usa_xx.TwoScreens": "HeavenfallBeta-android-USA-XX-TwoScreens.hfpatch",
+        "eur": "HeavenfallBeta-android-EUR.hfpatch",
+        "eur_xx": "HeavenfallBeta-android-EUR-XX.hfpatch",
+        "eur.HUD90": "HeavenfallBeta-android-EUR-HUD90.hfpatch",
+        "eur_xx.HUD90": "HeavenfallBeta-android-EUR-XX-HUD90.hfpatch",
+        "eur.HUD80": "HeavenfallBeta-android-EUR-HUD80.hfpatch",
+        "eur_xx.HUD80": "HeavenfallBeta-android-EUR-XX-HUD80.hfpatch",
+        "eur.HUD70": "HeavenfallBeta-android-EUR-HUD70.hfpatch",
+        "eur_xx.HUD70": "HeavenfallBeta-android-EUR-XX-HUD70.hfpatch",
+        "eur.HUD60": "HeavenfallBeta-android-EUR-HUD60.hfpatch",
+        "eur_xx.HUD60": "HeavenfallBeta-android-EUR-XX-HUD60.hfpatch",
+        "eur.HUD50": "HeavenfallBeta-android-EUR-HUD50.hfpatch",
+        "eur_xx.HUD50": "HeavenfallBeta-android-EUR-XX-HUD50.hfpatch",
+        "eur.TwoScreens": "HeavenfallBeta-android-EUR-TwoScreens.hfpatch",
+        "eur_xx.TwoScreens": "HeavenfallBeta-android-EUR-XX-TwoScreens.hfpatch"
       },
       "shared_file": "HeavenfallBeta-3ds-shared.hfpack",
       "release_file": "HeavenfallBeta-android-release.json"

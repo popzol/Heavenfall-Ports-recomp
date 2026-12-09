@@ -748,6 +748,17 @@ bool Under(const fs::path& p, const fs::path& dir) {
     return a.size() > b.size() && a.rfind(b, 0) == 0 && (a[b.size()] == '/' || a[b.size()] == '\\');
 }
 bool InUse(const fs::path& dir) { return Under(dir, User()) || Under(dir, SaveRoot()); }
+// A save of the program's own folders that is not the one the game uses: the other MH4U region's save in the save folder (a
+// change of the game folder's region leaves it there when both games had hunters, or when it could not be moved), and the
+// copies in save_backups (a change of region's, an update's, an import's). Import save brings them in as any other.
+bool OwnOtherSave(const fs::path& dir, const std::string& game) {
+    if (Under(dir, Backups())) return true;
+    for (const char* t : TITLES) {
+        std::error_code ec;
+        if (game != t && fs::equivalent(dir, DataDir(SaveRoot(), t), ec) && !ec) return true;
+    }
+    return false;
+}
 std::string GameName(const std::string& title, bool es) {
     return title == "00126100" ? (es ? "el europeo" : "the European one")
            : title == "0011d700" ? (es ? "el japonés (Monster Hunter 4G)" : "the Japanese one (Monster Hunter 4G)")
@@ -761,7 +772,8 @@ bool SaveFits(const std::string& title, const std::string& game) {
     return title == game || (mh4u(title) && mh4u(game));
 }
 std::string Problem(const Source& s, const std::map<std::string, fs::path>& files, const std::string& game, bool es) {
-    if (InUse(s.data)) return es ? "Esa es la partida que el juego usa ahora." : "That is the save the game uses now.";
+    if (InUse(s.data) && !OwnOtherSave(s.data, game))
+        return es ? "Esa es la partida que el juego usa ahora." : "That is the save the game uses now.";
     if (s.title == "0011d700")
         return es ? "Esa partida es del juego japonés (Monster Hunter 4G): MH4U no puede leerla. No se cambió nada."
                   : "That save is from the Japanese game (Monster Hunter 4G): MH4U can't read it. Nothing was changed.";

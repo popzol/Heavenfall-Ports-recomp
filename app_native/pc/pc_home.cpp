@@ -277,6 +277,17 @@ std::string Quoted(const std::string& s) {
 
 }  // namespace
 
+// ---- the game's region ------------------------------------------------------------------------------------------
+
+std::string region_of_title(uint64_t id) {
+    const uint64_t high = id >> 32, unique = id & 0xFFFFFFFFull;
+    if (high != 0x00040000ull && high != 0x0004000Eull) return "";  // (the game's, or its update's)
+    return unique == 0x00126300ull ? kUsa : unique == 0x00126100ull ? kEur : "";
+}
+bool region_known(const std::string& region) { return region == kUsa || region == kEur; }
+std::string region_save_title(const std::string& region) { return region == kEur ? "00126100" : "00126300"; }
+std::string region_extdata(const std::string& region) { return region == kEur ? "00001261" : "00001263"; }
+
 // ---- the editions table -----------------------------------------------------------------------------------------
 
 std::string Edition::set(const std::string& key) const {
@@ -284,7 +295,9 @@ std::string Edition::set(const std::string& key) const {
         if (k == key) return file;
     return "";
 }
-std::string Edition::set_name(bool xx, const std::string& variant) const { return set(variant_set_key(kRegion, xx, variant)); }
+std::string Edition::set_name(const std::string& region, bool xx, const std::string& variant) const {
+    return set(variant_set_key(region, xx, variant));
+}
 std::vector<std::string> Edition::wanted_names() const {
     std::vector<std::string> names;
     for (const auto& kv : sets) names.push_back(kv.second);
@@ -336,6 +349,21 @@ bool editions_parse(const std::string& json, Editions* out, std::string* error) 
             return fail(ed.id + " has a title that is not 16 hex digits");
         for (char& c : ed.title) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
         for (char& c : ed.update_title) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        // each region's titles (a table before the European game: none, the American ones above are the only)
+        if (d.has(i, "titles")) {
+            const int titles = d.find(i, "titles");
+            if (d.toks[titles].type != JT_OBJECT) return fail(ed.id + " has titles that are not an object");
+            for (int k = titles + 1; k < d.toks[titles].next; k = d.toks[k + 1].next) {
+                std::string region, title, update_title;
+                if (!d.string_at(k, &region) || !AllOf(region, "abcdefghijklmnopqrstuvwxyz", 1, 8) || d.toks[k + 1].type != JT_OBJECT ||
+                    !d.string(k + 1, "title", &title) || !AllOf(title, "0123456789ABCDEFabcdef", 16, 16) ||
+                    !d.string(k + 1, "update_title", &update_title) || !AllOf(update_title, "0123456789ABCDEFabcdef", 16, 16))
+                    return fail(ed.id + " has a region's titles that are not two titles of 16 hex digits");
+                for (char& c : title) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                for (char& c : update_title) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                ed.titles.emplace_back(region, std::make_pair(title, update_title));
+            }
+        }
         const int sets = d.find(i, "sets");
         if (sets < 0 || d.toks[sets].type != JT_OBJECT || d.toks[sets].size == 0) return fail(ed.id + " has no sets");
         for (int k = sets + 1; k < d.toks[sets].next; k = d.toks[k + 1].next) {
@@ -411,6 +439,7 @@ std::string Installed::to_json() const {
     }
     if (full_build_s > 0) s += ",\"full_build_s\":" + std::to_string(full_build_s);
     if (!variant.empty()) s += ",\"variant\":" + Quoted(variant);
+    s += ",\"region\":" + Quoted(region);
     return s + "}";
 }
 
@@ -435,6 +464,12 @@ Installed Installed::with_library(const std::string& id, const std::string& buil
     n.library_key.clear();  // (the objects' key the build used is not known on the PC)
     return n;
 }
+Installed Installed::without_library() const {
+    Installed n = *this;
+    n.library_id.clear(), n.library_code_sha256.clear(), n.library_file = LibraryFile{}, n.has_library = false;
+    n.library_key.clear();
+    return n;
+}
 
 std::string installed_check(Installed* in) {
     auto blank = [](const std::string& s) { return Trim(s).empty(); };
@@ -450,6 +485,7 @@ std::string installed_check(Installed* in) {
     if (blank(in->edition)) return "installed.json: no edition";
     if (blank(in->mod_version)) return "installed.json: no mod_version";
     if (blank(in->set_name)) return "installed.json: no set_name";
+    if (!region_known(in->region)) return "installed.json: region is not usa or eur";
     for (std::string e : {sha(&in->set_sha256, "set_sha256", false), sha(&in->code_sha256, "code_sha256", false),
                           sha(&in->mod_code_sha256, "mod_code_sha256", false),
                           sha(&in->library_code_sha256, "library_code_sha256", true)})
@@ -500,6 +536,9 @@ bool installed_parse(const std::string& json, Installed* out, std::string* error
     if (d.integer(0, "full_build_s", &seconds) && seconds > 0 && seconds < 30LL * 24 * 3600) in.full_build_s = seconds;
     std::string variant;
     if (d.string(0, "variant", &variant) && AllOf(variant, kAlnum, 1, 24)) in.variant = variant;
+    // the game's region: none is the American game's (every record written before the European one was played); a region
+    // that is not one of the two, or a region that is not a string, is no record of this program's (the mod made again)
+    if (d.has(0, "region") && !d.string(0, "region", &in.region)) return fail("installed.json: region is not a string");
     const std::string why = installed_check(&in);
     if (!why.empty()) return fail(why);
     *out = in;
@@ -833,6 +872,135 @@ std::string backup_make(const std::string& dir, const std::string& save_root, co
     return made;
 }
 
+// ---- the save when the game's region changes ---------------------------------------------------------------------
+
+bool save_has_hunters(const std::string& save_root, const std::string& region) {
+    if (save_root.empty() || !region_known(region)) return false;
+    const std::string data = DataDir(save_root, region_save_title(region));
+    for (const char* u : {"user1", "user2", "user3"})
+        if (SizeOf(data + "/" + u) > 0) return true;
+    return false;
+}
+
+namespace {
+std::string RegionName(const std::string& region, bool es) {
+    return region == kEur ? (es ? "europeo" : "European") : (es ? "americano" : "American");
+}
+// The copy before a move: both regions' save folders (title/00040000/<t>/data: the save and its .metadata) and extdata
+// folders (extdata/00000000/<id>), under their paths in the SD card's Nintendo 3DS/<id0>/<id1>/ folder, in
+// <dir>/<yyyy-MM-dd_HH-mm-ss>/ (Import save finds a save there as in an emulator's folder). Not under the whole
+// sdmc/Nintendo 3DS/<id0>/<id1>/ path: its 84 characters would put a copy's files past Windows' 260 on many PCs. "" and
+// `error` when it failed (nothing of it left)
+std::string RegionCopy(const std::string& root, const std::string& dir, int64_t time_ms, std::string* error) {
+    const time_t secs = static_cast<time_t>(time_ms / 1000);
+    std::tm local{};
+    localtime_s(&local, &secs);
+    char stamp[32];
+    std::strftime(stamp, sizeof stamp, "%Y-%m-%d_%H-%M-%S", &local);
+    const std::string partial = dir + "/.partial";
+    DeleteTree(partial);  // (only this name: a cut copy of our own)
+    if (!MakeDirs(partial)) {
+        *error = "could not make " + partial;
+        return "";
+    }
+    for (const char* region : {kUsa, kEur}) {
+        const std::string t = region_save_title(region), data = Parent(DataDir(root, t)), ext = ExtDir(root, t);
+        if (IsDir(data) && !CopyTree(data, partial + "/title/00040000/" + t + "/data", error)) break;
+        if (IsDir(ext) && !CopyTree(ext, partial + "/extdata/00000000/" + region_extdata(region), error)) break;
+    }
+    std::string name = stamp;
+    for (int n = 2; error->empty() && Exists(dir + "/" + name); n++) name = std::string(stamp) + "-" + std::to_string(n);
+    if (!error->empty() || !Move(partial, dir + "/" + name)) {
+        if (error->empty()) *error = "could not name " + dir + "/" + name;
+        DeleteTree(partial);
+        return "";
+    }
+    return dir + "/" + name;
+}
+}  // namespace
+
+SaveMoveResult save_move_for_region(const std::string& root, const std::string& region_backups, const std::string& from,
+                                    const std::string& to, int64_t time_ms) {
+    SaveMoveResult r;
+    const std::string what = "the save, from the " + std::string(region_known(from) ? from : "?") + " game to the " +
+                             (region_known(to) ? to : "?") + " one: ";
+    if (from == to || !region_known(from) || !region_known(to) || root.empty()) {
+        r.line = what + "nothing to do (no change of region)";
+        return r;
+    }
+    if (!save_has_hunters(root, from)) {
+        r.line = what + "nothing to move (the " + from + " game has no save with hunters)";
+        return r;
+    }
+    if (save_has_hunters(root, to)) {
+        r.what = SaveMove::both_kept;
+        r.line = what + "nothing moved: both games have a save with hunters, each keeps its own";
+        return r;
+    }
+    // 1. the copy, first
+    std::string error;
+    r.backup = RegionCopy(root, region_backups, time_ms, &error);
+    if (r.backup.empty()) {
+        r.what = SaveMove::failed;
+        r.line = what + "not moved: the copy could not be made (" + error + ")";
+        return r;
+    }
+    // 2. the moves: what is in `to`'s places is set aside (the copy has it too), `from`'s save and extdata go there; any step
+    // that fails puts back everything done before it
+    const std::string tf = region_save_title(from), tt = region_save_title(to);
+    std::vector<std::pair<std::string, std::string>> aside, moved;  // (the place, where it went)
+    auto set_aside = [&](const std::string& place) {
+        if (!Exists(place)) return true;
+        std::string away = place + ".region-replaced";
+        for (int n = 2; Exists(away); n++) away = place + ".region-replaced-" + std::to_string(n);
+        if (!Move(place, away)) return false;
+        aside.emplace_back(place, away);
+        return true;
+    };
+    auto move_one = [&](const std::string& a, const std::string& b) {
+        if (!Exists(a)) return true;
+        MakeDirs(Parent(b));
+        if (!Move(a, b)) return false;
+        moved.emplace_back(a, b);
+        return true;
+    };
+    bool ok = set_aside(DataDir(root, tt)) && set_aside(MetaFile(root, tt)) && move_one(DataDir(root, tf), DataDir(root, tt)) &&
+              move_one(MetaFile(root, tf), MetaFile(root, tt));
+    if (ok && Exists(ExtDir(root, tf))) ok = set_aside(ExtDir(root, tt)) && move_one(ExtDir(root, tf), ExtDir(root, tt));
+    if (!ok) {
+        const DWORD code = GetLastError();
+        for (auto it = moved.rbegin(); it != moved.rend(); ++it) Move(it->second, it->first);
+        for (auto it = aside.rbegin(); it != aside.rend(); ++it) Move(it->second, it->first);
+        r.what = SaveMove::failed;
+        r.line = what + "not moved: a folder could not be moved (error " + std::to_string(code) + "); everything put back, the copy in " +
+                 r.backup;
+        return r;
+    }
+    for (const auto& a : aside) DeleteTree(a.second);  // (each is in the copy)
+    r.what = SaveMove::moved;
+    r.line = what + "moved, the copy of both first in " + r.backup;
+    return r;
+}
+
+std::string save_move_notice(SaveMove what, const std::string& to, bool es) {
+    const std::string game = RegionName(to, es), other = RegionName(to == kEur ? kUsa : kEur, es);
+    switch (what) {
+        case SaveMove::moved:
+            return es ? "Tu partida pasó al juego " + game + " (hay una copia en save_backups/region)."
+                      : "Your save moved to the " + game + " game (a copy is in save_backups/region).";
+        case SaveMove::both_kept:
+            return T(es, "Each game keeps its own save; System, Your game, Import brings one into the other.",
+                     "Cada juego conserva su partida; Sistema, Tu partida, Importar lleva una al otro.");
+        case SaveMove::failed:
+            return es ? "No se pudo pasar tu partida al juego " + game + ": sigue en el juego " + other +
+                            ". Sistema, Tu partida, Importar la lleva."
+                      : "Your save could not be moved to the " + game + " game: it stays with the " + other +
+                            " one. System, Your game, Import brings it.";
+        case SaveMove::nothing: break;
+    }
+    return "";
+}
+
 // ---- the flag files ---------------------------------------------------------------------------------------------
 
 namespace {
@@ -885,6 +1053,7 @@ Places places_of(const std::string& home, const std::string& user, const std::st
     p.old = p.mods + "/.heavenfall-old";
     p.save_root = save_root;
     p.backups = save_backups + "/update";
+    p.region_backups = save_backups + "/region";
     return p;
 }
 void use_places(const Places& p) {
@@ -985,6 +1154,23 @@ bool read_installed(const Places& p, Installed* out) {
     return ReadText(p.installed_file(), &text) && installed_parse(text, out);
 }
 bool write_installed(const Places& p, const Installed& in) { return MakeDirs(p.dir) && WriteAtomic(p.installed_file(), in.to_json()); }
+std::string installed_region_in(const std::string& dir) {
+    std::string text;
+    Installed in;
+    return !dir.empty() && ReadText(dir + "/installed.json", &text) && installed_parse(text, &in) ? in.region : "";
+}
+std::string take_region_notice(const Places& p, bool es) {
+    std::string text;
+    if (!ReadText(p.region_notice_file(), &text, 256)) return "";
+    DeleteFileW(Wide(p.region_notice_file()).c_str());
+    const std::string line = Trim(text);
+    const size_t space = line.find(' ');
+    const std::string word = line.substr(0, space), region = space == std::string::npos ? "" : Trim(line.substr(space + 1));
+    if (!region_known(region)) return "";
+    const SaveMove what = word == "moved" ? SaveMove::moved : word == "both_kept" ? SaveMove::both_kept
+                        : word == "failed" ? SaveMove::failed : SaveMove::nothing;
+    return save_move_notice(what, region, es);
+}
 
 // ---- the applier's codes in words ------------------------------------------------------------------------------
 
@@ -1045,15 +1231,16 @@ std::string FailText(Fail f, int code, bool es) {
         case Fail::set_damaged: return T(es, "The mod's file is damaged", "El archivo del mod está dañado");
         case Fail::set_not_for_app: return T(es, "This mod is not made for this program", "Este mod no es para este programa");
         case Fail::game_encrypted: return T(es, "Your copy of the game is encrypted", "Tu copia del juego está cifrada");
-        case Fail::game_region: return T(es, "This copy of the game is not the American one", "Esta copia del juego no es la americana");
+        case Fail::game_region:
+            return T(es, "This copy of the game is not of the region this mod was made for", "Esta copia del juego no es de la región para la que se hizo este mod");
         case Fail::game_not_mh4u: return T(es, "This is not Monster Hunter 4 Ultimate", "Esto no es Monster Hunter 4 Ultimate");
         case Fail::game_damaged: return T(es, "Your copy of the game is damaged", "Tu copia del juego está dañada");
         case Fail::game_different:
             return T(es, "Your copy of the game is not the one this mod was made for",
                      "Tu copia del juego no es la que se usó para hacer este mod");
-        case Fail::update_missing: return T(es, "The 1.3.0 update was not found", "No se encontró la actualización 1.3.0");
+        case Fail::update_missing: return T(es, "The game's update was not found", "No se encontró la actualización del juego");
         case Fail::update_encrypted: return T(es, "Your copy of the update is encrypted", "Tu copia de la actualización está cifrada");
-        case Fail::update_not_update: return T(es, "This is not the 1.3.0 update", "Esta no es la actualización 1.3.0");
+        case Fail::update_not_update: return T(es, "This is not the game's update", "Esta no es la actualización del juego");
         case Fail::update_other:
             return T(es, "This is not the update this mod was made with", "Esta no es la actualización con la que se hizo este mod");
         case Fail::xx_needed: return T(es, "This mod needs MH XX", "Este mod necesita MH XX");
@@ -1262,19 +1449,23 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
     const bool es = rq.es;
     const Places& p = rq.places;
     const Edition* ed = rq.edition != nullptr ? rq.edition : editions().list.empty() ? nullptr : &editions().list[0];
+    const std::string region = region_known(rq.region) ? rq.region : kUsa;  // (the game folder's game: its sets)
     auto finish = [&](Result r, const std::string& line, const std::string& detail) {
         out.result = r, out.error = line, out.detail = detail;
         Installed now;
         std::string code;
         out.installed = read_installed(p, &now) && mod_code_digest(p.mod, &code);
-        report.log("update: " + std::string(result_name(r)) + (detail.empty() ? "" : ": " + detail));
+        out.installed_region = out.installed ? now.region : "";
+        out.wrong_region = out.installed && now.region != region;
+        report.log("update: " + std::string(result_name(r)) + (detail.empty() ? "" : ": " + detail) +
+                   (out.wrong_region ? " (the mod in place is for the " + now.region + " game: it does not play)" : ""));
         if (r == Result::failed || r == Result::cancelled) report.stage(r == Result::failed ? "failed" : "cancelled", line);
         return out;
     };
     if (ed == nullptr) return finish(Result::failed, NetworkLine(pcrel::Failure::none, "", es), "no edition in the bundled table");
     report.stage("check", T(es, "Checking for updates...", "Buscando actualizaciones..."));
     report.progress(0);
-    report.log("update: " + ed->id + ", program " + rq.app_version + ", variant \"" + rq.variant + "\"" +
+    report.log("update: " + ed->id + ", program " + rq.app_version + ", the " + region + " game, variant \"" + rq.variant + "\"" +
                (rq.xx.empty() ? "" : ", MH XX " + rq.xx) + (rq.force_mod ? ", made again" : ""));
     MakeDirs(p.dir);
     Recovery recovered = Recovery::nothing;
@@ -1295,6 +1486,10 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
         else if (inst.edition != ed->id) has = false, report.log("update: installed.json is of edition " + inst.edition);
     }
     bool force = rq.force_mod;
+    // a change of region: the game folder's game is the other region's (the player changed the game in it). The mod is made
+    // again from that region's sets, the code library built again, and once the new mod is in place the save follows it
+    const bool region_change = has && inst.region != region;
+    if (region_change) force = true, report.log("update: the mod was made for the " + inst.region + " game and the game folder has the " + region + " one: made again");
     if (has) {
         std::string code;
         if (!mod_code_digest(p.mod, &code)) force = true, report.log("update: the mod's folder has no code (gone or cut): made again");
@@ -1312,14 +1507,14 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
         const pcrel::Release& rel = latest.release;
         in.has_release = true;
         in.latest_mod = rel.tag;
-        const std::string xx_set = ed->set_name(true);
+        const std::string xx_set = ed->set_name(region, true);
         in.xx = want_xx && !xx_set.empty() && rel.has(xx_set);
         if (rq.xx_required && !in.xx)  // (--mount --xx: it was asked for, and this release has no sets with it)
             return finish(Result::failed, T(es, "This release of Heavenfall has no version with MH XX", "Esta versión de Heavenfall no trae una versión con MH XX"),
                           "the release has no sets with MH XX");
-        const std::string set = ed->set_name(in.xx);
+        const std::string set = ed->set_name(region, in.xx);
         in.set_asset = set.empty() ? nullptr : rel.asset(set);
-        const std::string variant_set = rq.variant.empty() ? "" : ed->set_name(in.xx, rq.variant);
+        const std::string variant_set = rq.variant.empty() ? "" : ed->set_name(region, in.xx, rq.variant);
         in.variant_asset = variant_set.empty() ? nullptr : rel.asset(variant_set);
         in.set_names_shared = !ed->shared_file.empty();
         in.shared_asset = ed->shared_file.empty() ? nullptr : rel.asset(ed->shared_file);
@@ -1401,12 +1596,25 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
             out.needs_newer = failed.newer;
             return finish(failed.cancelled ? Result::cancelled : Result::failed, failed.line, "apply: " + failed.detail);
         }
-        const std::string set_name = ed->set_name(plan.xx);
+        const std::string set_name = ed->set_name(region, plan.xx);
         const pcrel::Asset* set_asset = latest.release.asset(set_name);
         Installed next = has ? inst.applied(plan.mod_target, set_name, set_asset->sha256, plan.xx, made.code_sha256,
                                             made.mod_code_sha256, plan.variant)
                              : Installed::fresh(ed->id, plan.mod_target, set_name, set_asset->sha256, plan.xx, made.code_sha256,
                                                 made.mod_code_sha256, plan.variant);
+        next.region = region;
+        if (region_change) {
+            // the library was built from the other region's game: built again. The save follows the new mod, before its
+            // record (a start cut between the two finds the change again, and the move then has nothing left to move)
+            next = next.without_library();
+            const SaveMoveResult moved = save_move_for_region(p.save_root, p.region_backups, inst.region, region, NowMs());
+            report.log("update: " + moved.line);
+            if (moved.what != SaveMove::nothing) {
+                const char* word = moved.what == SaveMove::moved ? "moved" : moved.what == SaveMove::both_kept ? "both_kept" : "failed";
+                if (!WriteAtomic(p.region_notice_file(), std::string(word) + " " + region + "\n"))
+                    report.log("update: " + p.region_notice_file() + " not written");
+            }
+        }
         const std::string invalid = installed_check(&next);
         if (!invalid.empty() || !write_installed(p, next))
             return finish(Result::failed, FailText(Fail::write_failed, 0, es), invalid.empty() ? "installed.json not written" : invalid);
@@ -1520,8 +1728,8 @@ void LineReport::error(const std::string& line) {
     log("error: " + one);
 }
 
-int mount(const MountArgs& args, const Places& p, const std::string& base, const std::string& update, bool es,
-          const std::string& app_version, LineReport& report, int lock_wait_ms) {
+int mount(const MountArgs& args, const Places& p, const std::string& base, const std::string& update, const std::string& region,
+          bool es, const std::string& app_version, LineReport& report, int lock_wait_ms) {
     // one program at a time: not while the window (or another mode) is running, whose game this would change under it
     RunLock lock;
     if (!lock.take(p.dir, lock_wait_ms)) {
@@ -1546,7 +1754,7 @@ int mount(const MountArgs& args, const Places& p, const std::string& base, const
     const std::string variant = args.has_variant ? args.variant : hfopt::variant(options);
     Request rq;
     rq.places = p;
-    rq.base = base, rq.update = update, rq.xx = args.has_xx ? args.xx : "";
+    rq.base = base, rq.update = update, rq.region = region, rq.xx = args.has_xx ? args.xx : "";
     rq.xx_required = args.has_xx;
     rq.variant = variant;
     rq.force_mod = true;
