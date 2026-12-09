@@ -296,9 +296,10 @@ struct Draft {
     std::vector<std::string> lobbies;
     int slots = 4;
     bool notices = true;
-    // (1.0.1) hubs: PlayWith (PLAY_*: both as it comes, so the rooms of 1.0 stay where they were), the hub server (as the
+    // (1.0.1) hubs: PlayWith (PLAY_*: Azahar's and Citra's rooms as it comes, the hubs' pages shown once chosen; a
+    // PlayWith saved keeps its choice, "both" too, the 1.0.1-1.1.x default written by any Save), the hub server (as the
     // lobby: empty the default) and the hub this phone creates (its room's port is HostPort's)
-    int play_with = PLAY_BOTH;
+    int play_with = PLAY_ROOMS;
     std::string hub_server, hub_name, hub_tags, hub_password;
     int hub_slots = 4;
     // the GPU driver for the next start (gpu_driver.h): its folder; empty: the system's
@@ -1142,8 +1143,8 @@ Draft load() {
     d.slots = std::clamp(app_setting_int("Network", "Slots", 4), 2, 16);
     d.notices = app_setting_bool("Network", "Notices", true);
     {
-        const std::string with = app_setting("Network", "PlayWith", "both");
-        d.play_with = !strcasecmp(with.c_str(), "hubs") ? PLAY_HUBS : !strcasecmp(with.c_str(), "rooms") ? PLAY_ROOMS : PLAY_BOTH;
+        const std::string with = app_setting("Network", "PlayWith", "rooms");
+        d.play_with = !strcasecmp(with.c_str(), "hubs") ? PLAY_HUBS : !strcasecmp(with.c_str(), "both") ? PLAY_BOTH : PLAY_ROOMS;
     }
     d.hub_server = app_setting("Network", "HubServer");
     d.hub_name = app_setting("Network", "HubName");
