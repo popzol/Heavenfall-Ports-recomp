@@ -14,6 +14,7 @@ a second mode, or the game playing: --import-save, --undo-import and --mount exi
 gives); a European game folder is taken as the American one is; a game folder whose game and update are of two regions, Monster
 Hunter 4G and a lone European game are refused by --mount with a clear line. Exit code: the number of checks that failed.
 """
+import json
 import os
 import re
 import shutil
@@ -246,6 +247,25 @@ def main():
     code, out = run(exe, ["--mount", "--game-folder", str(lone)], home, extra_env=EN)
     check(code == 1 and "European game's 1.1.0 update" in out, f"--mount of a European game alone: {code} {out!r}")
     check(not (home / "heavenfall" / "installed.json").exists(), "a refused mount made something")
+
+    # B508: the installer runs --mount and then --import-save, with no window start between: the import goes into the game
+    # the mod was made for (installed.json's region), not the one an old or missing game/exheader.bin names
+    for stale in (None, 0x0004000000126300):
+        home2 = scratch / ("home_eur_" + ("fresh" if stale is None else "stale"))
+        (home2 / "heavenfall").mkdir(parents=True)
+        (home2 / "heavenfall" / "installed.json").write_text(json.dumps({
+            "format": 2, "edition": "heavenfall_beta", "mod_version": "0.5.2", "set_name": "HeavenfallBeta-android-EUR.hfpatch",
+            "set_sha256": "a" * 64, "xx": False, "code_sha256": "b" * 64, "mod_code_sha256": "c" * 64, "region": "eur"}))
+        if stale is not None:  # (the American game's files a window start prepared before the port changed region)
+            (home2 / "game").mkdir()
+            (home2 / "game" / "exheader.bin").write_bytes(bytes(0x200) + stale.to_bytes(8, "little"))
+        src = make_source(scratch / ("src_eur_" + home2.name), 50, with_ext=True)
+        code, out = run(exe, ["--import-save", str(src)], home2)
+        eur = data_dir(home2 / "user", "00126100")
+        check(code == 0 and (eur / "user1").exists() and (eur / "user1").read_bytes()[:1] == bytes([51]),
+              f"{home2.name}: the import is not in the European game's place: {code} {out!r}")
+        check(not data_dir(home2 / "user", "00126300").exists(), f"{home2.name}: the import went into the American game's place")
+        check((ext_dir(home2 / "user", "00126100") / "user" / "cardbox").exists(), f"{home2.name}: the extdata is not the European game's")
 
     print("cli_test:", "all passed" if not failures else f"{failures} FAILED")
     return failures

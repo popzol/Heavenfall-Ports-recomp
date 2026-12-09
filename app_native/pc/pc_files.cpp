@@ -203,9 +203,13 @@ uint64_t ProgramId() {
     for (int i = 7; i >= 0; i--) id = (id << 8) | e[0x200 + i];
     return id;
 }
-// The game the program runs, as its save's title folder is named: the exheader's (an update's id counts as the game's),
-// else the one with a save, else the USA one (SaveFolder.gameTitle)
+// The game the program runs, as its save's title folder is named: the region of the mod installed (installed.json: what
+// --mount made, which the next start prepares the game's files for; the installer runs --mount then --import-save with
+// no start between, so game/exheader.bin can be missing or the other region's: Heavenfall's docs/bugs.md B508), else the
+// exheader's (an update's id counts as the game's), else the one with a save, else the USA one (SaveFolder.gameTitle)
 std::string GameTitle() {
+    const std::string region = hfhome::installed_region_in(pc_paths().home + "/heavenfall");
+    if (hfhome::region_known(region)) return hfhome::region_save_title(region);
     const uint64_t id = ProgramId();
     char low[16];
     std::snprintf(low, sizeof low, "%08llx", static_cast<unsigned long long>(id & 0xffffffffull));
