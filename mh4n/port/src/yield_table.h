@@ -278,5 +278,30 @@ inline std::vector<std::string> NeutralIni(const std::vector<std::string>& lines
     return out;
 }
 
+// The sharper picture of Heavenfall Beta's own defaults (its emulator build starts with the glow, the far blur and the 3D
+// dither pattern off: gui_defaults.json cheat_no_bloom_dof and cheat_3d_mode): on the PC with Heavenfall's code mod, the
+// keys the player never set start off. The player's own rows stay the port's (Graphics, Picture and sound): a key that is
+// in the file, on or off, is never touched, so a saved choice survives every start. The dither is off at 1x too (the port's
+// own default is on at 1x, off above it). Not Android's (its defaults are the phone's: first_run.cpp).
+inline constexpr IniValue kIniSharp[] = {{"bloom", "off"}, {"depth_of_field", "off"}, {"dither", "off"}};
+
+// `lines` (an mh4u.ini) with the keys of kIniSharp the file lacks added at the end, off; `yield_on` false: untouched.
+// `*changed` says whether a line was added
+inline std::vector<std::string> SharpIni(const std::vector<std::string>& lines, bool yield_on, bool* changed) {
+    std::vector<std::string> out = lines;
+    bool added = false;
+    if (yield_on) {
+        for (const IniValue& v : kIniSharp) {
+            bool has = false;
+            for (const std::string& line : lines) has = has || IniKey(line) == v.key;
+            if (has) continue;
+            out.push_back(std::string(v.key) + " = " + v.value);
+            added = true;
+        }
+    }
+    *changed = added;
+    return out;
+}
+
 }  // namespace Port::Yield
 // END heavenfall

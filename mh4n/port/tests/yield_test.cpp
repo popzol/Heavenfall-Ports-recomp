@@ -217,6 +217,31 @@ void the_start_writes_the_neutral_values() {
     report("a hidden map stays hidden, at its place", hidden_changed && hidden.front() == "hud_map = 0 0 1 1");
 }
 
+// Heavenfall Beta starts with the glow, the far blur and the dither pattern off (its emulator build's defaults): on the PC
+// with Heavenfall's code mod a key the player never set starts off, and one the player saved (on or off) is never touched
+// (the break: the port's own defaults, glow and blur on and dithering at 1x, in a game the mod made sharp)
+void the_picture_starts_sharp_without_touching_a_saved_value() {
+    bool changed = false;
+    const std::vector<std::string> fresh = Y::SharpIni({"# the port's options", "fps = 60"}, true, &changed);
+    std::set<std::string> lines(fresh.begin(), fresh.end());
+    report("a file without the keys gets them off", changed && lines.count("bloom = off") && lines.count("depth_of_field = off") &&
+                                                         lines.count("dither = off") && fresh.front() == "# the port's options");
+    report("the motion blur, radial blur and haze are not in it", !lines.count("motion_blur = off") && !lines.count("radial_blur = off") &&
+                                                                     !lines.count("haze = off"));
+    const std::vector<std::string> saved = Y::SharpIni({"bloom = on", "  dither = on", "depth_of_field = off"}, true, &changed);
+    report("a saved value, on or off, stays as the player left it", !changed && saved.size() == 3 && saved[0] == "bloom = on" &&
+                                                                        saved[1] == "  dither = on" && saved[2] == "depth_of_field = off");
+    const std::vector<std::string> part = Y::SharpIni({"bloom = on"}, true, &changed);
+    report("only the missing keys are added", changed && part.size() == 3 && part[0] == "bloom = on" &&
+                                                  part[1] == "depth_of_field = off" && part[2] == "dither = off");
+    bool again = true;
+    const std::vector<std::string> twice = Y::SharpIni(fresh, true, &again);
+    report("a second start adds nothing", !again && twice == fresh);
+    bool with_none = true;
+    const std::vector<std::string> without = Y::SharpIni({"fps = 60"}, false, &with_none);
+    report("without Heavenfall's mod the port's own defaults stay", !with_none && without.size() == 1);
+}
+
 }  // namespace
 
 // B234: with Heavenfall's code mod the app's Town actions go (single-screen mode draws the Guild Card and Hunters for
@@ -256,6 +281,7 @@ int main() {
     move_hud_goes_with_heavenfall();
     select_is_the_kick_with_single_screen();
     the_start_writes_the_neutral_values();
+    the_picture_starts_sharp_without_touching_a_saved_value();
     passes_through_without_the_mod();
     takes_the_neutral_value_with_the_mod();
     table_is_well_formed();

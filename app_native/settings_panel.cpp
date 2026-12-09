@@ -381,6 +381,9 @@ Draft defaults() {
     d.single_screen = kSingleScreenDefault;
     d.bloom = d.motion_blur = d.depth_of_field = d.radial_blur = d.haze = "on";
     d.dither = render_scale_used(d.scale, d.adreno_fix) > 1 ? "off" : "on";  // (a grid above 1x)
+#ifndef __ANDROID__  // heavenfall: the PC with Heavenfall's mod starts sharp, as its emulator build: no glow, no far blur, no dither
+    if (Port::Yield::On()) d.bloom = d.depth_of_field = d.dither = "off";  // (first_run.cpp writes the same keys; Reset puts them back)
+#endif
     d.antialiasing = "on", d.fov = "1";
     d.steady = "off";
     d.target = "ZL", d.skip = "ZR", d.skip_end = "ZL+ZR", d.skip_end_hold = "1.0";
