@@ -242,7 +242,8 @@ std::string backup_clean(const std::string& version);
 //   3. `from` has none (or the regions are the same, or one is not a region): nothing.
 // No save file's bytes change (the two regions' saves are of one format: Heavenfall's B502), and no other title is touched.
 // A move cut short is put back (what was set aside returns); the copy stays either way.
-enum class SaveMove { nothing, moved, both_kept, failed };
+// failed: not moved, everything put back; failed_split: not moved and not everything could be put back (the copy has both)
+enum class SaveMove { nothing, moved, both_kept, failed, failed_split };
 struct SaveMoveResult {
     SaveMove what = SaveMove::nothing;
     std::string backup;  // the copy's folder ("" none made)

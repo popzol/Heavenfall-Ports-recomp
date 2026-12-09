@@ -89,11 +89,40 @@ public final class RegionSave {
         if (oldRegion.equals(newRegion) || !hasHunters(oldRegion)) return new Result(Outcome.NOTHING, oldRegion, newRegion, null);
         if (hasHunters(newRegion)) return new Result(Outcome.EACH_KEEPS_OWN, oldRegion, newRegion, null);
         File copy = backUp();
-        File from = data(oldRegion), to = data(newRegion);
-        moveTree(from, to);
-        moveFile(meta(oldRegion), meta(newRegion));
-        moveTree(extdata(oldRegion), extdata(newRegion));
+        // whole folders renamed, each only while the old game still has it (what a run cut short already took stays in the
+        // new place); the extdata first and the save's folder last, so that until the last step the old game keeps its
+        // hunters and the next run finishes the move; what is in the new places is set aside (the copy has it) and goes
+        // only at the end; a step that fails puts back every one before it (Heavenfall's docs/bugs.md B509; the PC
+        // program's save_move_for_region)
+        java.util.List<File[]> aside = new java.util.ArrayList<>(), moved = new java.util.ArrayList<>();
+        try {
+            relocate(extdata(oldRegion), extdata(newRegion), aside, moved);
+            relocate(meta(oldRegion), meta(newRegion), aside, moved);
+            relocate(data(oldRegion), data(newRegion), aside, moved);
+        } catch (IOException e) {
+            boolean back = true;
+            for (int i = moved.size() - 1; i >= 0; i--) back &= moved.get(i)[1].renameTo(moved.get(i)[0]);
+            for (int i = aside.size() - 1; i >= 0; i--) back &= aside.get(i)[1].renameTo(aside.get(i)[0]);
+            throw new IOException("the save was not moved (" + e.getMessage() + "): "
+                    + (back ? "everything put back" : "NOT everything could be put back") + ", the copy in " + copy, e);
+        }
+        for (File[] a : aside) UpdateBackups.deleteTree(a[1]);
         return new Result(Outcome.MOVED, oldRegion, newRegion, copy);
+    }
+
+    /** {@code from} renamed to {@code to} when {@code from} is there, what {@code to} held set aside first. */
+    private static void relocate(File from, File to, java.util.List<File[]> aside, java.util.List<File[]> moved) throws IOException {
+        if (!from.exists()) return;
+        if (to.exists()) {
+            File away = new File(to.getParentFile(), to.getName() + ".region-replaced");
+            for (int n = 2; away.exists(); n++) away = new File(to.getParentFile(), to.getName() + ".region-replaced-" + n);
+            if (!to.renameTo(away)) throw new IOException("couldn't set aside " + to);
+            aside.add(new File[] {to, away});
+        }
+        File parent = to.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("no folder " + parent);
+        if (!from.renameTo(to)) throw new IOException("couldn't move " + from);
+        moved.add(new File[] {from, to});
     }
 
     /**
@@ -191,29 +220,5 @@ public final class RegionSave {
             if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("no folder " + parent);
             Files.copy(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
-    }
-
-    // ---- the move
-
-    /** Moves what is in {@code from} into {@code to} (made when missing), file by file: a file of the same name there is replaced. */
-    private static void moveTree(File from, File to) throws IOException {
-        if (!from.isDirectory()) return;
-        if (!to.isDirectory() && !to.mkdirs()) throw new IOException("no folder " + to);
-        File[] children = from.listFiles();
-        if (children != null) {
-            for (File child : children) {
-                File target = new File(to, child.getName());
-                if (child.isDirectory()) moveTree(child, target);
-                else moveFile(child, target);
-            }
-        }
-        if (!from.delete()) throw new IOException("couldn't remove " + from);
-    }
-
-    private static void moveFile(File from, File to) throws IOException {
-        if (!from.isFile()) return;
-        File parent = to.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("no folder " + parent);
-        Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
     }
 }

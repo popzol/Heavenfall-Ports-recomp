@@ -964,16 +964,20 @@ SaveMoveResult save_move_for_region(const std::string& root, const std::string& 
         moved.emplace_back(a, b);
         return true;
     };
-    bool ok = set_aside(DataDir(root, tt)) && set_aside(MetaFile(root, tt)) && move_one(DataDir(root, tf), DataDir(root, tt)) &&
-              move_one(MetaFile(root, tf), MetaFile(root, tt));
-    if (ok && Exists(ExtDir(root, tf))) ok = set_aside(ExtDir(root, tt)) && move_one(ExtDir(root, tf), ExtDir(root, tt));
+    // each place moves only when `from` still has it: what a move cut short (a start ended between two steps) already took
+    // to `to` stays there. The extdata first and the save's folder last, so that until the last step `from` still has its
+    // hunters and the next start finishes the move (Heavenfall's docs/bugs.md B509)
+    auto relocate = [&](const std::string& a, const std::string& b) { return !Exists(a) || (set_aside(b) && move_one(a, b)); };
+    const bool ok = relocate(ExtDir(root, tf), ExtDir(root, tt)) && relocate(MetaFile(root, tf), MetaFile(root, tt)) &&
+                    relocate(DataDir(root, tf), DataDir(root, tt));
     if (!ok) {
         const DWORD code = GetLastError();
-        for (auto it = moved.rbegin(); it != moved.rend(); ++it) Move(it->second, it->first);
-        for (auto it = aside.rbegin(); it != aside.rend(); ++it) Move(it->second, it->first);
-        r.what = SaveMove::failed;
-        r.line = what + "not moved: a folder could not be moved (error " + std::to_string(code) + "); everything put back, the copy in " +
-                 r.backup;
+        bool back = true;
+        for (auto it = moved.rbegin(); it != moved.rend(); ++it) back = Move(it->second, it->first) && back;
+        for (auto it = aside.rbegin(); it != aside.rend(); ++it) back = Move(it->second, it->first) && back;
+        r.what = back ? SaveMove::failed : SaveMove::failed_split;
+        r.line = what + "not moved: a folder could not be moved (error " + std::to_string(code) + "); " +
+                 (back ? "everything put back" : "NOT everything could be put back") + ", the copy in " + r.backup;
         return r;
     }
     for (const auto& a : aside) DeleteTree(a.second);  // (each is in the copy)
@@ -996,6 +1000,11 @@ std::string save_move_notice(SaveMove what, const std::string& to, bool es) {
                             ". Sistema, Tu partida, Importar la lleva."
                       : "Your save could not be moved to the " + game + " game: it stays with the " + other +
                             " one. System, Your game, Import brings it.";
+        case SaveMove::failed_split:
+            return es ? "No se pudo pasar tu partida al juego " + game + " ni dejarla entera donde estaba: hay una copia de las dos en "
+                        "save_backups/region. Sistema, Tu partida, Importar la lleva."
+                      : "Your save could not be moved to the " + game + " game, nor all put back: a copy of both is in "
+                        "save_backups/region. System, Your game, Import brings it.";
         case SaveMove::nothing: break;
     }
     return "";
@@ -1182,7 +1191,7 @@ std::string take_region_notice(const Places& p, bool es) {
     const std::string word = line.substr(0, space), region = space == std::string::npos ? "" : Trim(line.substr(space + 1));
     if (!region_known(region)) return "";
     const SaveMove what = word == "moved" ? SaveMove::moved : word == "both_kept" ? SaveMove::both_kept
-                        : word == "failed" ? SaveMove::failed : SaveMove::nothing;
+                        : word == "failed" ? SaveMove::failed : word == "failed_split" ? SaveMove::failed_split : SaveMove::nothing;
     return save_move_notice(what, region, es);
 }
 
@@ -1624,7 +1633,10 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
             const SaveMoveResult moved = save_move_for_region(p.save_root, p.region_backups, inst.region, region, NowMs());
             report.log("update: " + moved.line);
             if (moved.what != SaveMove::nothing) {
-                const char* word = moved.what == SaveMove::moved ? "moved" : moved.what == SaveMove::both_kept ? "both_kept" : "failed";
+                const char* word = moved.what == SaveMove::moved       ? "moved"
+                                   : moved.what == SaveMove::both_kept   ? "both_kept"
+                                   : moved.what == SaveMove::failed_split ? "failed_split"
+                                                                          : "failed";
                 if (!WriteAtomic(p.region_notice_file(), std::string(word) + " " + region + "\n"))
                     report.log("update: " + p.region_notice_file() + " not written");
             }

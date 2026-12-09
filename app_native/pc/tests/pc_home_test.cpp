@@ -590,6 +590,33 @@ static void region_saves(const fs::path& work) {
               Slurp(ExtOf(root, kEur) / "user" / "cardbox") == "ext E" && !fs::exists(DataOf(root, kEur) / "user1"));
         CHECK(NoAside(root) && Slurp(CopyData(r.backup, kUsa) / "system") == "system A");
     }
+    {  // B509: a start ended after the extdata and the .metadata went and before the save's folder did: the next start (the
+       // old region still has its hunters) finishes the move and keeps what already reached the new places
+        const fs::path root = work / "rs_resume", backups = work / "rs_resume_backups" / "region";
+        RegionSave(root, kUsa, "A", 1);
+        Spit(ExtOf(root, kEur) / "user" / "cardbox", "ext A");  // (moved before the cut)
+        Spit(MetaOf(root, kEur), "meta A");
+        fs::remove_all(ExtOf(root, kUsa));
+        fs::remove(MetaOf(root, kUsa));
+        const SaveMoveResult r = save_move_for_region(root.string(), backups.string(), kUsa, kEur, t);
+        CHECK(r.what == SaveMove::moved && Slurp(DataOf(root, kEur) / "user1") == std::string(100, 'h') + "A");
+        CHECK(Slurp(MetaOf(root, kEur)) == "meta A" && Slurp(ExtOf(root, kEur) / "user" / "cardbox") == "ext A");
+        CHECK(!fs::exists(DataOf(root, kUsa)) && NoAside(root));
+    }
+    {  // B509: the move's order: a save folder that cannot move (a hunter file held open) is the last step, so the extdata
+       // and the .metadata that went before it come back, and the old region keeps everything
+        const fs::path root = work / "rs_order", backups = work / "rs_order_backups" / "region";
+        RegionSave(root, kUsa, "A", 1);
+        std::FILE* held = _wfopen((DataOf(root, kUsa) / "user1").wstring().c_str(), L"rb");
+        CHECK(held != nullptr);
+        const SaveMoveResult r = save_move_for_region(root.string(), backups.string(), kUsa, kEur, t);
+        if (held != nullptr) std::fclose(held);
+        CHECK(r.what == SaveMove::failed && r.line.find("everything put back") != std::string::npos);
+        CHECK(Slurp(MetaOf(root, kUsa)) == "meta A" && Slurp(ExtOf(root, kUsa) / "user" / "cardbox") == "ext A");
+        CHECK(!fs::exists(ExtOf(root, kEur)) && !fs::exists(MetaOf(root, kEur)) && NoAside(root));
+        CHECK(save_move_notice(SaveMove::failed_split, kEur, false).find("nor all put back: a copy of both") != std::string::npos);
+        CHECK(save_move_notice(SaveMove::failed_split, kEur, true).find("hay una copia de las dos") != std::string::npos);
+    }
     {  // the notices, as the batch's contract words them; none for nothing
         CHECK(save_move_notice(SaveMove::moved, kEur, false) == "Your save moved to the European game (a copy is in save_backups/region).");
         CHECK(save_move_notice(SaveMove::moved, kEur, true) == "Tu partida pasó al juego europeo (hay una copia en save_backups/region).");

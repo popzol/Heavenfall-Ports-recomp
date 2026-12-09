@@ -274,4 +274,57 @@ public class RegionSaveTest {
         assertNull(rule.otherSave("jpn"));
         assertNull(rule.otherSave(null));
     }
+
+    /**
+     * B509: catches a move cut short splitting one save between the two games (file by file, the hunters half in each):
+     * a hunter file that cannot move (held open; Windows refuses to move its folder) leaves every place as it was, the
+     * copy made, and the next run can try again.
+     */
+    @Test
+    public void aMoveThatCannotFinishPutsEverythingBack() throws IOException {
+        org.junit.Assume.assumeTrue("Windows holds an open file's folder", System.getProperty("os.name", "").startsWith("Windows"));
+        save("00126300", "00001263", 1, "user1", "user2");
+        byte[] user1 = read(new File(data("00126300"), "user1"));
+        write(new File(data("00126100"), "system"), bytes(10, 9));
+        try (java.io.FileInputStream held = new java.io.FileInputStream(new File(data("00126300"), "user2"))) {
+            rule.move(Regions.USA, Regions.EUR);
+            fail("the move went through a folder held open");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("put back"));
+        }
+        assertArrayEquals(user1, read(new File(data("00126300"), "user1")));
+        assertTrue(new File(data("00126300"), "user2").isFile() && new File(data("00126300"), "system").isFile());
+        assertTrue(new File(sdmc(), "title/00040000/00126300/data/00000001.metadata").isFile());
+        assertTrue(new File(ext("00001263"), "user/guild1").isFile());
+        assertFalse("no hunter reached the European game", rule.hasHunters(Regions.EUR));
+        assertArrayEquals(bytes(10, 9), read(new File(data("00126100"), "system")));
+        assertFalse(ext("00001261").exists());
+        assertEquals("the copy was made first", 1, region().list().length);
+        assertEquals(RegionSave.Outcome.MOVED, rule.move(Regions.USA, Regions.EUR).outcome);   // (and the next run moves it)
+        assertArrayEquals(user1, read(new File(data("00126100"), "user1")));
+    }
+
+    /**
+     * B509: catches a move cut short (the app killed between two steps) never finished: the extdata and the .metadata went
+     * first, the save's folder last, so the old game still has its hunters and the next run moves the rest, keeping what
+     * already reached the new places.
+     */
+    @Test
+    public void aMoveCutShortIsFinishedByTheNextRun() throws IOException {
+        save("00126300", "00001263", 1, "user1");
+        File oldMeta = new File(sdmc(), "title/00040000/00126300/data/00000001.metadata");
+        File newMeta = new File(sdmc(), "title/00040000/00126100/data/00000001.metadata");
+        byte[] meta = read(oldMeta), card = read(new File(ext("00001263"), "user/guild1"));
+        write(newMeta, meta);                                     // (what the cut run already moved)
+        write(new File(ext("00001261"), "user/guild1"), card);
+        Files.delete(oldMeta.toPath());
+        Files.delete(new File(ext("00001263"), "user/guild1").toPath());
+        Files.delete(new File(ext("00001263"), "user/hfoption").toPath());
+        Files.delete(new File(ext("00001263"), "user").toPath());
+        Files.delete(ext("00001263").toPath());
+        assertEquals(RegionSave.Outcome.MOVED, rule.move(Regions.USA, Regions.EUR).outcome);
+        assertTrue(rule.hasHunters(Regions.EUR) && !rule.hasHunters(Regions.USA));
+        assertArrayEquals(meta, read(newMeta));
+        assertArrayEquals(card, read(new File(ext("00001261"), "user/guild1")));
+    }
 }
