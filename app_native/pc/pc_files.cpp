@@ -1618,7 +1618,7 @@ void ImportExtra(const std::string& picked) {
             if (n == 0 || n > kQuestMax)
                 wrong = Name(f) + (es ? " no parece un archivo de misiones (" : " doesn't look like a quest file (") + std::to_string(n) +
                         (es ? " bytes). No se copió nada." : " bytes). Nothing was copied.");
-            else if (InUse(f.parent_path()))
+            else if (InUse(f.parent_path()) && !Under(f.parent_path(), Backups()))   // its own save_backups copies come in
                 wrong = es ? "Esas son las misiones que el juego ya usa." : "Those are the quests the game already uses.";
         }
         if (wrong.empty() && !IsDir(ExtDir(SaveRoot(), game) / "user"))
