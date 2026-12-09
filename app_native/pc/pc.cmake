@@ -82,6 +82,11 @@ set_source_files_properties(${HF_APPLIER_SRC} PROPERTIES COMPILE_OPTIONS "-std=c
 set_source_files_properties(${HF_JNI_DIR}/hf_core.c PROPERTIES COMPILE_OPTIONS "-std=gnu99")
 set_source_files_properties(${HF_C_DIR}/zlib_mini.c PROPERTIES COMPILE_OPTIONS "-std=c99;-w")
 # END heavenfall
+# BEGIN heavenfall: the mod's own HD pictures written into the packs at each start (hf_hd_pictures.h: Heavenfall's JSON
+# reader above, LodePNG as the renderer links it)
+target_sources(MH4U PRIVATE hf_hd_pictures.cpp)
+set_property(SOURCE hf_hd_pictures.cpp APPEND PROPERTY INCLUDE_DIRECTORIES ${HF_C_DIR} ${MH4N_DIR}/native/third_party/png)
+# END heavenfall
 # (the POSIX calls MinGW spells otherwise, for the shared sources: pc/compat/pc_compat.h; android/log.h is a stand-in there)
 target_compile_options(MH4U PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-include${CMAKE_CURRENT_SOURCE_DIR}/pc/compat/pc_compat.h>)
 target_compile_definitions(MH4U PRIVATE MH4U_PC_CODE_ID="${MH4U_PC_CODE_ID}" NOMINMAX WIN32_LEAN_AND_MEAN
