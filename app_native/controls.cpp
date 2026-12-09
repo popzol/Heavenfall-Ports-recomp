@@ -1655,6 +1655,7 @@ bool controls_keyboard_mouse() { return g_kbm == 3; }
 
 #ifndef __ANDROID__
 bool controls_mouse_captured() { return g_mouse_captured; }
+void controls_mouse_let_go() { mouse_let_go("the settings opened"); }  // (heavenfall: Esc or F1 opening the settings)
 int controls_last_device() { return g_last_device; }
 void controls_mouse_let_go(const char* why) { mouse_let_go(why); }
 void controls_shortcut_used() { mods_spend(); }

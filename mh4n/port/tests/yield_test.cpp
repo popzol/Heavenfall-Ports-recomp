@@ -249,6 +249,13 @@ void the_picture_starts_sharp_without_touching_a_saved_value() {
 // they stay (the break: the list over an empty touch screen, or the feature gone for a player without Heavenfall)
 void town_actions_go_with_heavenfall() {
     report("the Town actions only without Heavenfall's mod", !Y::TownActions(true) && Y::TownActions(false));
+    // the controls list (F2) shows only keys that act: the app's weapon tree button and the right stick's click as its tree
+    // yield to Heavenfall's Smithy View as the Town actions do (the break: a list of keys that do nothing)
+    report("the app's weapon tree button only without Heavenfall's mod", !Y::PortWeaponTree(true) && Y::PortWeaponTree(false));
+    report("the controls list shows each yielded feature's keys only with the feature",
+           Y::ControlsListHas("town_actions", false) && !Y::ControlsListHas("town_actions", true) &&
+               Y::ControlsListHas("weapon_tree", false) && !Y::ControlsListHas("weapon_tree", true) &&
+               Y::ControlsListHas("camera", true) && Y::ControlsListHas("lock_on", true));
     report("the Town actions' binding row goes, no other", Y::Gone("TownMenu") && !Y::Gone("R3") && !Y::Gone("fov"));
 }
 

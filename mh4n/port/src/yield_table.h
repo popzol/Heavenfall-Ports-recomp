@@ -132,6 +132,17 @@ inline bool Gone(const char* row) {
     return false;
 }
 inline bool TownActions(bool yield_on) { return !yield_on; }
+// The app's Smithy weapon tree (its touch button and the right stick's click in the Smithy): Heavenfall's own Smithy View
+// (Interface > Smithy View) takes its place, and the app's tree is off with the mod (the table's weapon_tree row)
+inline bool PortWeaponTree(bool yield_on) { return !yield_on; }
+// Whether the PC's controls list (F2) shows the keys of a feature: one that yields to Heavenfall (the Town actions' keys
+// and SELECT's list of them, the app's weapon tree) is left out while the mod is on, as it does nothing then; the rest
+// stays. `feature`: "town_actions", "weapon_tree" or any other
+inline bool ControlsListHas(const char* feature, bool yield_on) {
+    if (std::strcmp(feature, "town_actions") == 0) return TownActions(yield_on);
+    if (std::strcmp(feature, "weapon_tree") == 0) return PortWeaponTree(yield_on);
+    return true;
+}
 inline bool MoveHud(bool yield_on, bool setting) { return !yield_on && setting; }
 
 // B236: with Heavenfall's single-screen mode Select is the kick in a quest (Heavenfall's select_kick, with the game's

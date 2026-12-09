@@ -77,6 +77,14 @@ int main() {
         else CHECK(d == Does::Settings);
     }
 
+    // catches the mouse coming back by itself when the settings close: opening them (Esc or F1) lets the captured mouse go
+    // for good, one click on the game captures it again; closing them, or an Escape that only closed something else, lets
+    // nothing go (the mouse is free already, or it stays the game's)
+    CHECK(pc_escape::LetsMouseGo(Does::Settings, false));   // (Esc or F1 opening the settings)
+    CHECK(!pc_escape::LetsMouseGo(Does::Settings, true));   // (F1 again closing them: nothing to let go)
+    CHECK(!pc_escape::LetsMouseGo(Does::WeaponTree, false) && !pc_escape::LetsMouseGo(Does::Town, false));
+    CHECK(!pc_escape::LetsMouseGo(Does::Pass, false));
+
     if (failures == 0) std::printf("pc_escape_test: all passed\n");
     return failures;
 }

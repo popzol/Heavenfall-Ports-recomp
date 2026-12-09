@@ -1,6 +1,6 @@
 // MH4U for PC: what the Escape key does over the game (pc_input.cpp's pc_settings_key, from pc_main.cpp's event loop
-// before the chat key, the controls and the menus see the key). As F1, it opens the settings, the mouse free while they
-// are open. Whatever Escape closes or cancels keeps it first, as before: the settings' own menu (its Back, a key being
+// before the chat key, the controls and the menus see the key). As F1, it opens the settings and lets the captured mouse go for good (a click on
+// the game captures it again). Whatever Escape closes or cancels keeps it first, as before: the settings' own menu (its Back, a key being
 // chosen, a question, its keyboard), the thanks card, the list of the controls, the touch controls' and HUD editor and a
 // text being typed (the game's text panel); then, as Android's Back does, the Smithy's weapon tree and the town's list or
 // large touch screen close. Pure, for the host tests (app_native/tests/pc_escape_test.cpp).
@@ -32,5 +32,9 @@ constexpr Does route(const Open& o) {
     if (o.town) return Does::Town;
     return Does::Settings;
 }
+
+// Whether the Escape or F1 that was just routed lets the captured mouse go for good: only the one that opens the settings
+// (the mouse stays free after they close: a click on the game's picture captures it again; it does not come back by itself)
+constexpr bool LetsMouseGo(Does does, bool settings_were_open) { return does == Does::Settings && !settings_were_open; }
 
 }  // namespace pc_escape
