@@ -1210,7 +1210,10 @@ bool HeavenfallFor(PcGameFolder* f, std::string* done_for, bool es) {
 
 // The flag files the game reads at its start (HeavenfallFlags.java): before every start and when the page saves
 void HeavenfallFlags() {
-    const int n = hfhome::write_flags(g_paths.save_folder, hfopt::read(hfopt::options_path()));
+    // (a new port has no extdata yet: the running game's gets the flags in its seed folder, which the extdata service copies
+    // into user/ as the game makes it, so the first session reads them too)
+    const std::string seed_id = hfhome::extdata_id_of_title(content_title_of(g_paths.game_files));
+    const int n = hfhome::write_flags(g_paths.save_folder, hfopt::read(hfopt::options_path()), seed_id);
     Logf("heavenfall: the options' flag files written into %d extdata folder(s)", n);
 }
 // END heavenfall

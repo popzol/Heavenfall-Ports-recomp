@@ -21,6 +21,7 @@
 #include <fmt/format.h>
 
 #include "disk_file.h"
+#include "extdata_seed.h"  // heavenfall: the flag files a program leaves for the extdata the game is about to make
 #include "mh4n/log.h"
 #include "mh4n/registry.h"
 #include "save_archives.h"
@@ -173,6 +174,8 @@ public:
         const std::string base = ExtSaveDataFolder(mount_point_, corrected);
         host::CreateFullPath(base + "user/");
         host::CreateFullPath(base + "boss/");
+        // heavenfall: what the program left in hf_seed/ (the flag files the game reads once a session) goes into user/ now
+        ApplyExtDataSeed(host::ToPath(base));
 
         const std::array<u8, 16> bytes = EncodeFormatInfo(info);
         if (!host::WriteFileDurably(base + "metadata", bytes.data(), bytes.size())) {

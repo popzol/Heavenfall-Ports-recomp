@@ -859,14 +859,28 @@ std::array<uint8_t, 16> option_bytes(const hfopt::Options& o) {
                     (o.scene_skip ? 0 : 0x80);
     return FlagBytes("HFOP", off, o.skip_intro ? 0x01 : 0);
 }
-int write_flags(const std::string& save_root, const hfopt::Options& o) {
+std::string extdata_id_of_title(unsigned long long title) {
+    if (title == 0) return "";
+    char id[16];
+    std::snprintf(id, sizeof id, "%08llx", (title >> 8) & 0xFFFFFFFFULL);
+    return id;
+}
+int write_flags(const std::string& save_root, const hfopt::Options& o, const std::string& seed_id) {
     if (save_root.empty()) return 0;
     int written = 0;
     for (const char* id : {"00001263", "00001261"}) {
-        const std::string user = Sdmc(save_root) + "/extdata/00000000/" + id + "/user";
-        if (!IsDir(user)) continue;
-        const bool cheat = PutBytes(user + "/hfcheat", cheat_bytes(o.cheats));
-        const bool option = PutBytes(user + "/hfoption", option_bytes(o));
+        const std::string extdata = Sdmc(save_root) + "/extdata/00000000/" + id;
+        const std::string seed = extdata + "/hf_seed";
+        std::string into = extdata + "/user";
+        if (!IsDir(into)) {
+            if (seed_id != id) continue;
+            into = seed;  // (the game has not made its extdata yet: the service copies this folder into user/ as it does)
+            MakeDirs(seed);
+        } else {
+            DeleteTree(seed);  // (a seed left behind by a session that never made the extdata: the game has it now)
+        }
+        const bool cheat = PutBytes(into + "/hfcheat", cheat_bytes(o.cheats));
+        const bool option = PutBytes(into + "/hfoption", option_bytes(o));
         if (cheat && option) written++;
     }
     return written;
