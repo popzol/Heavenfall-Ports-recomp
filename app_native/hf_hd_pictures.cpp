@@ -39,6 +39,7 @@ using u64 = std::uint64_t;
 constexpr int kScaleSample = 64;  // _pack_scale's sample: the pack's first pictures
 constexpr std::size_t kPngWidthAt = 16;  // a PNG's width, big-endian, after its signature and IHDR's header
 constexpr int kMaxDepth = 64;     // folders inside a pack (the renderer's ScanPack goes as deep)
+constexpr std::size_t kMaxNotes = 6;  // the log's lines about what was left out, at most, then their count
 constexpr const char* kMapFormat = "heavenfall.hd_pictures";
 constexpr u64 kMapVersion = 1;
 
@@ -614,6 +615,11 @@ Outcome Refresh(const std::string& mod_dir, const std::string& root) {
             }
         }
         o.removed += RemoveOurs(generated, wanted, map.keep);
+    }
+    if (o.notes.size() > kMaxNotes) {  // (a folder the app cannot write to would fill the log at every start)
+        const std::size_t more = o.notes.size() - kMaxNotes;
+        o.notes.resize(kMaxNotes);
+        o.notes.push_back("and " + std::to_string(more) + " more");
     }
     return o;
 }

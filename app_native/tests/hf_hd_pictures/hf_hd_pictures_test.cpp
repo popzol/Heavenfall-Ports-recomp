@@ -303,6 +303,17 @@ static void TestAPictureThatIsNotAWholeMultipleIsLeftOut() {
     CHECK(o.written == 0 && o.left_out == 1 && !fs::exists(pack / "heavenfall_hd"));
 }
 
+static void TestAFolderThatCannotBeWrittenLeavesThePicturesOutAndThePackAsItIs() {
+    const fs::path dir = Fresh("unwritable");
+    const fs::path mod = MakeMod(dir / "mod"), pack = dir / "textures" / "pack";
+    AddPictures(pack, 1, 4);
+    WriteFile(pack / "UI" / kGame[0], Png(Solid(9, 9, 9, 255, 64, 64), 64, 64));
+    WriteFile(pack / "heavenfall_hd", {'f'});  // (a file where our folder goes)
+    const hfhd::Outcome o = hfhd::Refresh(U(mod), U(dir / "textures"));
+    CHECK(o.written == 0 && o.left_out == 2 && o.notes.size() == 2);
+    CHECK(fs::is_regular_file(pack / "heavenfall_hd") && fs::file_size(pack / "heavenfall_hd") == 1);
+}
+
 static void TestNamesTheEmulatorIgnoresAreNoPictureOfThePack() {
     const fs::path dir = Fresh("ignored");
     const fs::path mod = MakeMod(dir / "mod"), pack = dir / "textures" / "pack";
@@ -349,6 +360,7 @@ int main(int argc, char** argv) {
     TestNoMapOrAMapOfAnotherVersionLeavesThePacksAlone();
     TestAPictureThatIsNotAWholeMultipleIsLeftOut();
     TestNamesTheEmulatorIgnoresAreNoPictureOfThePack();
+    TestAFolderThatCannotBeWrittenLeavesThePicturesOutAndThePackAsItIs();
     TestABigPackIsReadQuickly();
     std::printf("hf_hd_pictures_test: %s (%d failed)\n", failures ? "FAILED" : "ok", failures);
     return failures;
