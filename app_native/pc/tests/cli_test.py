@@ -1,4 +1,4 @@
-"""Tests of the PC program's command-line modes (no window, no game): --version, --import-save, --undo-import.
+"""Tests of the PC program's command-line modes (no window, no game): --version, --import-save, --undo-import, --mount's refusals.
 
 Runs the built MH4UHeavenfallPC.exe against synthetic saves (a folder with a 512-byte system file and user files, in an
 emulator's layout) with MH4U_HOME pointing at a scratch folder, so nothing of a player's is touched:
@@ -9,7 +9,10 @@ What it checks: the version; an import into a folder with no save, and over a sa
 save_backups/<date>-import first); a folder that doesn't exist, one with no save and a missing argument (exit codes 1 and
 2, the last @@error line); the extra data (extdata) coming with the save; Undo the import giving the newest copy not given
 back yet (two imports in the same second included), keeping the save it replaces as <date>-undo, which it never offers; the
-protocol's lines (@@stage, @@progress, @@error). Exit code: the number of checks that failed.
+protocol's lines (@@stage, @@progress, @@error); one program at a time (a lock file held by the test stands for the window,
+a second mode, or the game playing: --import-save, --undo-import and --mount exit 3 and change nothing, in the language MH4UHF_LANG
+gives); a game folder that is not the American game is refused by --mount with a clear line. Exit code: the number of checks that
+failed.
 """
 import os
 import re
@@ -20,6 +23,7 @@ import tempfile
 from pathlib import Path
 
 ZEROS = "0" * 32
+EN = {"MH4UHF_LANG": "en"}  # (the program's own language is the system's: a test says which it reads)
 failures = 0
 
 
@@ -30,9 +34,11 @@ def check(cond, what):
         print("FAIL:", what)
 
 
-def run(exe, args, home, timeout=60):
+def run(exe, args, home, timeout=60, extra_env=None):
     env = dict(os.environ, MH4U_HOME=str(home))
     env.pop("MH4U_SAVE_FOLDER", None)
+    env.pop("MH4UHF_LANG", None)
+    env.update(extra_env or {})
     p = subprocess.run([str(exe), *args], capture_output=True, timeout=timeout, env=env)
     return p.returncode, p.stdout.decode("utf-8", "replace")
 
@@ -68,6 +74,37 @@ def current(home):
 def backups(home, kind):
     root = Path(home) / "save_backups"
     return sorted(p for p in root.glob("*") if p.is_dir() and re.search(r"-" + kind + r"(-\d+)?$", p.name)) if root.exists() else []
+
+
+class Held:
+    """The run lock held as the window holds it: <home>/heavenfall/.running opened with no sharing, deleted on close."""
+
+    def __init__(self, home):
+        import ctypes
+
+        self.k = ctypes.windll.kernel32
+        self.k.CreateFileW.restype = ctypes.c_void_p
+        self.k.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+        self.k.CloseHandle.argtypes = [ctypes.c_void_p]
+        folder = Path(home) / "heavenfall"
+        folder.mkdir(parents=True, exist_ok=True)
+        # GENERIC_WRITE, no sharing, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE
+        self.handle = self.k.CreateFileW(str(folder / ".running"), 0x40000000, 0, None, 2, 0x80 | 0x04000000, None)
+        if self.handle in (None, 0xFFFFFFFFFFFFFFFF, -1):
+            raise RuntimeError("the lock could not be taken by the test")
+
+    def release(self):
+        if self.handle:
+            self.k.CloseHandle(self.handle)
+            self.handle = None
+
+
+def ncch_file(path, program_id):
+    """A 512-byte stand-in for a decrypted NCCH: the magic where it belongs and the title it says it is (what the program reads)."""
+    data = bytearray(0x200)
+    data[0x100:0x104] = b"NCCH"
+    data[0x118:0x120] = program_id.to_bytes(8, "little")
+    Path(path).write_bytes(bytes(data))
 
 
 def protocol(out):
@@ -147,6 +184,42 @@ def main():
     code, out = run(exe, ["--undo-import"], home)
     check(code == 1 and protocol(out)[-1].startswith("@@error "), f"undo 3: {code} {out!r}")
     check(current(home) == bytes([10, 11]), "undo 3 changed the save")
+
+    # one program at a time: the lock held (the window, another mode, the game playing): exit 3, the save untouched, the line in the
+    # installer's language when it gives one (MH4UHF_LANG), else the program's own (the system's)
+    before = current(home)
+    src4 = make_source(scratch / "src4", 40)
+    held = Held(home)
+    try:
+        for args in (["--import-save", str(src4)], ["--undo-import"]):
+            code, out = run(exe, args, home, extra_env=EN)
+            check(code == 3 and protocol(out) == ["@@error MH4U Heavenfall PC is open (or is making its mod): close it first, then try again."], f"{args[0]} while it runs: {code} {out!r}")
+            code, out = run(exe, args, home, extra_env={"MH4UHF_LANG": "es"})
+            check(code == 3 and "ciérralo primero" in out, f"{args[0]} while it runs, Spanish: {code} {out!r}")
+        usa = scratch / "usa"  # (an American game and update, as far as the program reads them: --mount goes on to the lock)
+        usa.mkdir()
+        ncch_file(usa / "game.cxi", 0x0004000000126300)
+        ncch_file(usa / "update.cxi", 0x0004000E00126300)
+        code, out = run(exe, ["--mount", "--game-folder", str(usa)], home, extra_env=EN)
+        check(code == 3 and "close it first" in out, f"--mount while it runs: {code} {out!r}")
+        check(not (home / "heavenfall" / "installed.json").exists(), "--mount made something while the program ran")
+        check(current(home) == before and len(backups(home, "import")) == 2 and len(backups(home, "undo")) == 2, "a mode that found the lock held changed the saves")
+    finally:
+        held.release()
+    code, out = run(exe, ["--import-save", str(src4)], home)
+    check(code == 0 and current(home) == bytes([40, 41]), f"import after the lock was freed: {code} {out!r}")
+    check(not (home / "heavenfall" / ".running").exists(), "the lock file stayed after the program ended")
+
+    # a game folder that is not the American game (a European game and update here) is refused by --mount, nothing is made
+    eur = scratch / "eur"
+    eur.mkdir()
+    ncch_file(eur / "game.cxi", 0x0004000000126100)
+    ncch_file(eur / "update.cxi", 0x0004000E00126100)
+    code, out = run(exe, ["--mount", "--game-folder", str(eur)], home, extra_env=EN)
+    check(code == 1 and "not the American game" in out, f"--mount of a European folder: {code} {out!r}")
+    code, out = run(exe, ["--mount", "--game-folder", str(eur)], home, extra_env={"MH4UHF_LANG": "es"})
+    check(code == 1 and "no es el juego americano" in out, f"--mount of a European folder, Spanish: {code} {out!r}")
+    check(not (home / "heavenfall" / "installed.json").exists(), "a refused mount made something")
 
     print("cli_test:", "all passed" if not failures else f"{failures} FAILED")
     return failures
