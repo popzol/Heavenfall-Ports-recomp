@@ -148,6 +148,21 @@ jobs:
       - name: Build the PC program, the folder and the zip
         shell: bash
         run: PACK=1 bash scripts/build_pc.sh
+      - name: PC host tests (llvm-mingw's clang and the SDL 3 the build made; no window, no game)
+        shell: bash
+        run: |
+          LLVM="$(cygpath -m "$LLVM_MINGW")"
+          export PATH="$LLVM/bin:$PATH"
+          export CC="$LLVM/bin/x86_64-w64-mingw32-clang.exe" CXX="$LLVM/bin/x86_64-w64-mingw32-clang++.exe"
+          export TMPDIR="$(cygpath -m "$RUNNER_TEMP")"
+          export SDL3="$PWD/build/sdl3-win/out"
+          sh app_native/pc/tests/run_tests.sh "$TMPDIR/pc_native_test"
+          sh app_native/pc/tests/run_selfupdate_tests.sh "$TMPDIR/pc_selfupdate_test"
+      - name: The release program holds no test hook and answers its command-line modes
+        shell: bash
+        run: |
+          python app_native/pc/tests/release_bytes_test.py build/pc/MH4UHeavenfallPC/MH4UHeavenfallPC.exe
+          python app_native/pc/tests/cli_test.py build/pc/MH4UHeavenfallPC/MH4UHeavenfallPC.exe "$RUNNER_TEMP/pc_cli_test"
       - name: The zip is the program of this version
         shell: bash
         run: |

@@ -34,6 +34,45 @@
 
 namespace hfhome {
 
+// The mod's folder name in load/mods (content.h's kLauncherMod: pc_main.cpp checks they are the same)
+inline constexpr const char* kModName = "Heavenfall";
+
+// ---- one program at a time: the window (its start and the game it plays), --mount, --import-save and --undo-import each
+// write the program's folders, and two at once would break them (two updates in one staging folder; a mod swapped or a save
+// replaced under a running game). Each holds this lock for as long as it works (a lock file in <home>/heavenfall that
+// Windows frees when the process ends, however it ends); the window holds it while the game plays. A mode that cannot take
+// it ends with the exit code below and says so in the player's language
+inline constexpr int kExitRunning = 3;
+class RunLock {
+public:
+    RunLock() = default;
+    RunLock(const RunLock&) = delete;
+    RunLock& operator=(const RunLock&) = delete;
+    ~RunLock() { release(); }
+    // Takes the lock of the folder `dir` (<home>/heavenfall), waiting up to `wait_ms` for the one who has it. False: someone
+    // else holds it. A folder that cannot be written has no lock to take: true, held() false
+    bool take(const std::string& dir, int wait_ms);
+    bool held() const { return handle_ != nullptr; }
+    void release();
+private:
+    void* handle_ = nullptr;
+};
+// The language of the command-line modes' lines: the installer's, from the environment variable MH4UHF_LANG ("es" or "en"),
+// else `program_es` (the program's own). An environment variable, not an argument: an older program ignores it
+bool cli_language(bool program_es);
+// "MH4U Heavenfall PC is open ...: close it first" (the @@error line and the window's message)
+std::string running_text(bool es);
+// "This mod needs a newer version of the program: open MH4UHeavenfallPC.exe once ..." (--mount of a program too old)
+std::string needs_newer_program_text(bool es);
+
+// The names the game folder's mods/ sync (pc_files.cpp SyncMods) may delete or overwrite in load/mods: never Heavenfall's own
+// mod (the one this program makes), nor a hidden name
+bool sync_may_touch(const std::string& name);
+
+// log.txt for this start: the last two kept as log_prev.txt and log_prev2.txt, a new log.txt (returns "w", to open it); or,
+// for the program started by its own update (append), the old process's log.txt kept to be written on (returns "a")
+const wchar_t* log_rotate(const std::string& home, bool append);
+
 // ---- the editions table (Editions.java): the app's editions.json, bundled in the program (pc.cmake makes a header of it)
 inline constexpr const char* kRegion = "usa";  // (USA 1.3.0 only on the PC)
 struct Edition {
@@ -101,8 +140,10 @@ enum class Library { none, unknown, other_tools, other_mod, good };
 const char* library_name(Library state);
 // `in` null: no record. present: the library is in the game folder; on_disk_id: its id ("" none); wanted_id: the one
 // this program runs with; file_matches: it is the file the record names (library_matches)
+// `mod_code_now` (none: not checked): the digest of the mod's code on the disk now ("" when it cannot be read); the library
+// is for that mod only when the record's library code is the same, whatever the record says of the mod
 Library library_state(const Installed* in, bool present, const std::string& on_disk_id, const std::string& wanted_id,
-                      bool file_matches);
+                      bool file_matches, const std::string* mod_code_now = nullptr);
 bool library_file_of(const std::string& path, LibraryFile* out);
 // The size and time match (no hash read), or the size and the SHA-256 do
 bool library_matches(const LibraryFile& file, const std::string& path);
@@ -190,6 +231,9 @@ Places places_of(const std::string& home, const std::string& user, const std::st
 void use_places(const Places& p);
 std::string xx_path(const Places& p);
 bool set_xx_path(const Places& p, const std::string& path);  // "" forgets it
+// The same for the Heavenfall folder `dir` alone (the settings panel's, which has no Places)
+std::string xx_path_in(const std::string& dir);
+bool set_xx_path_in(const std::string& dir, const std::string& path);
 // The mod on in load_order.txt ("# off: Heavenfall" taken out; a mod the file does not name is on)
 bool keep_mod_on(const std::string& mods_dir);
 bool read_installed(const Places& p, Installed* out);
@@ -216,6 +260,7 @@ struct Request {
     std::string base, update, xx;      // the game, its 1.3.0 update and MH XX ("" none)
     std::string variant;               // the variant the options ask for
     bool force_mod = false;
+    bool xx_required = false;          // MH XX was asked for (--mount --xx): a release without sets with it is a failure
     bool es = false;
     std::string app_version;           // (the save copy's name)
 };
@@ -227,6 +272,10 @@ struct Outcome {
     std::string error;        // the player's line ("" when it did not fail)
     std::string detail;       // the log's
     bool installed = false;   // a mod is in place with its record (after this)
+    bool needs_newer = false; // failed: the set is of a format newer than this program reads
+    // A line for the player that is not a failure (the update went on): MH XX was given and is not there any more, so the
+    // mod is made without it (or left as it is) until it is chosen again
+    std::string note;
 };
 Outcome update(const Request& request, Report& report, const std::atomic<bool>* cancel = nullptr);
 // The library's state for what is installed now
@@ -262,9 +311,10 @@ private:
 };
 // The mount: the variant (asked, else the options'), the MH XX path kept (or forgotten), the options set to the
 // variant, then update() with the mod made again. `base`/`update`: the game folder's game and update ("" when the
-// folder lacks one: an error). Exit code: 0 done, 1 failed.
+// folder lacks one: an error). Everything is checked before anything is changed (the options, xx_path.txt). It holds the
+// run lock (waiting `lock_wait_ms` for it). Exit code: 0 done, 1 failed, kExitRunning (3) the program is running.
 int mount(const MountArgs& args, const Places& p, const std::string& base, const std::string& update, bool es,
-          const std::string& app_version, LineReport& report);
+          const std::string& app_version, LineReport& report, int lock_wait_ms = 3000);
 
 }  // namespace hfhome
 

@@ -20,6 +20,43 @@ void pc_undo_import_row(std::vector<Row>& r) {
                         "el juego se reinicia.");
 }
 
+// The Heavenfall page: MH XX, the dump the mod's MH XX sets are made from (xx_path.txt in <home>/heavenfall, which the mod's
+// update at each start reads). Choose it with the system's file dialog, or forget it; the file read at most every second
+std::string pc_xx_file() {
+    static std::string file;
+    static Uint64 read_at;
+    const Uint64 now = SDL_GetTicks();
+    if (!read_at || now - read_at > 1000) file = hfhome::xx_path_in(hfopt::files_dir()), read_at = now;
+    return file;
+}
+void pc_xx_rows(std::vector<Row>& r, bool installed_with_xx) {
+    const std::string file = pc_xx_file();
+    header(r, "hf.head.xx", "MH XX");
+    action(r, "hf.xx", say("MH XX file", "Archivo de MH XX"), []() { app_call_activity("showXxPick"); });
+    if (file.empty()) {
+        r.back().value = say("None", "Ninguno");
+    } else {
+        const size_t cut = file.find_last_of("/\\");
+        r.back().value = cut == std::string::npos ? file : file.substr(cut + 1);
+    }
+    r.back().help = say("Your own decrypted copy of Monster Hunter XX (.3ds, .cci or .cxi). With it Heavenfall adds the XX songs, "
+                        "materials and gear it needs MH XX for. It is read from where it is: do not move it. Applies when the game "
+                        "starts again.",
+                        "Tu copia descifrada de Monster Hunter XX (.3ds, .cci o .cxi). Con ella Heavenfall añade las canciones, "
+                        "materiales y equipo de XX que necesitan MH XX. Se lee desde donde está: no la muevas. Se aplica cuando el "
+                        "juego vuelve a iniciarse.");
+    if (!file.empty()) {
+        action(r, "hf.xx_forget", say("Forget MH XX", "Olvidar MH XX"), []() { app_call_activity("forgetXx"); });
+        r.back().help = say("Heavenfall is made without MH XX from the next start. The file itself is not touched.",
+                            "Heavenfall se hace sin MH XX desde el próximo inicio. El archivo no se toca.");
+    }
+    if (file.empty() == installed_with_xx) {  // (what the mod was made with is not what is chosen: a start makes it again)
+        note(r, "hf.xx.later", say("Heavenfall is made again with this choice when the game starts again (a few minutes).",
+                                   "Heavenfall se hace de nuevo con esta elección cuando el juego vuelve a empezar (unos minutos)."));
+        action(r, "hf.xx_restart", tr("Restart the game"), []() { push(View::Restart, "dialog.cancel"); });
+    }
+}
+
 // System > Game code: the builder of MH4UHeavenfallPC.exe (pc/pc_builder.cpp, its page on the game folder screen)
 const char* pc_build_help() {
     return say("Makes the game code (mh4u_code_native.dll) again on this PC, from your own game and update in the game "

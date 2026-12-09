@@ -29,6 +29,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -220,13 +221,15 @@ long long MsSinceProcessStart() {
 }
 
 void OpenLog() {
-    const std::string log = g_paths.home + "/log.txt", prev = g_paths.home + "/log_prev.txt";
-    std::error_code ec;
-    fs::rename(P(prev), P(g_paths.home + "/log_prev2.txt"), ec);
-    fs::rename(P(log), P(prev), ec);
-    if (_wfreopen(mh4n::utf8::ToWide(log).c_str(), L"w", stderr) != nullptr) {
+    const std::string log = g_paths.home + "/log.txt";
+    // (the program started by its own update goes on in the log of the one that started it: appended, not truncated)
+    const bool append = !Env(kLogAppend).empty();
+    SetEnvironmentVariableA(kLogAppend, nullptr);  // (a later restart is a new session)
+    const wchar_t* mode = hfhome::log_rotate(g_paths.home, append);
+    if (_wfreopen(mh4n::utf8::ToWide(log).c_str(), mode, stderr) != nullptr) {
         std::setvbuf(stderr, nullptr, _IONBF, 0);
         SetStdHandle(STD_ERROR_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stderr))));
+        if (mode[0] == L'a') std::fprintf(stderr, "---- the new version of the program goes on here (the program's own update) ----\n");
         diag_log_ready();
     }
 }
@@ -243,10 +246,12 @@ void Relaunch(const wchar_t* arg) {
     if (CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
+#ifdef MH4UHF_TEST_HOOKS  // (test builds only: a release holds no test hook)
         if (const std::string pids = Env("MH4U_TEST_PIDS"); !pids.empty()) {  // (a test: the runner waits for it too)
             std::ofstream out(P(pids), std::ios::app);
             out << pi.dwProcessId << "\n";
         }
+#endif
         Logf("started again%s%s (pid %lu)", *arg ? " " : "", mh4n::utf8::FromWide(arg).c_str(), pi.dwProcessId);
     } else {
         Logf("could not start again (error %lu)", GetLastError());
@@ -1011,6 +1016,7 @@ bool DrawTopFsr1(SDL_Renderer* renderer, SharedScreenView& view, float crop, con
 }
 
 // BEGIN heavenfall: Heavenfall's mod on the PC (pc_home.h), as the Android app's Home and GameActivity do it
+static_assert(std::string_view(hfhome::kModName) == std::string_view(kLauncherMod), "the mod folder's name is the launcher's mod");
 hfhome::Places HfPlaces() { return hfhome::places_of(g_paths.home, g_paths.user, g_paths.save_folder, g_paths.backups); }
 // (the settings' Back to Home: Home's own entry asked first, Build again or the game folder: go_home's homeAfter*)
 const wchar_t* g_hf_home_after = L"";
@@ -1026,7 +1032,7 @@ int MountMode(int argc, char* argv[]) {
     }
     FindPaths();
     app_settings_init(g_paths.home);
-    const bool es = settings_spanish();
+    const bool es = hfhome::cli_language(settings_spanish());  // (the installer's language when it gave one: MH4UHF_LANG)
     MakeDirs(g_paths.home + "/heavenfall");
     std::FILE* log = _wfopen(mh4n::utf8::ToWide(g_paths.home + "/heavenfall/mount_log.txt").c_str(), L"w");
     hfhome::LineReport report(stdout, log);
@@ -1115,6 +1121,7 @@ public:
                 Logf("heavenfall: the mod's update: %s%s, %s", hfhome::result_name(outcome_.result), outcome_.offline ? " (offline)" : "",
                      outcome_.detail.c_str());
                 if (outcome_.result == hfhome::Result::failed && !outcome_.offline) Hold(v, outcome_.error);
+                else if (!outcome_.note.empty()) Hold(v, outcome_.note);  // (MH XX was given and is not there any more)
                 phase_ = Phase::library;
                 return false;
             }
@@ -1272,6 +1279,18 @@ int main(int argc, char* argv[]) {
             SDL_Quit();
             return status;
         }
+    // BEGIN heavenfall: one program at a time (pc_home.h RunLock): the window holds the lock from here until it ends, the
+    // game it plays included, so that --mount, --import-save and --undo-import (and a second window) find it held. Before the
+    // log is opened: a second program must not take log.txt from the first. A program just started by the one that ends
+    // (its own update, a restart from the settings) waits for it to go.
+    hfhome::RunLock run_lock;
+    app_settings_init(g_paths.home);
+    if (!run_lock.take(g_paths.home + "/heavenfall", 10000)) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kPcTitle, hfhome::running_text(settings_spanish()).c_str(), nullptr);
+        SDL_Quit();
+        return hfhome::kExitRunning;
+    }
+    // END heavenfall
     OpenLog();
     std::fprintf(stderr, "[Info] App: MH4U Heavenfall PC %s\n", MH4U_APP_VERSION);
     diag_log_env();
@@ -1288,17 +1307,18 @@ int main(int argc, char* argv[]) {
     const bool es = settings_spanish();
     // BEGIN heavenfall: the program's own update, first of the start (pc_app.h pc_self_update), on a thread with the start
     // screen showing it (no window when it ends within a moment); the program started again as the new version ends here.
-    // The update cannot be stopped half done: closing the screen waits for it, then the program ends.
+    // Closing the screen cancels the update while nothing is changed; once its files are being put in place it is finished
+    // (a half-done update is undone at the next start anyway), the new version is not started, and the program ends.
     {
         std::mutex mutex;
         std::string line;
         int permille = -1;
-        std::atomic<bool> finished{false}, restarted{false};
+        std::atomic<bool> finished{false}, restarted{false}, closed{false};
         std::thread update([&] {
             restarted = pc_self_update(es, [&](const std::string& text, int percent) {
                 std::lock_guard lock(mutex);
                 line = text, permille = percent < 0 ? -1 : std::min(percent, 100) * 10;
-            });
+            }, &closed);
             finished = true;
         });
         const bool stayed = pc_start_screen(es, [&](PcStartView* v) {
@@ -1307,7 +1327,7 @@ int main(int argc, char* argv[]) {
                 v->line = line, v->permille = permille;
             }
             return finished.load();
-        }, [] {});
+        }, [&] { closed = true; });
         update.join();
         if (restarted || !stayed) {
             Logf("the start: %s", restarted ? "the program's new version started" : "the start screen was closed");

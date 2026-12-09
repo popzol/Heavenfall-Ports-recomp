@@ -412,7 +412,7 @@ void Get(Response* r, const std::string& github_url, bool api, int64_t range_fro
         r->failure = Failure::network, r->detail = "WinHttpOpen " + std::to_string(GetLastError());
         return;
     }
-    WinHttpSetTimeouts(r->ses, 15000, 15000, 30000, 30000);
+    WinHttpSetTimeouts(r->ses, kResolveTimeoutMs, kConnectTimeoutMs, kSendTimeoutMs, kReceiveTimeoutMs);
     for (int redirects = 0;; redirects++) {
         if (r->req) WinHttpCloseHandle(r->req), r->req = nullptr;
         if (r->con) WinHttpCloseHandle(r->con), r->con = nullptr;

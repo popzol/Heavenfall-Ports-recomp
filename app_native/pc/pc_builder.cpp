@@ -34,6 +34,7 @@
 
 #include "app_version.h"
 #include "pc_app.h"
+#include "pc_builder_tools.h"
 #include "unzip.h"
 
 const char* const pcb_stage_names[PCB_STAGES] = {"tools", "extract", "recompile", "compile", "install"};
@@ -43,31 +44,10 @@ namespace {
 // ---- the downloads: where from, their SHA-256 and size (the official pages: python.org's release page lists the
 // embeddable package's SHA-256; PyPI's JSON API the wheel's; ziglang.org's download/index.json its zip's, 0.13.0,
 // x86_64-windows, which Zig's minisign key signs too). The same files as MHGU for PC's builder.
-struct Tool {
-    const char *name, *version, *url, *sha256;
-    int64_t size, unpacked;
-    const char* prefix;  // the folder in the archive the tool is in (null: the archive's root, all of it kept)
-    const char* from;    // the source, in the log and on the page
-};
-const Tool PYTHON = {"python", "3.14.9", "https://www.python.org/ftp/python/3.14.9/python-3.14.9-embed-amd64.zip",
-                     "3c01d7cfc666f746a6f064f60fb2156ab0ec464d3d738ab796371a46a9bb24a2", 12609248, 30LL << 20, nullptr,
-                     "python.org"};
-const Tool ZIG = {"zig", "0.13.0",
-                  "https://files.pythonhosted.org/packages/e0/0c/66f4710aedf5544e15779ff9c6e770322986e15daf9299b1a4df0be19e09/"
-                  "ziglang-0.13.0-py3-none-win_amd64.whl",
-                  "b64b2aa936ebbfeecfbb2611df331a5474edebe1246b98c2f56d6ae4d58b71fc", 80418705, 270LL << 20, "ziglang/", "PyPI"};
-// Zig from its own site, when PyPI can't give it (a provider's DNS answered 127.9.9.9 for files.pythonhosted.org): the
-// official zip, the very files the wheel has
-const Tool ZIG_ORG = {"zig", "0.13.0", "https://ziglang.org/download/0.13.0/zig-windows-x86_64-0.13.0.zip",
-                      "d859994725ef9402381e557c60bb57497215682e355204d754ee3df75ee3c158", 79163968, 270LL << 20,
-                      "zig-windows-x86_64-0.13.0/", "ziglang.org"};
-const Tool* const TOOLS[] = {&PYTHON, &ZIG};
+// (the tools, and which a run uses, are pc_builder_tools.h's: Zig on Windows; under Wine, where Zig can't run, llvm-mingw)
+using namespace pcbt;
+const ToolSet* g_tools = &ON_WINDOWS;  // (the run's tools: pcb_init says, once)
 const Tool* other_source(const Tool* t) { return t == &ZIG ? &ZIG_ORG : nullptr; }
-// The parts of Zig `zig cc` reads for x86_64-windows-gnu C (its MinGW-w64 and compiler-rt are built from them once),
-// under the archive's prefix: the C libraries and headers of other systems, libc++ and the sanitizers stay out
-const char* const ZIG_KEEP[] = {"zig.exe", "LICENSE", "lib/c.zig", "lib/zig.h", "lib/compiler_rt.zig", "lib/compiler_rt/",
-                                "lib/compiler/", "lib/std/", "lib/include/", "lib/libc/mingw/",
-                                "lib/libc/include/any-windows-any/", "lib/libunwind/"};
 constexpr int64_t WORK_SPACE = 1300LL << 20;  // (tools/pc_build.py's: the C, the objects, Zig's cache, the library)
 
 // ---- paths (wide: the player's folders can have any name)
@@ -256,7 +236,7 @@ DWORD WINAPI info_thread(void* arg) {
         PcbInfo in;
         wchar_t p[MAX_PATH];
         char text[200];
-        for (const Tool* t : TOOLS) {
+        for (const Tool* t : g_tools->tools) {
             wchar_t name[32];
             MultiByteToWideChar(CP_UTF8, 0, t->name, -1, name, 32);
             in_root(p, MAX_PATH, name);
@@ -515,13 +495,6 @@ Result download(const Tool* t, const wchar_t* part) {
 }
 
 // ---- unpacking: into a folder beside its place, renamed when whole (a cut never leaves half a tool)
-bool keep_zig(const char* name) {
-    for (const char* k : ZIG_KEEP) {
-        size_t n = strlen(k);
-        if (k[n - 1] == '/' ? !strncmp(name, k, n) : !strcmp(name, k)) return true;
-    }
-    return false;
-}
 // A name of the archive as a path under dest: none that leaves it (.., a drive, a leading slash)
 bool safe_name(const char* name) {
     if (!*name || name[0] == '/' || name[0] == '\\' || strchr(name, ':')) return false;
@@ -548,11 +521,12 @@ Result unpack(const Tool* t, const wchar_t* archive, const wchar_t* dest) {
         why(&r, "%s: the archive can't be read (%d)", t->name, (int)u);
         return r;
     }
-    // (Zig's archives: only what is under their prefix, ziglang/ in the wheel, zig-windows-x86_64-0.13.0/ in the zip, and
-    // of that only ZIG_KEEP, unpacked without the prefix: the same tree from either)
+    // (a compiler's archives: only what is under their prefix, ziglang/ in Zig's wheel, zig-windows-x86_64-0.13.0/ in its zip,
+    // llvm-mingw-20241217-ucrt-x86_64/ in llvm-mingw's, and of that only what the tool keeps (pc_builder_tools.h), unpacked
+    // without the prefix: Zig's same tree from either)
     const char* prefix = t->prefix;
     size_t np = prefix ? strlen(prefix) : 0;
-    auto kept = [&](const char* n) { return !prefix || (!strncmp(n, prefix, np) && keep_zig(n + np)); };
+    auto kept = [&](const char* n) { return !prefix || (!strncmp(n, prefix, np) && keeps(t, n + np)); };
     char detail[32];
     snprintf(detail, sizeof detail, "unpack:%s", t->name);
     UnpackProgress pr;
@@ -775,8 +749,9 @@ void add_arg(wchar_t* cmd, size_t n, const wchar_t* arg) {
 
 int cmp_env(const void* a, const void* b) { return _wcsicmp(*(const wchar_t* const*)a, *(const wchar_t* const*)b); }
 // The build's environment: this one's, with no Python or Zig variable of the player's, its temporary files and Zig's
-// cache in the builder's folder (never the system drive's temporary folder), and zigcc.exe's Zig
-wchar_t* build_env(const wchar_t* tmp, const wchar_t* cache, const wchar_t* zig) {
+// cache in the builder's folder (never the system drive's temporary folder), and zigcc.exe's compiler: MH4U_ZIG, Zig's
+// program, or (under Wine) MH4U_CLANG, llvm-mingw's clang (the other of the two never set)
+wchar_t* build_env(const wchar_t* tmp, const wchar_t* cache, const wchar_t* compiler_var, const wchar_t* compiler) {
     wchar_t* base = GetEnvironmentStringsW();
     size_t count = 0;
     for (wchar_t* p = base; *p; p += wcslen(p) + 1) count++;
@@ -785,7 +760,7 @@ wchar_t* build_env(const wchar_t* tmp, const wchar_t* cache, const wchar_t* zig)
     int n = 0, k = 0;
     for (wchar_t* p = base; *p; p += wcslen(p) + 1) {
         if (!_wcsnicmp(p, L"PYTHON", 6) || !_wcsnicmp(p, L"ZIG_", 4) || !_wcsnicmp(p, L"TMP=", 4) || !_wcsnicmp(p, L"TEMP=", 5) ||
-            !_wcsnicmp(p, L"MH4U_ZIG=", 9))
+            !_wcsnicmp(p, L"MH4U_ZIG=", 9) || !_wcsnicmp(p, L"MH4U_CLANG=", 11))
             continue;
         list[n++] = p;
     }
@@ -793,7 +768,7 @@ wchar_t* build_env(const wchar_t* tmp, const wchar_t* cache, const wchar_t* zig)
     _snwprintf(extra[k], MAX_PATH + 40, L"TEMP=%ls", tmp), list[n++] = extra[k++];
     _snwprintf(extra[k], MAX_PATH + 40, L"ZIG_GLOBAL_CACHE_DIR=%ls", cache), list[n++] = extra[k++];
     _snwprintf(extra[k], MAX_PATH + 40, L"ZIG_LOCAL_CACHE_DIR=%ls", cache), list[n++] = extra[k++];
-    _snwprintf(extra[k], MAX_PATH + 40, L"MH4U_ZIG=%ls", zig), list[n++] = extra[k++];
+    _snwprintf(extra[k], MAX_PATH + 40, L"%ls=%ls", compiler_var, compiler), list[n++] = extra[k++];
     qsort(list, (size_t)n, sizeof *list, cmp_env);
     size_t total = 1;
     for (int i = 0; i < n; i++) total += wcslen(list[i]) + 1;
@@ -851,12 +826,12 @@ struct StartArg {
 };
 
 int run_build(const StartArg* a, int jobs, RunOut* o) {
-    wchar_t py[MAX_PATH], script[MAX_PATH], work[MAX_PATH], zig[MAX_PATH], zig_cc[MAX_PATH], tmp[MAX_PATH], cache[MAX_PATH],
+    wchar_t py[MAX_PATH], script[MAX_PATH], work[MAX_PATH], compiler[MAX_PATH], zig_cc[MAX_PATH], tmp[MAX_PATH], cache[MAX_PATH],
         njobs[16];
     _snwprintf(py, MAX_PATH, L"%ls\\python\\python.exe", g_root);
     _snwprintf(script, MAX_PATH, L"%ls\\scripts\\tools\\pc_build.py", g_root);
     in_root(work, MAX_PATH, L"work");
-    _snwprintf(zig, MAX_PATH, L"%ls\\zig\\zig.exe", g_root);
+    _snwprintf(compiler, MAX_PATH, L"%ls\\%hs", g_root, g_tools->compiler_path);
     wjoin(zig_cc, MAX_PATH, g_exe_dir, L"zigcc.exe");
     in_root(tmp, MAX_PATH, L"tmp");
     _snwprintf(cache, MAX_PATH, L"%ls\\zig-cache", work);
@@ -895,7 +870,9 @@ int run_build(const StartArg* a, int jobs, RunOut* o) {
     bool attrs = si.lpAttributeList && InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &attr_size) &&
                  UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof inherit,
                                            nullptr, nullptr);
-    wchar_t* env = build_env(tmp, cache, zig);
+    wchar_t compiler_var[32];
+    MultiByteToWideChar(CP_UTF8, 0, g_tools->compiler_var, -1, compiler_var, 32);
+    wchar_t* env = build_env(tmp, cache, compiler_var, compiler);
     PROCESS_INFORMATION pi{};
     DWORD flags = CREATE_SUSPENDED | CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS | CREATE_UNICODE_ENVIRONMENT |
                   (attrs ? EXTENDED_STARTUPINFO_PRESENT : 0);
@@ -992,7 +969,7 @@ void finish(int status, const char* stage, const char* text, int jobs) {
 Result room_check() {
     Result r;
     int64_t need = 0;
-    for (const Tool* t : TOOLS)
+    for (const Tool* t : g_tools->tools)
         if (!tool_installed(t)) need += t->size + t->unpacked;
     wchar_t work[MAX_PATH];
     in_root(work, MAX_PATH, L"work");
@@ -1035,13 +1012,14 @@ DWORD WINAPI build_thread(void* arg) {
     int jobs = 0;
     Result r = room_check();
     if (r.ok) r = install_scripts();
-    for (int i = 0; i < 2 && r.ok; i++) r = install_tool(TOOLS[i]);
+    for (int i = 0; i < 2 && r.ok; i++) r = install_tool(g_tools->tools[i]);
     if (!r.ok) {
         bool space = strstr(r.why, "disk may be full") != nullptr || strstr(r.why, "needed while it builds") != nullptr;
         if (g_cancel) finish(PCB_CANCELLED, "", "", 0);
         else finish(PCB_FAILED, space ? "space" : strstr(r.why, "builder_tools.zip") ? "tools" : "download", r.why, 0);
     } else {
-        say("tools: python %s, zig %s", PYTHON.version, ZIG.version);
+        say("tools: python %s, %s %s%s", PYTHON.version, g_tools->tools[1]->name, g_tools->tools[1]->version,
+            g_tools == &UNDER_WINE ? " (Wine: Zig can't find its own program's path here)" : "");
         set_stage(1);
         set_step("extract", 0, 0);
         jobs = jobs_for_now();
@@ -1078,9 +1056,12 @@ void pcb_init() {
     wjoin(g_root, MAX_PATH, g_home, L"builder");
     from_utf8(pc_paths().exe_dir.c_str(), g_exe_dir, MAX_PATH);
     g_job.status = PCB_IDLE;
+    g_tools = &tool_set(on_wine());
     g_ready = true;
     drop_trash_later();
 }
+
+bool pcb_uses_llvm() { return pcb_init(), g_tools == &UNDER_WINE; }
 
 void pcb_info(PcbInfo* out) {
     static uint64_t last_free;
@@ -1211,8 +1192,8 @@ bool pcb_start_over(bool tools) {
     pcb_init();
     if (g_busy) return false;
     wchar_t p[MAX_PATH];
-    const wchar_t* const parts[] = {L"work", L"tmp", L"python", L"zig", L"scripts", L"downloads"};
-    for (int i = 0; i < (tools ? 6 : 2); i++) {
+    const wchar_t* const parts[] = {L"work", L"tmp", L"python", L"zig", L"scripts", L"downloads", L"llvm-mingw"};
+    for (int i = 0; i < (tools ? 7 : 2); i++) {
         in_root(p, MAX_PATH, parts[i]);
         set_aside(p);
     }

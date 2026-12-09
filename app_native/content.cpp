@@ -18,6 +18,9 @@
 #include <thread>
 
 #include "app_jni.h"
+#ifdef _WIN32
+#include "pc/pc_fsutil.h"  // (MH4U for PC: libc++'s remove_all follows a junction into its target)
+#endif
 #include "cheats/cheat_engine.h"
 
 namespace {
@@ -344,7 +347,11 @@ bool content_mod_remove(const std::string& name) {
         if (m.name != name) continue;
         if (m.from_game_folder) return false;
         std::error_code ec;
+#ifdef _WIN32
+        if (!pcfs::remove_tree_utf8(ModsDir() + name)) ec = std::make_error_code(std::errc::device_or_resource_busy);
+#else
         fs::remove_all(ModsDir() + name, ec);
+#endif
         Log("mod %s removed%s", name.c_str(), ec ? (": " + ec.message()).c_str() : "");
         return !ec;
     }

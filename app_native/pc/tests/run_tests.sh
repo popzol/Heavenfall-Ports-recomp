@@ -2,7 +2,8 @@
 # Builds and runs the PC program's host tests (plain C++20, no framework; Windows only: WinHTTP, CNG, Windows' sockets):
 # pc_release_test (GitHub's releases: the rules, the client and the download against a local server) and pc_home_test
 # (Heavenfall's mod on the PC: installed.json, the update's plan, the swap, the save's copy, the flag files, --mount's
-# update over the applier's synthetic fixtures). Both are built with the test hooks (MH4UHF_TEST_HOOKS).
+# update over the applier's synthetic fixtures), pc_builder_tools_test (the builder's tools: Zig on Windows, llvm-mingw under
+# Wine) and zigcc_test.sh (zigcc.c's command line for either). All are built with the test hooks (MH4UHF_TEST_HOOKS).
 # Usage: run_tests.sh [build folder] (default: $TMPDIR/pc_native_test). CC and CXX name the compilers (default gcc and
 # g++: MSYS2's mingw64, or llvm-mingw's clang and clang++). The exit code is the number of tests that failed.
 set -e
@@ -42,7 +43,11 @@ if [ -f "$here/pc_home_test.cpp" ]; then
     $CXX $flags "$here/pc_home_test.cpp" "$here/../pc_home.cpp" "$here/../pc_release.cpp" $objects $libs -o "$build/pc_home_test"
 fi
 
+$CXX $flags "$here/pc_builder_tools_test.cpp" $libs -o "$build/pc_builder_tools_test"
+
 failed=0
+"$build/pc_builder_tools_test" || failed=$((failed + $?))
+sh "$here/zigcc_test.sh" "$build" || failed=$((failed + $?))
 "$build/pc_release_test" "$build/release_work" || failed=$((failed + $?))
 if [ -f "$build/pc_home_test" ]; then
     "$build/pc_home_test" "$build/home_work" "$fixtures" || failed=$((failed + $?))

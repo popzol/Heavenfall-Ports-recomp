@@ -30,6 +30,13 @@
 
 namespace pcrel {
 
+// The app's repository (the one place the program names it; the editions table's app.repository is the same, which
+// tests/pc_home_test.cpp checks)
+inline constexpr const char* kAppRepository = "popzol/Heavenfall-Ports-recomp";
+// How long a connection waits (milliseconds): the address resolved, the server connected. An offline start asks twice for
+// the program's release and twice for the mod's (the API, then the release file), each waiting at most these
+inline constexpr int kResolveTimeoutMs = 5000, kConnectTimeoutMs = 5000, kSendTimeoutMs = 15000, kReceiveTimeoutMs = 30000;
+
 // ---- versions (Version.java): an optional lower-case v, then numbers separated by dots (at most 8 of at most 9 digits);
 // trailing zero numbers do not count (1.2 is v1.2.0); blanks around are not part of it; anything else is no version
 struct Version {

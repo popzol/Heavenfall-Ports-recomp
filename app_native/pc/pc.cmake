@@ -114,6 +114,6 @@ target_sources(MH4U PRIVATE pc/pc_selfupdate.cpp)
 # zigcc.exe, beside MH4UHeavenfallPC.exe: Zig's C compiler for the builder (pc/zigcc.c; pc_builder.cpp gives it to mh4n's
 # tools/pc_build.py as build_game.py's --cc). A console program of its own, with nothing of the app in it
 add_executable(zigcc pc/zigcc.c)
-target_compile_definitions(zigcc PRIVATE UNICODE _UNICODE)
+target_compile_definitions(zigcc PRIVATE UNICODE _UNICODE $<$<BOOL:${MH4UHF_TEST_HOOKS}>:MH4UHF_TEST_HOOKS>)
 target_link_options(zigcc PRIVATE -municode -static)
 set_target_properties(zigcc PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")

@@ -409,6 +409,15 @@ static void network(const fs::path& work) {
     _putenv_s("MH4UHF_TEST_API", "");
 }
 
+// An offline start asks the API and the release file for the program's release and for the mod's, each waiting for the
+// address and the connection: the longest wait of all four stays short (the audit's F13: it was about a minute)
+static void timeouts() {
+    const int longest_connection = pcrel::kResolveTimeoutMs + pcrel::kConnectTimeoutMs;
+    CHECK(longest_connection <= 10000);
+    CHECK(4 * longest_connection <= 40000);
+    CHECK(pcrel::kSendTimeoutMs <= 30000 && pcrel::kReceiveTimeoutMs <= 60000);
+}
+
 int main(int argc, char** argv) {
     const fs::path work = fs::path(argc > 1 ? argv[1] : "pc_release_work");
     std::error_code ec;
@@ -416,6 +425,7 @@ int main(int argc, char** argv) {
     fs::create_directories(work);
     versions();
     rules();
+    timeouts();
     network(work);
     std::printf("pc_release_test: %d failed\n", failures);
     return failures;

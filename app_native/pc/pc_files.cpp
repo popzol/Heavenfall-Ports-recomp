@@ -36,6 +36,10 @@
 #include "app_version.h"
 #include "common/utf8.h"
 #include "pc_app.h"
+#include "pc_fsutil.h"
+#include "pc_home.h"
+#include "services/fs/dump_source.h"
+#include "services/fs/positioned_file.h"
 #include "settings_panel.h"
 #include "unzip.h"
 #include "verify_files.h"
@@ -83,8 +87,7 @@ fs::file_time_type TimeOf(const fs::path& p) {
     return ec ? fs::file_time_type::min() : t;
 }
 void DeleteTree(const fs::path& p) {
-    std::error_code ec;
-    fs::remove_all(p, ec);
+    pcfs::remove_tree(p.wstring());  // (not remove_all: under libc++ on Windows it descends into a junction and deletes its target)
 }
 std::vector<fs::path> Kids(const fs::path& dir, bool dirs) {
     std::vector<fs::path> out;
@@ -222,7 +225,8 @@ SDL_Window* GameWindow() {
     SDL_free(list);
     return w;
 }
-bool Spanish() { return settings_spanish(); }
+int g_cli_language = -1;  // (a command-line mode: the installer's language, MH4UHF_LANG; -1 the program's own)
+bool Spanish() { return g_cli_language >= 0 ? g_cli_language != 0 : settings_spanish(); }
 struct NoticeArg {
     std::string en, es;
     double seconds;
@@ -395,6 +399,20 @@ void ImportCheats(const std::string& picked) {
     }
     ImportResult(dir, outcome);
     Log("cheats import from " + picked + ": " + OneLine(outcome));
+}
+
+// The Heavenfall page's MH XX file chosen: a 3DS game file (its NCCH is read, as the game folder is checked), kept in
+// xx_path.txt. Whether it is MH XX is the update's to say at the next start (the mod is made without it, with a note, if not)
+void ChooseXx(const std::string& picked) {
+    mh4n::fs::dump::Ncch ncch;
+    std::string error;
+    auto file = mh4n::fs::PositionedFile::Open(picked, &error);
+    if (!file || !mh4n::fs::dump::FindNcch(*file, &ncch, &error)) {
+        Notice("That file is not a 3DS game (.3ds, .cci or .cxi), decrypted.", "Ese archivo no es un juego de 3DS (.3ds, .cci o .cxi), descifrado.");
+        return;
+    }
+    if (!hfhome::set_xx_path_in(hfopt::files_dir(), picked)) Notice("MH XX could not be saved.", "No se pudo guardar MH XX.");
+    else Log("MH XX chosen: " + picked);
 }
 
 bool IsTitle(const std::string& n) {
@@ -1715,11 +1733,12 @@ void SyncMods(const std::string& game_folder) {
             if (l.empty()) continue;
             any = true;
             const size_t tab = l.find('\t');
-            before[tab != std::string::npos ? l.substr(0, tab) : l] = tab != std::string::npos ? l.substr(tab + 1) : "";
+            const std::string key = tab != std::string::npos ? l.substr(0, tab) : l;
+            if (hfhome::sync_may_touch(key)) before[key] = tab != std::string::npos ? l.substr(tab + 1) : "";
         }
         if (!any)
             for (const fs::path& f : Kids(to, true))
-                if (Name(f)[0] != '.') before[Name(f)] = "";
+                if (hfhome::sync_may_touch(Name(f))) before[Name(f)] = "";  // (never Heavenfall's own mod: sync_may_touch)
     }
     std::map<std::string, fs::path> now;
     std::set<std::string> bare;
@@ -1728,7 +1747,7 @@ void SyncMods(const std::string& game_folder) {
         if (fs::path t = TitleIn(from, title); !t.empty()) now[title] = t;
         for (const fs::path& k : Kids(from, true)) {
             const std::string name = Name(k);
-            if (IsTitle(name) || name.empty() || name[0] == '.') continue;
+            if (IsTitle(name) || !hfhome::sync_may_touch(name)) continue;  // (a folder named like Heavenfall's own mod is not copied over it)
             fs::path src = TitleIn(k, title);
             if (src.empty()) src = ModRootIn(k, 0);
             if (src.empty() && !(src = FindGameFolders(k, 0)).empty()) bare.insert(name);
@@ -1736,7 +1755,7 @@ void SyncMods(const std::string& game_folder) {
         }
     }
     for (const auto& [name, sig] : before)  // (gone from there: gone from here)
-        if (!now.count(name) && !name.empty() && name[0] != '.' && name.find('/') == std::string::npos) {
+        if (!now.count(name) && hfhome::sync_may_touch(name)) {
             DeleteTree(to / P(name));
             Log("mods: " + name + " is gone from the game folder: removed");
         }
@@ -2022,6 +2041,16 @@ bool pc_files_action(const std::string& m) {
         PickFile(zip, 2, ImportProfile);
         return true;
     }
+    if (m == "showXxPick") {  // (the Heavenfall page's MH XX file: xx_path.txt, which the mod's update at each start reads)
+        static const SDL_DialogFileFilter xx[] = {{"MH XX (.3ds, .cci, .cxi)", "3ds;cci;cxi"}, {"All files", "*"}};
+        PickFile(xx, 2, ChooseXx);
+        return true;
+    }
+    if (m == "forgetXx") {
+        if (!hfhome::set_xx_path_in(hfopt::files_dir(), "")) Notice("MH XX could not be forgotten.", "No se pudo olvidar MH XX.");
+        else Log("MH XX forgotten");
+        return true;
+    }
     if (m == "showModFolderImport") {
         PickFolder([](const std::string& p) { ImportMod(p, true); });
         return true;
@@ -2134,6 +2163,9 @@ bool pc_save_undo_available() {
     return found;
 }
 
+// How long a mode with no window waits for the one who holds the run lock (a window starting, another mode)
+constexpr int kCliLockWaitMs = 3000;
+
 int pc_cli(int argc, char** argv, void (*find_paths)()) {
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
@@ -2141,16 +2173,16 @@ int pc_cli(int argc, char** argv, void (*find_paths)()) {
             CliLine(MH4U_APP_VERSION);
             return 0;
         }
-        if (arg == "--undo-import") {
+        if (arg == "--undo-import" || arg == "--import-save") {
+            const bool import = arg == "--import-save";
+            if (import && (i + 1 >= argc || argv[i + 1][0] == 0)) return CliError("--import-save needs the folder with the save", 2);
             find_paths();
             app_settings_init(pc_paths().home);
-            return CliUndoImport();
-        }
-        if (arg == "--import-save") {
-            if (i + 1 >= argc || argv[i + 1][0] == '\0') return CliError("--import-save needs the folder with the save", 2);
-            find_paths();
-            app_settings_init(pc_paths().home);
-            return CliImportSave(argv[i + 1]);
+            g_cli_language = hfhome::cli_language(settings_spanish()) ? 1 : 0;
+            hfhome::RunLock lock;  // (one program at a time: not while the window plays or another mode works)
+            if (!lock.take(pc_paths().home + "/heavenfall", kCliLockWaitMs))
+                return CliError(hfhome::running_text(Spanish()), hfhome::kExitRunning);
+            return import ? CliImportSave(argv[i + 1]) : CliUndoImport();
         }
     }
     return -1;

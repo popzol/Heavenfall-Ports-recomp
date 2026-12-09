@@ -3,9 +3,12 @@
 // next start, the player's own files untouched), a zip refused for each rule (a name leaving the folder, a link, two top
 // folders, a backslash, a drive, two names that are one file, a missing program file...), a new program that does not
 // answer --version with the tag (everything put back), an update cut short (the journal undone at the next start, even
-// with the exe gone, and only the program's own names), a refused rename tried again, the lock, offline. The new program's
+// with the exe gone, and never the player's own names), a refused rename tried again, the lock, offline; a file a later
+// release adds (unpacked, journalled, undone), a refused release remembered (not downloaded again), the screen closed
+// during the update (cancelled until the journal, never restarted after), a junction in a deleted folder. The new program's
 // `--version` is a stand-in that reads a VERSION= line from the file (the real program's answer is checked by the real run
 // of tools in P2.md). Plain C++20, no framework; Windows only. Build and run: app_native/pc/tests/run_selfupdate_tests.sh
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -58,6 +61,11 @@ static Tree Snapshot(const fs::path& dir) {
     return t;
 }
 static bool Has(const Tree& t, const std::string& name) { return t.count(name) != 0; }
+static const char* kRefusedRecord = ".refused_update.json";  // (a refused release, remembered)
+static Tree WithoutRecord(Tree t) {
+    t.erase(kRefusedRecord);
+    return t;
+}
 
 // ---- a zip, stored (no compression), with the attributes a test wants
 struct ZEntry {
@@ -243,7 +251,7 @@ static void refused(const fs::path& work, const char* what, const std::vector<ZE
     const pcself::Result res = pcself::update(Config(dir, "1.1.2"));
     if (res.kind != pcself::Kind::skipped) std::printf("  (%s was not refused)\n", what);
     CHECK(res.kind == pcself::Kind::skipped);
-    const Tree after = Snapshot(dir);
+    const Tree after = WithoutRecord(Snapshot(dir));
     if (after != before) std::printf("  (%s changed the folder)\n", what);
     CHECK(after == before);
 }
@@ -339,9 +347,9 @@ static void zipRules(const fs::path& work) {
         Release r;
         r.publish("v1.2.0", "this is not a zip, only text that is long enough to look like one", work);
         CHECK(pcself::update(Config(dir, "1.1.2")).kind == pcself::Kind::skipped);
-        CHECK(Snapshot(dir) == before);
+        CHECK(WithoutRecord(Snapshot(dir)) == before);
     }
-    {  // extra files the program does not know are left out, not refused
+    {  // the player's own names are left out, not refused; a name a later release adds is unpacked (laterRelease)
         const fs::path dir = work / "prog_extra";
         MakeProgram(dir, "1.1.2", "v1");
         Release r;
@@ -352,7 +360,7 @@ static void zipRules(const fs::path& work) {
         r.publish("v1.2.0", MakeZip(e), work);
         CHECK(pcself::update(Config(dir, "1.1.2")).kind == pcself::Kind::updated);
         Tree t = Snapshot(dir);
-        CHECK(t["mh4u-app.ini"] == "[Interface]\nLanguage=en\n" && t["user/mh4u.ini"] == "own" && !Has(t, "new_tool.exe"));
+        CHECK(t["mh4u-app.ini"] == "[Interface]\nLanguage=en\n" && t["user/mh4u.ini"] == "own" && t["new_tool.exe"] == "unknown");
     }
 }
 
@@ -425,8 +433,9 @@ static void newProgramFails(const fs::path& work) {
             CHECK(!LeftOvers(after));
             for (const auto& [name, data] : before) CHECK(after[name] == data);
         } else {
-            CHECK(after == before);
+            CHECK(WithoutRecord(after) == before);
         }
+        CHECK(Has(after, kRefusedRecord));  // (a release that does not answer as its tag is remembered)
     }
 }
 
@@ -567,6 +576,170 @@ static void lock(const fs::path& work) {
     CHECK(pcself::update(Config(dir, "1.1.2")).kind == pcself::Kind::skipped);
 }
 
+// A release a later program version needs more of: every name the zip check accepts is unpacked, journalled, and undone
+// with the rest (the audit's F4: the fixed list of today would have refused a new DLL for ever)
+static void laterRelease(const fs::path& work) {
+    const fs::path dir = work / "prog_later";
+    MakeProgram(dir, "1.1.2", "v1");
+    Spit(dir / "extra.dll", "extra v1");  // (a name only a later release knows, there already)
+    Release r;
+    auto e = ReleaseEntries("1.2.0", "v2");
+    e.push_back({"MH4UHeavenfallPC/extra.dll", "extra v2"});
+    e.push_back({"MH4UHeavenfallPC/second.dll", "second v2"});
+    e.push_back({"MH4UHeavenfallPC/data/", "", 0x41ED});
+    e.push_back({"MH4UHeavenfallPC/data/sub/table.bin", "table v2"});
+    e.push_back({"MH4UHeavenfallPC/user/evil.ini", "evil"});  // (the player's own: never)
+    e.push_back({"MH4UHeavenfallPC/game_folder.txt", "evil"});
+    e.push_back({"MH4UHeavenfallPC/.hidden", "evil"});
+    e.push_back({"MH4UHeavenfallPC/notes.old", "evil"});
+    r.publish("v1.2.0", MakeZip(e), work);
+    pcself::Config c = Config(dir, "1.1.2");
+    CHECK(pcself::update(c).kind == pcself::Kind::updated);
+    Tree t = Snapshot(dir);
+    CHECK(t["extra.dll"] == "extra v2" && t["second.dll"] == "second v2" && t["data/sub/table.bin"] == "table v2");
+    CHECK(t["extra.dll.old"] == "extra v1");
+    CHECK(!Has(t, "user/evil.ini") && t["game_folder.txt"] == "C:/game\n" && !Has(t, ".hidden") && !Has(t, "notes.old"));
+    CHECK(Has(t, ".update_done.json") && !Has(t, ".update_journal.json"));
+    // the next start deletes what the update moved aside, the later names' too
+    CHECK(!pcself::recover(c));
+    t = Snapshot(dir);
+    CHECK(!LeftOvers(t) && t["extra.dll"] == "extra v2" && !Has(t, ".update_done.json"));
+
+    // an update cut short with a name only a later release has: undone with the rest
+    MakeProgram(dir, "1.1.2", "v1");
+    Spit(dir / "extra.dll", "extra v1");
+    const Tree before = Snapshot(dir);
+    Spit(dir / ".update_journal.json",
+         "{\"format\": 1, \"from\": \"1.1.2\", \"to\": \"v1.2.0\", \"items\": [{\"name\": \"extra.dll\", \"had\": true}, "
+         "{\"name\": \"second.dll\", \"had\": false}, {\"name\": \"data\", \"had\": false}]}");
+    fs::rename(dir / "extra.dll", dir / "extra.dll.old");
+    Spit(dir / "extra.dll", "extra v2");
+    Spit(dir / "second.dll", "second v2");
+    Spit(dir / "data" / "table.bin", "table v2");
+    CHECK(!pcself::recover(c));
+    CHECK(Snapshot(dir) == before);
+}
+
+// A release the program refused is not downloaded again at every start, until another release is out (F6)
+static void refusedRemembered(const fs::path& work) {
+    const fs::path dir = work / "prog_remember";
+    MakeProgram(dir, "1.1.2", "v1");
+    Release r;
+    r.publish("v1.2.0", MakeZip(ReleaseEntries("1.2.0", "v2")), work);
+    const std::string zip_route = std::string("/github/") + REPO + "/releases/download/v1.2.0/" + ASSET;
+    g_lie = "9.9.9";  // (its exe answers another version)
+    CHECK(pcself::update(Config(dir, "1.1.2")).kind == pcself::Kind::skipped);
+    const int downloads = r.server.snapshot(zip_route).requests;
+    CHECK(downloads >= 1);
+    CHECK(Has(Snapshot(dir), kRefusedRecord));
+    g_lie.clear();
+    // the same release again: no request for the zip, the folder as it was
+    const Tree before = Snapshot(dir);
+    const pcself::Result again = pcself::update(Config(dir, "1.1.2"));
+    CHECK(again.kind == pcself::Kind::skipped);
+    CHECK(r.server.snapshot(zip_route).requests == downloads);
+    CHECK(Snapshot(dir) == before);
+    bool said = false;
+    for (const std::string& l : g_log) said |= l.find("refused before") != std::string::npos;
+    CHECK(said);
+    // the same tag with another file (the digest differs): tried
+    r.publish("v1.2.0", MakeZip(ReleaseEntries("1.2.0", "v3")), work);
+    CHECK(pcself::update(Config(dir, "1.1.2")).kind == pcself::Kind::updated);
+    CHECK(Slurp(dir / "SDL3.dll") == "SDL3.dll v3");
+    CHECK(!Has(Snapshot(dir), kRefusedRecord));  // (the record goes when the release is not the one refused)
+    // a zip refused for its names is remembered too, and a newer release is tried
+    MakeProgram(dir, "1.1.2", "v1");
+    auto bad = ReleaseEntries("1.2.0", "v2");
+    bad.push_back({"MH4UHeavenfallPC/../outside.txt", "x"});
+    r.publish("v1.3.0", MakeZip(bad), work);
+    const std::string bad_route = std::string("/github/") + REPO + "/releases/download/v1.3.0/" + ASSET;
+    CHECK(pcself::update(Config(dir, "1.1.2")).kind == pcself::Kind::skipped);
+    CHECK(pcself::update(Config(dir, "1.1.2")).kind == pcself::Kind::skipped);
+    CHECK(r.server.snapshot(bad_route).requests == 1);
+    r.publish("v1.4.0", MakeZip(ReleaseEntries("1.4.0", "v4")), work);
+    CHECK(pcself::update(Config(dir, "1.1.2")).kind == pcself::Kind::updated);
+    // a failure that is not the release's (the download cut off, offline) is not remembered
+    MakeProgram(dir, "1.1.2", "v1");
+    _putenv_s("MH4UHF_TEST_API", "http://127.0.0.1:1");
+    CHECK(pcself::update(Config(dir, "1.1.2")).kind == pcself::Kind::skipped);
+    CHECK(!Has(Snapshot(dir), kRefusedRecord));
+}
+
+// The start screen closed during the update (F3): cancelled until the journal is written, then finished and not restarted
+static void screenClosed(const fs::path& work) {
+    const fs::path dir = work / "prog_closed";
+    Release r;
+    r.publish("v1.2.0", MakeZip(ReleaseEntries("1.2.0", "v2")), work);
+    // closed while it downloads: nothing changes, nothing is left
+    {
+        MakeProgram(dir, "1.1.2", "v1");
+        const Tree before = Snapshot(dir);
+        std::atomic<bool> closed{false};
+        pcself::Config c = Config(dir, "1.1.2");
+        c.cancel = &closed;
+        c.progress = [&](const std::string&, int percent) {
+            if (percent >= 5) closed = true;
+        };
+        const pcself::Result res = pcself::update(c);
+        CHECK(res.kind == pcself::Kind::skipped && !res.restart);
+        CHECK(WithoutRecord(Snapshot(dir)) == before);
+        CHECK(!Has(Snapshot(dir), kRefusedRecord));  // (a closed screen is no refusal)
+    }
+    // closed while the files are unpacked and checked (60%): the same
+    {
+        MakeProgram(dir, "1.1.2", "v1");
+        const Tree before = Snapshot(dir);
+        std::atomic<bool> closed{false};
+        pcself::Config c = Config(dir, "1.1.2");
+        c.cancel = &closed;
+        c.progress = [&](const std::string&, int percent) {
+            if (percent >= 60) closed = true;
+        };
+        CHECK(pcself::update(c).kind == pcself::Kind::skipped);
+        CHECK(Snapshot(dir) == before);
+    }
+    // closed once the files are being put in place (80%, the journal written): it is finished, and not restarted
+    {
+        MakeProgram(dir, "1.1.2", "v1");
+        std::atomic<bool> closed{false};
+        pcself::Config c = Config(dir, "1.1.2");
+        c.cancel = &closed;
+        c.progress = [&](const std::string&, int percent) {
+            if (percent >= 80) closed = true;
+        };
+        const pcself::Result res = pcself::update(c);
+        CHECK(res.kind == pcself::Kind::updated && !res.restart);
+        CHECK(Slurp(dir / EXE) == ExeText("1.2.0") && Slurp(dir / "SDL3.dll") == "SDL3.dll v2");
+        CHECK(!Has(Snapshot(dir), ".update_journal.json"));
+    }
+    // not closed: restarted as before
+    {
+        MakeProgram(dir, "1.1.2", "v1");
+        const pcself::Result res = pcself::update(Config(dir, "1.1.2"));
+        CHECK(res.kind == pcself::Kind::updated && res.restart);
+    }
+}
+
+// A directory junction in a folder the program deletes is removed as a link: what it points to stays (libc++'s remove_all
+// may descend into it)
+static void junction(const fs::path& work) {
+    const fs::path dir = work / "prog_junction", outside = work / "junction_target";
+    MakeProgram(dir, "1.1.2", "v1");
+    Spit(outside / "keep.txt", "the player's own");
+    std::error_code ec;
+    fs::create_directories(dir / ".update_new", ec);
+    const std::string cmd = "cmd /c mklink /J \"" + (dir / ".update_new" / "link").make_preferred().string() + "\" \"" +
+                            fs::path(outside).make_preferred().string() + "\" > nul";
+    if (std::system(cmd.c_str()) != 0 || !fs::exists(dir / ".update_new" / "link" / "keep.txt")) {
+        std::printf("  (no junction could be made here: junction test skipped)\n");
+        return;
+    }
+    pcself::Config c = Config(dir, "1.1.2");
+    CHECK(!pcself::recover(c));  // (.update_new is deleted)
+    CHECK(!fs::exists(dir / ".update_new"));
+    CHECK(Slurp(outside / "keep.txt") == "the player's own");
+}
+
 int main(int argc, char** argv) {
     const fs::path work = argc > 1 ? fs::path(argv[1]) : fs::temp_directory_path() / "pc_selfupdate_work";
     std::error_code ec;
@@ -582,6 +755,10 @@ int main(int argc, char** argv) {
     cutShort(work);
     renames(work);
     lock(work);
+    laterRelease(work);
+    refusedRemembered(work);
+    screenClosed(work);
+    junction(work);
     std::printf(failures ? "pc_selfupdate_test: %d FAILED\n" : "pc_selfupdate_test: all passed\n", failures);
     return failures;
 }
