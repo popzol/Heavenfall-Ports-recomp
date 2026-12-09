@@ -895,11 +895,12 @@ void code_down(int code) {
 }
 
 // ---- the mouse: captured (relative mode) by a left click on the game's picture while a keyboard and a mouse are
-// connected, let go by Escape, the settings, a text being typed or the app going away. A click on the touch screen or on a
-// touch control is a tap there, as in 0.1.9.3 (SDL makes a finger of each left click: touch.cpp says where it landed), and
-// captures nothing. Its movement turns the camera (the port's hook where the game's camera takes it, else the C-stick by
-// its speed), its buttons and wheel press what [Keybinds] says, and while it is captured its clicks make no taps (the
-// hidden pointer's place is nobody's). A finger's own mouse events (SDL makes one of each touch) are never the mouse's
+// connected, let go by Escape (Android's: the PC's Escape opens the settings, as F1, pc/pc_input.h), freed while the
+// settings are open or a text is typed, let go as the app goes away. A click on the touch screen or on a touch control is
+// a tap there, as in 0.1.9.3 (SDL makes a finger of each left click: touch.cpp says where it landed), and captures nothing.
+// Its movement turns the camera (the port's hook where the game's camera takes it, else the C-stick by its speed), its
+// buttons and wheel press what [Keybinds] says, and while it is captured its clicks make no taps (the hidden pointer's
+// place is nobody's). A finger's own mouse events (SDL makes one of each touch) are never the mouse's
 bool g_mouse_grab = false;      // the player's choice: clicked in (true), or Escape, the app away (false)
 bool g_mouse_captured = false;  // relative mode on now
 bool g_mouse_refused = false;   // SDL refused relative mode: no capture this session
@@ -941,7 +942,11 @@ bool mouse_event(const SDL_Event& e) {
         if (weapon_tree_is_open()) return false;  // (1.0.2: a click on the Smithy's weapon tree is its finger, no capture)
 #endif
         if (picture && !ui_settings_open() && !typing() && controls_keyboard_mouse() && !g_mouse_refused && !g_mouse_grab) {
+#ifndef __ANDROID__
+            std::fprintf(stderr, "[input] capturing the mouse (a click on the game's picture; the settings, Esc or F1, free it)\n");
+#else
             std::fprintf(stderr, "[input] capturing the mouse (a click on the game's picture; Escape lets it go)\n");
+#endif
             g_mouse_grab = true;  // (the click that captures it presses nothing)
             return true;
         }
@@ -1070,6 +1075,11 @@ int key_code(std::string name) {
     for (const auto& k : KEY_NAMES)
         if (!SDL_strcasecmp(k.name, name.c_str())) return k.code;
     const SDL_Scancode sc = SDL_GetScancodeFromName(name.c_str());
+#ifndef __ANDROID__
+    // (the PC: Escape is the program's key - the settings, as F1 -, never a game button's: one a saved keybind still
+    // has, as B's earlier default "Space, Escape", reads as no key; the file keeps it until the player saves keybinds)
+    if (sc == SDL_SCANCODE_ESCAPE) return 0;
+#endif
     return sc != SDL_SCANCODE_UNKNOWN && !controls_key_name(sc).empty() ? static_cast<int>(sc) : 0;
 }
 void parse_keys(const std::string& text, int out[kBindKeys]) {
@@ -1255,7 +1265,8 @@ bool controls_event(const SDL_Event& e) {
     case SDL_EVENT_KEY_UP:
         if (!e.key.repeat)
             std::fprintf(stderr, "[Info] App: key %s %s\n", SDL_GetScancodeName(e.key.scancode), e.key.down ? "down" : "up");
-        // (Escape with the mouse captured lets it go, and is no B then)
+        // (Escape with the mouse captured lets it go, and is no B then. The PC's Escape comes here only when something
+        // open took it first - pc/pc_input.h pc_settings_key -, and the mouse is free then)
         if (e.key.down && !e.key.repeat && e.key.scancode == SDL_SCANCODE_ESCAPE && g_mouse_captured) {
             mouse_let_go("Escape");
             return true;
@@ -1597,7 +1608,11 @@ Keybinds controls_default_binds() {
     set(BIND_CAM_UP, {SDL_SCANCODE_I}), set(BIND_CAM_DOWN, {SDL_SCANCODE_K});
     set(BIND_CAM_LEFT, {SDL_SCANCODE_J}), set(BIND_CAM_RIGHT, {SDL_SCANCODE_L});
     set(BIND_A, {SDL_SCANCODE_O, SDL_SCANCODE_F, kKeyMouse + SDL_BUTTON_RIGHT});
+#ifdef __ANDROID__
     set(BIND_B, {SDL_SCANCODE_SPACE, SDL_SCANCODE_ESCAPE});
+#else
+    set(BIND_B, {SDL_SCANCODE_SPACE});  // (the PC's Escape opens the settings, as F1: pc/pc_input.h pc_settings_key)
+#endif
     set(BIND_X, {SDL_SCANCODE_U, SDL_SCANCODE_X, kKeyMouse + SDL_BUTTON_LEFT});
     set(BIND_Y, {SDL_SCANCODE_R, SDL_SCANCODE_Y, kKeyMouse + SDL_BUTTON_MIDDLE});
     set(BIND_L, {SDL_SCANCODE_Q}), set(BIND_R, {SDL_SCANCODE_E});

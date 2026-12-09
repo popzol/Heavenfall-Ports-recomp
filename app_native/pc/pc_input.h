@@ -7,6 +7,8 @@
 //     List of the controls): the keyboard and the mouse, a controller, the touch screen; F2, Esc, a click or a
 //     controller's B hides it, and the game waits meanwhile, playing alone
 //   - a line at the first starts that says where the settings and the list are
+//   - the settings' keys: F1 opens and closes them; Escape opens them as F1 does, unless something open takes it first
+//     (pc_escape.h: the menu's Back, the list, the editor, a text; the weapon tree and the town's list close first)
 // Everything here runs on the main thread.
 #pragma once
 #include <SDL3/SDL.h>
@@ -18,6 +20,10 @@
 
 // controls.cpp: a key or mouse button on one of the PC's keybinds went down (not while typing, nor in the settings)
 void pc_bind_pressed(int bind);
+// pc_main.cpp's event loop, first of all: F1 and Escape going down (no repeat). F1: the settings open, or close (the chat
+// window afloat: the menu in its place). Escape: the settings open as with F1, the Smithy's weapon tree or the town's
+// list closes, or nothing (pc_escape.h: something open takes it). True: the key was taken here, it goes nowhere else
+bool pc_settings_key(const SDL_Event& e);
 // ui.cpp's ui_event, first: the list's own events while it shows (true: taken)
 bool pc_input_event(const SDL_Event& e);
 // ui.cpp's ui_frame, in ImGui's frame, over the touch controls and under the settings: the list, the first starts' line

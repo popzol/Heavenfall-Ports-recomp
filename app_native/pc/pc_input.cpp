@@ -14,13 +14,16 @@
 
 #include "app_settings.h"
 #include "controls.h"
+#include "game_keyboard.h"
 #include "hooks.h"
+#include "pc_escape.h"
 #include "pc_net.h"
 #include "imgui.h"
 #include "quick_items.h"
 #include "settings_panel.h"
 #include "town.h"
 #include "ui.h"
+#include "weapon_tree_ui.h"
 
 namespace {
 
@@ -160,7 +163,7 @@ std::vector<Line> keyboard_lines() {
         const std::string chat = app_setting("Controls", "ChatKey", "/");
         if (!chat.empty()) row(L("Chat", "Chat"), pc_chat_key_label(chat, settings_spanish()));
     }
-    row(L("Settings", "Opciones"), "F1");
+    row(L("Settings", "Opciones"), L("Esc or F1", "Esc o F1"));
     row(L("Full screen", "Pantalla completa"), "F11, Alt+Enter");
     row(L("This list", "Esta lista"), keys_of(b, BIND_HELP));
     return v;
@@ -183,7 +186,7 @@ std::vector<Line> other_lines() {
                       "Un mando que el juego lee mal: Opciones, Controles, Mando, Mapear un mando."), ""});
     v.push_back({1, L("The mouse", "El ratón"), ""});
     row(L("A click on the game", "Un clic en el juego"), L("the mouse turns the camera", "el ratón gira la cámara"));
-    row(L("Esc", "Esc"), L("lets the mouse go", "suelta el ratón"));
+    row(L("Esc or F1", "Esc o F1"), L("the settings, with the mouse free", "las opciones, con el ratón libre"));
     row(L("A click on the touch screen", "Un clic en la pantalla táctil"), L("a tap there", "un toque ahí"));
     row(L("A click on the quick items", "Un clic en los objetos rápidos"), L("uses that item", "usa ese objeto"));
     v.push_back({1, L("Your own", "A tu gusto"), ""});
@@ -330,6 +333,41 @@ bool pc_input_event(const SDL_Event& e) {
     }
 }
 
+bool pc_settings_key(const SDL_Event& e) {
+    if (e.type != SDL_EVENT_KEY_DOWN || e.key.repeat) return false;
+    const bool f1 = e.key.scancode == SDL_SCANCODE_F1;
+    if (!f1 && e.key.scancode != SDL_SCANCODE_ESCAPE) return false;
+    pc_escape::Does does = pc_escape::Does::Settings;
+    if (!f1) {
+        pc_escape::Open open;
+        open.menu = ui_menu_up();
+        open.thanks = settings_panel_thanks_open();
+        open.help = g_help;
+        open.editor = touch_editing();
+        SDL_Window* focus = SDL_GetKeyboardFocus();
+        open.text = game_keyboard_showing() || (focus != nullptr && SDL_TextInputActive(focus));
+        open.weapon_tree = weapon_tree_is_open();
+        open.town = town_busy();
+        does = pc_escape::route(open);
+    }
+    if (does == pc_escape::Does::Pass) return false;
+    controls_shortcut_used();  // (a modifier held with it is a shortcut's: no tap of its keybind, controls.cpp)
+    if (does == pc_escape::Does::WeaponTree) {
+        std::fprintf(stderr, "[input] Esc: the weapon tree closes\n");
+        weapon_tree_back();
+    } else if (does == pc_escape::Does::Town) {
+        std::fprintf(stderr, "[input] Esc: the town's list or large touch screen closes\n");
+        town_back();
+    } else if (!ui_settings_open() || settings_panel_chat_floating()) {
+        // (the settings, the same for both keys; 1.0.2: the chat window afloat: the menu in its place, ui_open_settings)
+        if (!f1) std::fprintf(stderr, "[input] Esc: the settings, as F1\n");
+        ui_open_settings();
+    } else {
+        settings_panel_request_close();  // (F1 again closes them; Escape is the open menu's Back, never here)
+    }
+    return true;
+}
+
 void pc_input_frame(int, int) {
     // (the first starts: where the settings and this list are, for a few seconds; none with [Interface] StartMessages off)
     static bool said = false;
@@ -339,8 +377,8 @@ void pc_input_frame(int, int) {
         if (seen < 3 && app_setting_bool("Interface", "StartMessages", true)) {
             app_setting_set_int("Interface", "PcHintsShown", seen + 1);
             app_settings_save();
-            settings_panel_notice("F1: the settings. F2: the list of the controls. A click on the game: the mouse turns the camera (Esc lets it go).",
-                                  "F1: las opciones. F2: la lista de los controles. Un clic en el juego: el ratón gira la cámara (Esc lo suelta).",
+            settings_panel_notice("Esc or F1: the settings. F2: the list of the controls. A click on the game: the mouse turns the camera.",
+                                  "Esc o F1: las opciones. F2: la lista de los controles. Un clic en el juego: el ratón gira la cámara.",
                                   10);
         }
     }
@@ -450,7 +488,7 @@ bool pc_glyph(ImDrawList* dl, ImFont* font, ImVec2 c, float size, int glyph, con
         static const int binds[] = {BIND_A, BIND_B, BIND_X, BIND_Y, BIND_L, BIND_R};
         const int bind = binds[std::clamp(glyph, 0, 5)];
         // (a key's, not the mouse's - the mouse's A is the weapon's -, the shortest name, the later of two as short: F of
-        // O and F, Esc of Space and Esc, as they fit the glyph's place)
+        // O and F, as they fit the glyph's place; B's Space alone, the PC's Escape being the settings')
         for (int k = 0; k < kBindKeys; k++)
             if (b.keys[bind][k] > 0 && b.keys[bind][k] < SDL_SCANCODE_COUNT) {
                 const std::string n = key_label(b.keys[bind][k]);
