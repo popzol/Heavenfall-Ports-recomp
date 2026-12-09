@@ -77,6 +77,7 @@
 #include "yield_table.h"  // heavenfall: the app's settings that yield to Heavenfall's code mod
 #include "heavenfall_options.h"  // heavenfall (A16): Heavenfall's options file and the installed variant
 #include "heavenfall_modset.h"  // heavenfall: Mod Settings in the app (the rows file, the files beside the save)
+#include "hf_hd_pictures.h"  // heavenfall: the mod's own HD pictures in the packs
 #include "ui.h"
 #include "gpu/queue/queue_gpu.h"
 #include "input_live/live_input.h"
@@ -767,6 +768,12 @@ int main(int argc, char* argv[]) {
             // (B434: the letters' page from a pack made on the game's update, mh4n gpu/native/hf_hd_recut.h)
             if (FileExists(dir + "/hd_font.json") && !std::getenv("MH4N_HD_RECUT")) {
                 setenv("MH4N_HD_RECUT", (dir + "/hd_font.json").c_str(), 1);
+            }
+            // (the mod's own HD pictures in each pack, as the PC installer writes them: hf_hd_pictures.h)
+            if (const char* packs = std::getenv("MH4N_TEXTURE_PACKS")) {
+                const hfhd::Outcome hd = hfhd::Refresh(dir, packs);
+                if (hd.map && hd.packs) Logf("%s", hd.Line().c_str());
+                for (const std::string& note : hd.notes) Logf("the mod's HD pictures: %s", note.c_str());
             }
         }
         hfms::paths().save_root = save_folder.empty() ? user : save_folder;

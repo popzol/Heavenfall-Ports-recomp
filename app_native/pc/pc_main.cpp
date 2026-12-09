@@ -83,6 +83,7 @@
 // app's settings that yield to its code mod
 #include "heavenfall_modset.h"
 #include "heavenfall_options.h"
+#include "hf_hd_pictures.h"
 #include "pc_builder.h"
 #include "pc_home.h"
 #include "yield_table.h"
@@ -1496,6 +1497,11 @@ int main(int argc, char* argv[]) {
             while (!dir.empty() && (dir.back() == '/' || dir.back() == '\\')) dir.pop_back();
             hfms::paths().mod_dir = dir;
             if (Exists(dir + "/hd_font.json")) SetEnv("MH4N_HD_RECUT", dir + "/hd_font.json", false);  // (B434)
+            // the mod's own HD pictures in each pack, as the installer writes them (hf_hd_pictures.h): after an update
+            // the program made by itself, a texture the new release adds or changes has its picture too
+            const hfhd::Outcome hd = hfhd::Refresh(dir, Env("MH4N_TEXTURE_PACKS"));
+            if (hd.map && hd.packs) Logf("%s", hd.Line().c_str());
+            for (const std::string& note : hd.notes) Logf("the mod's HD pictures: %s", note.c_str());
         }
         hfms::paths().save_root = g_paths.save_folder;
         // END heavenfall

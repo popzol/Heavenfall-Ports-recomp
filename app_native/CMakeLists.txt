@@ -29,6 +29,13 @@ target_sources(main PRIVATE heavenfall_modset_live.cpp)
 # BEGIN heavenfall (1.1.2): the app's own part of the report at a stop (hf_crash_report.h)
 target_sources(main PRIVATE hf_crash_report.cpp)
 # END heavenfall
+# BEGIN heavenfall: the mod's own HD pictures written into the packs at each start (hf_hd_pictures.h: Heavenfall's JSON
+# reader, LodePNG as the renderer links it)
+set(HF_HD_SRC hf_hd_pictures.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../heavenfall/c/json.c)
+target_sources(main PRIVATE ${HF_HD_SRC})
+set_property(SOURCE ${HF_HD_SRC} APPEND PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/../heavenfall/c
+             ${MH4N_DIR}/native/third_party/png)
+# END heavenfall
 # The port's chat (chat/, the same files as MHGU's runtime/chat; chat_app.cpp is this app's side of it): its keys and
 # signatures with libsecp256k1 (third_party/secp256k1, MIT), its relays through the system's TLS (the app's ChatSocket)
 set(CHAT_SRC chat/chat.cpp chat/chat_crypto.cpp chat/chat_json.cpp chat/chat_text.cpp chat/chat_overlay.cpp
