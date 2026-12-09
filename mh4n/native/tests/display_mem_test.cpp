@@ -5,13 +5,19 @@
 // at VBlank(0). Synthetic data only; no game files.
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "display_mem/display_mem.h"
+#include "gpu/native/scaled_screens.h"
+#include "gpu_null/null_gpu.h"
 #include "mh4n/clock.h"
+#include "mh4n/gpu.h"
+#include "mh4n/pacing_trace.h"
 #include "mh4n/log.h"
 #include "mh4n/memory.h"
 #include "mh4n/options.h"
@@ -287,3 +293,121 @@ TEST_CASE("display_mem: the top screen is as wide as the hooks' rows say") {
     CHECK(frame.bottom->width == 320);
 }
 #endif
+
+// ---- B521: the screens read back through the CPU (a renderer above 1x whose pictures the app cannot share) ----
+
+namespace {
+
+// A host with VRAM only (the null GPU's framebuffers are there).
+struct VramHost final : gpu::Host {
+    std::vector<u8> vram = std::vector<u8>(kVramSize);
+    u8* PhysicalPointer(u32 paddr, u32 size) override {
+        return paddr >= kVramPaddr && paddr - kVramPaddr + u64{size} <= kVramSize ? vram.data() + (paddr - kVramPaddr)
+                                                                                 : nullptr;
+    }
+    std::optional<u32> VirtualToPhysical(u32 vaddr) override { return vaddr; }
+    void SignalInterrupt(gpu::Interrupt, u64) override {}
+    void Post(std::function<void()> work) override { work(); }
+};
+
+// The null GPU with a renderer's pictures at 2x of the top screen's framebuffer: each picture a number (`sequence`),
+// each read counted (the whole picture copied, as the native renderer's ReadScaledScreen does).
+struct ScaledNullGpu final : gpu::Gpu, gpu::ScaledScreens {
+    explicit ScaledNullGpu(gpu::Host& host) : inner(host) {}
+    gpu::null::NullGpu inner;
+    u32 address = kTopDefault;
+    u64 sequence = 1;
+    int reads = 0;
+
+    void Execute(const gpu::GxCommand& command) override { inner.Execute(command); }
+    void WriteReg(u32 addr, u32 value) override { inner.WriteReg(addr, value); }
+    u32 ReadReg(u32 addr) override { return inner.ReadReg(addr); }
+    void SetBufferSwap(u32 screen, const gpu::FrameBufferInfo& info) override { inner.SetBufferSwap(screen, info); }
+    void SetColorFill(u32 fill) override { inner.SetColorFill(fill); }
+    void FlushRegion(u32 vaddr, u32 size) override { inner.FlushRegion(vaddr, size); }
+    void InvalidateRegion(u32 vaddr, u32 size) override { inner.InvalidateRegion(vaddr, size); }
+    void VBlank(u32 screen) override { inner.VBlank(screen); }
+
+    u32 ScreenScale() const override { return 2; }
+    bool HasScreens() const override { return true; }
+    ScreenRead ReadScaledScreen(u32 paddr, u32 format, u32 stride, u32 rows, std::vector<u8>& rgba, bool,
+                                u64* seq) override {
+        if (paddr != address) return ScreenRead::None;
+        ++reads;
+        const u32 bpp = format == 0 ? 4 : format == 1 ? 3 : 2;
+        rgba.resize(static_cast<std::size_t>(rows) * 2 * (stride / bpp) * 2 * 4);
+        std::fill(rgba.begin(), rgba.end(), static_cast<u8>(sequence));
+        if (seq != nullptr) *seq = sequence;
+        return ScreenRead::Ready;
+    }
+    u64 ScaledScreenSequence(u32 paddr, u32, u32, u32) override { return paddr == address ? sequence : 0; }
+    void PrepareMemory(u32, u32) override {}
+};
+
+struct ScaledFixture {
+    VramHost host;
+    ScaledNullGpu* gpu = nullptr;
+    std::unique_ptr<display_mem::DisplayMemGpu> display;
+    Collector sink;
+    ScaledFixture() {
+        SetLogFilter(LogFilter(LogLevel::Error));
+        auto inner = std::make_unique<ScaledNullGpu>(host);
+        gpu = inner.get();
+        display = std::make_unique<display_mem::DisplayMemGpu>(host, std::move(inner));
+        display->AddScreenSink(&sink);
+    }
+    ~ScaledFixture() {
+        display->RemoveScreenSink(&sink);
+        pacing::g_display_period_ns.store(0);
+        SetLogFilter(LogFilter(LogLevel::Info));
+    }
+    const present::ScreenImage& Top() {
+        display->VBlank(0);
+        REQUIRE(!sink.frames.empty());
+        REQUIRE(sink.frames.back().top.has_value());
+        return *sink.frames.back().top;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("display_mem: a picture read back is read once, the VBlanks that show it again publish it unread") {
+    // (B521: "No limit"'s VBlank runs at 1000 Hz, and a 10 MB read at every one held the renderer's thread, and the game
+    // behind it, to a few frames a second)
+    ScaledFixture f;
+    const present::ScreenImage first = f.Top();
+    CHECK(first.width == 800);
+    CHECK(first.height == 480);
+    CHECK(f.gpu->reads == 1);
+    for (int i = 0; i < 59; ++i) {
+        CHECK(f.Top().pixels == first.pixels);
+    }
+    CHECK(f.gpu->reads == 1);
+    f.gpu->sequence = 2;  // the next picture
+    const present::ScreenImage second = f.Top();
+    CHECK(f.gpu->reads == 2);
+    CHECK((*second.pixels)[0] == 2);
+}
+
+TEST_CASE("display_mem: a new picture read back waits for the display's next vsync, and reuses a buffer nobody holds") {
+    ScaledFixture f;
+    f.Top();
+    REQUIRE(f.gpu->reads == 1);
+    pacing::g_display_period_ns.store(1'000'000'000);  // (a vsync a second: the next one is far)
+    f.gpu->sequence = 2;
+    CHECK((*f.Top().pixels)[0] == 1);  // the last picture again, unread
+    CHECK(f.gpu->reads == 1);
+    pacing::g_display_period_ns.store(0);  // (no vsync known: every new picture is read)
+    CHECK((*f.Top().pixels)[0] == 2);
+    CHECK(f.gpu->reads == 2);
+    // Once neither the sink nor the display holds a picture's buffer, a read goes into it: no allocation a read.
+    std::vector<const u8*> seen;
+    for (u64 n = 3; n < 9; ++n) {
+        f.gpu->sequence = n;
+        seen.push_back(f.Top().pixels->data());
+        f.sink.frames.clear();
+    }
+    CHECK(f.gpu->reads == 8);
+    std::sort(seen.begin(), seen.end());
+    CHECK(std::unique(seen.begin(), seen.end()) - seen.begin() <= 3);
+}

@@ -115,7 +115,7 @@ struct TargetLayout {
 struct Win32SharedMemory {
     void* handle = nullptr;     // a HANDLE
     u64 size = 0;               // the allocation's size in bytes
-    u32 width = 0, height = 0;  // the image: R8G8B8A8, optimal tiling, one level
+    u32 width = 0, height = 0;  // the image: R8G8B8A8, one level, in the tiling `linear` says
     bool dedicated = true;      // a dedicated allocation (GL_DEDICATED_MEMORY_OBJECT_EXT)
     bool linear = false;        // linear tiling (GL_TEXTURE_TILING_EXT GL_LINEAR_TILING_EXT), else optimal
     u8 device_uuid[16] = {};
@@ -315,6 +315,7 @@ namespace detail {
 struct ShowFlags {
     std::atomic<bool> shared_refused{false};
     std::atomic<bool> cannot_draw{false};
+    std::atomic<bool> optimal_tiling{false};
 };
 inline ShowFlags& Flags() {
     static ShowFlags* flags = new ShowFlags;  // (never destroyed, as the backend's slot below)
@@ -331,6 +332,17 @@ inline void SetSharedPicturesRefused(bool refused) {
 }
 inline bool SharedPicturesRefused() {
     return detail::Flags().shared_refused.load(std::memory_order_relaxed);
+}
+
+// The app's side refused a shared picture in linear tiling (Win32SharedMemory::linear; its OpenGL would not import it):
+// the renderer makes its shared buffers again in optimal tiling from its next screen on, before the app gives up on
+// shared pictures (B521). Set by the app (any thread; false again when a run starts), read by the renderer on its own
+// thread.
+inline void SetSharedOptimalTiling(bool optimal) {
+    detail::Flags().optimal_tiling.store(optimal, std::memory_order_relaxed);
+}
+inline bool SharedOptimalTiling() {
+    return detail::Flags().optimal_tiling.load(std::memory_order_relaxed);
 }
 
 // The renderer's check right after it made its device failed: the driver refused the pipelines it built through the

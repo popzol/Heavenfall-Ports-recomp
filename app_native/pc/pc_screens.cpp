@@ -9,7 +9,9 @@
 // renderer's GPU has finished it (SharedPicture::Ready: Windows has no sync files, the main loop looks again each pass,
 // pc_screens_poll), and let go, so that the renderer can draw into its buffer again, once the GL work that read it has
 // finished (a GL fence). The pixels' form (the renderer reads the screens back) is the fallback: an SDL texture of the
-// view's own, as before. The renderer's render targets themselves are not shared on PC: the app sets
+// view's own, as before. B521: a buffer in linear tiling refused by this OpenGL (NVIDIA's, a top screen's) makes the
+// renderer use optimal tiling (present::SetSharedOptimalTiling) before the screens come as pixels. The renderer's render
+// targets themselves are not shared on PC: the app sets
 // MH4N_TARGET_SCREENS=0 (the renderer draws the top screen upright, as the touch screen; a copy that costs a desktop GPU
 // next to nothing).
 //
@@ -48,6 +50,9 @@ bool g_gl = false;          // SDL's OpenGL renderer, the functions loaded
 bool g_available = false;   // the renderer's buffers can be imported here
 bool g_refused = false;     // ... and were refused: the screens come as pixels
 bool g_uuid_checked = false;
+bool g_optimal_asked = false;  // a linear buffer was refused: the renderer asked for optimal tiling (B521)
+unsigned g_linear_after = 0;   // linear buffers refused since (the ones made before the renderer switched)
+bool g_pending_second_chance = false;  // the last refusal waits for the optimal buffers (Show does not give up yet)
 unsigned g_refusals = 0;
 int g_upscale = 0;          // 0 smooth, 1 sharp pixels, 2 nearest
 
@@ -390,9 +395,22 @@ Import* ImportOf(const SharedPicture& picture) {
         glActiveTexture(static_cast<GLenum>(active));
     }
     if (error != GL_NO_ERROR) {
-        Refusal("[Error] App: a screen buffer's import into GL failed (0x%x, %dx%d, %llu bytes)\n", error, im.width,
-                im.height, static_cast<unsigned long long>(m->size));
+        Refusal("[Error] App: a screen buffer's import into GL failed (0x%x, %dx%d, %s tiling, %llu bytes)\n", error,
+                im.width, im.height, m->linear ? "linear" : "optimal", static_cast<unsigned long long>(m->size));
         DropImport(im);
+        // B521: a buffer in linear tiling refused (this OpenGL lays out a linear texture's rows otherwise): the renderer
+        // makes its buffers in optimal tiling from its next screen on, and the screens come as pixels only if those are
+        // refused too (or the renderer's linear ones go on coming for long)
+        if (m->linear && !g_optimal_asked) {
+            g_optimal_asked = true;
+            mh4n::present::SetSharedOptimalTiling(true);
+            std::fprintf(stderr, "[Warning] App: the renderer asked for its screen buffers in optimal tiling\n");
+            g_pending_second_chance = true;
+        } else if (m->linear && g_optimal_asked && ++g_linear_after < 240) {
+            g_pending_second_chance = true;
+        } else {
+            g_pending_second_chance = false;
+        }
         return nullptr;
     }
     if (g_imports.empty())
@@ -485,9 +503,10 @@ bool Show(SharedScreenView& view, const std::shared_ptr<const SharedPicture>& pi
         return ShowFinishedPending(view);
     }
     if (newest) DropPending(view, view.pending_count);
+    g_pending_second_chance = false;
     Import* import = ImportOf(*picture);
     if (import == nullptr || import->name == 0) {
-        if (!view.shown_shared) RefuseShared();
+        if (!view.shown_shared && !g_pending_second_chance) RefuseShared();
         return false;
     }
     Retire(std::move(view.picture));
@@ -597,9 +616,10 @@ bool DrawTexture(SDL_Renderer* r, const SharedScreenView& view, const SDL_FRect&
 bool shared_screens_init(SDL_Renderer* renderer) {
     g_renderer = renderer;
     g_window = SDL_GetRenderWindow(renderer);
-    g_available = g_refused = g_uuid_checked = false;
-    g_refusals = 0;
+    g_available = g_refused = g_uuid_checked = g_optimal_asked = false;
+    g_refusals = g_linear_after = 0;
     mh4n::present::SetSharedPicturesRefused(false);
+    mh4n::present::SetSharedOptimalTiling(false);
     const char* name = SDL_GetRendererName(renderer);
     g_gl = name != nullptr && !std::strcmp(name, "opengl");
     if (!g_gl) {

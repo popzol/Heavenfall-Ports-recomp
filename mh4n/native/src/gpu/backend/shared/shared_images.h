@@ -71,11 +71,15 @@ class SharedImages {
 public:
     struct Impl;
     // Null when the device cannot share images (not Android, a missing extension, the format refused); `why` says.
-    static std::unique_ptr<SharedImages> Create(const std::shared_ptr<Backend>& backend, std::string* why);
+    // `optimal` (Windows): optimal tiling even where linear tiling can be drawn into (the reader refused a linear one).
+    static std::unique_ptr<SharedImages> Create(const std::shared_ptr<Backend>& backend, std::string* why,
+                                                bool optimal = false);
     explicit SharedImages(std::unique_ptr<Impl> impl);
     ~SharedImages();
 
     Result<std::shared_ptr<SharedImage>> Make(u32 width, u32 height);
+    // Linear tiling (Windows); false elsewhere.
+    bool Linear() const;
     // Raw barriers into `recorder` (no pass open): the image back from the other API before it is drawn into again,
     // and handed to it after the last write of a picture.
     void Acquire(Recorder& recorder, SharedImage& image);

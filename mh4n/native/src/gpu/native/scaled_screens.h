@@ -73,6 +73,12 @@ public:
     // (when not null) gets the picture's place in the order the transfers ran (it only grows).
     virtual ScreenRead ReadScaledScreen(u32 paddr, u32 format, u32 stride, u32 rows, std::vector<u8>& rgba, bool wait,
                                         u64* sequence = nullptr) = 0;
+    // The `sequence` ReadScaledScreen would give for that framebuffer's picture, with nothing read (the display skips
+    // a picture it has already published: B521); 0 when there is no picture it could read.
+    virtual u64 ScaledScreenSequence(u32 paddr, u32 format, u32 stride, u32 rows) {
+        (void)paddr, (void)format, (void)stride, (void)rows;
+        return 0;
+    }
 
     // Guest memory [paddr, paddr + size) is about to be read: a framebuffer still owed there is written first.
     virtual void PrepareMemory(u32 paddr, u32 size) = 0;

@@ -1240,6 +1240,23 @@ public:
     u32 ScreenScale() const override { return scale_; }
     bool HasScreens() const override { return scale_ > 1 || async_; }
 
+    u64 ScaledScreenSequence(u32 paddr, u32 format, u32 stride, u32 rows) override {
+        if (!HasScreens() || !renderer_ready_) {
+            return 0;
+        }
+        for (const ScaledScreen& s : scaled_screens_) {
+            if (!s.valid || s.address != paddr) {
+                continue;
+            }
+            if (s.format != format || stride != s.width * gx::BytesPerPixel(format) || rows == 0 || rows > s.height ||
+                s.picture != nullptr || s.readback == nullptr) {
+                return 0;
+            }
+            return s.ready;
+        }
+        return 0;
+    }
+
     ScreenRead ReadScaledScreen(u32 paddr, u32 format, u32 stride, u32 rows, std::vector<u8>& rgba, bool wait,
                                 u64* sequence) override {
         if (!HasScreens() || !renderer_ready_) {
@@ -1470,6 +1487,21 @@ public:
     SharedSlot* TakeSharedSlot(u32 width, u32 height) {
         if (EnsureShared() == nullptr) {
             return nullptr;
+        }
+        if (shared_->Linear() && present::SharedOptimalTiling()) {
+            // B521: the app's OpenGL refused a buffer in linear tiling: the pool made again in optimal tiling (the
+            // pictures still held keep their buffers until they go)
+            for (const auto& slot : shared_slots_) {
+                backend_->Retire(slot->image, last_submit_);
+            }
+            shared_slots_.clear();
+            std::string why;
+            shared_ = rhi::SharedImages::Create(backend_, &why, /*optimal=*/true);
+            MH4N_LOG(Info, kLog, "the app asked for the shared buffers in optimal tiling: {}",
+                     shared_ != nullptr ? "made so from now on" : "impossible (" + why + "): read back from now on");
+            if (shared_ == nullptr) {
+                return nullptr;
+            }
         }
         constexpr size_t kMaxPerSize = 8, kMaxSlots = 16;
         size_t same_size = 0;

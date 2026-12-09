@@ -522,7 +522,21 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildScaledScreen(u32 screen)
     result.height = stride / bpp * scale_;
     LastScaled& last = last_scaled_[screen];
     const bool last_fits = last.image && last.image->width == result.width && last.image->height == result.height;
-    auto pixels = std::make_shared<std::vector<u8>>();
+    // B521: each read is the whole picture through the CPU (10 MB at 5x), and the window shows a picture a vsync of the
+    // display at most: a picture already published is not read again, and while the display's vsync is known a new one
+    // waits for the next vsync's time (the VBlank runs at up to 1000 Hz: a read at every VBlank held the renderer's
+    // thread, and the game behind it, to a few frames a second)
+    if (last_fits) {
+        const u64 known = scaled_->ScaledScreenSequence(address, format, stride, rows);
+        if (known != 0 && known == last.sequence) {
+            return last.image;
+        }
+        const u64 period = pacing::g_display_period_ns.load(std::memory_order_relaxed);
+        if (period != 0 && pacing::NowNs() - last.read_ns < period - period / 8) {
+            return last.image;
+        }
+    }
+    std::shared_ptr<std::vector<u8>> pixels = SparePixels(last);
     u64 sequence = 0;
     using Read = gpu::ScaledScreens::ScreenRead;
     Read read = scaled_->ReadScaledScreen(address, format, stride, rows, *pixels, /*wait=*/false, &sequence);
@@ -551,7 +565,23 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildScaledScreen(u32 screen)
     last.image = result;
     last.sequence = sequence;
     last.made = next_sequence_;
+    last.read_ns = pacing::NowNs();
     return result;
+}
+
+std::shared_ptr<std::vector<u8>> DisplayMemGpu::SparePixels(LastScaled& last) {
+    // (a buffer of the screen's own that nobody else holds any more: the last picture's, the window's, the one in flight
+    // keep theirs; a read into it changes no size, so nothing is allocated or cleared)
+    for (std::shared_ptr<std::vector<u8>>& spare : last.spares) {
+        if (spare != nullptr && spare.use_count() == 1) {
+            return spare;
+        }
+    }
+    auto made = std::make_shared<std::vector<u8>>();
+    if (last.spares.size() < kSparePixels) {
+        last.spares.push_back(made);
+    }
+    return made;
 }
 
 std::optional<present::ScreenImage> DisplayMemGpu::BuildSharedScreen(u32 screen) {

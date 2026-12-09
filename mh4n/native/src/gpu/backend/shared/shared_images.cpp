@@ -131,6 +131,7 @@ struct SharedImages::Impl {
     bool dedicated_only = false;
     VkImageTiling tiling = VK_IMAGE_TILING_OPTIMAL;
     u8 device_uuid[16] = {}, driver_uuid[16] = {};
+    int made_logs = 0;  // (Make's lines: the first few)
 #endif
     PFN_vkGetFenceFdKHR get_fence_fd = nullptr;
     VkFence fence = VK_NULL_HANDLE;  // exportable as a sync file; reset by every export
@@ -146,16 +147,20 @@ struct SharedImages::Impl {
 SharedImages::SharedImages(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 SharedImages::~SharedImages() = default;
 
-std::unique_ptr<SharedImages> SharedImages::Create(const std::shared_ptr<Backend>& backend, std::string* why) {
+std::unique_ptr<SharedImages> SharedImages::Create(const std::shared_ptr<Backend>& backend, std::string* why,
+                                                   bool optimal) {
     const auto fail = [&](std::string text) -> std::unique_ptr<SharedImages> {
         if (why != nullptr) *why = std::move(text);
         return nullptr;
     };
 #if defined(_WIN32)
     // Windows: an R8G8B8A8 colour target in memory exported as an opaque NT handle, for the PC app's OpenGL. Linear tiling
-    // where the device can draw into it so (MH4N_SHARED_TILING=optimal: optimal tiling): its memory is plain pixels, with
-    // no compression or other metadata of the driver's that the GL side, which waits for the picture on the CPU and is
-    // told nothing of its layout, could read wrong (optimal tiling on an RX 6800 XT showed black screens now and then)
+    // where the device can draw into it so (MH4N_SHARED_TILING=optimal, or `optimal`: optimal tiling): its memory is plain
+    // pixels, with no compression or other metadata of the driver's that the GL side, which waits for the picture on the
+    // CPU and is told nothing of its layout, could read wrong (optimal tiling on an RX 6800 XT showed black screens now
+    // and then). The app asks for optimal tiling (present::SetSharedOptimalTiling) when its OpenGL refuses a linear
+    // buffer (B521: NVIDIA's refused a top screen's, 2120 or 2176 pixels a row, GL_INVALID_VALUE; its optimal ones are
+    // taken).
     if (backend == nullptr) return fail("no backend");
     const auto& enabled = backend->EnabledExtensions();
     if (std::find(enabled.begin(), enabled.end(), "VK_KHR_external_memory_win32") == enabled.end()) {
@@ -191,7 +196,7 @@ std::unique_ptr<SharedImages> SharedImages::Create(const std::shared_ptr<Backend
                props.imageFormatProperties.maxExtent.width >= 4096 && props.imageFormatProperties.maxExtent.height >= 4096;
     };
     const char* tiling_env = std::getenv("MH4N_SHARED_TILING");
-    const bool want_optimal = tiling_env != nullptr && std::string(tiling_env) == "optimal";
+    const bool want_optimal = optimal || (tiling_env != nullptr && std::string(tiling_env) == "optimal");
     if (!want_optimal && exportable(VK_IMAGE_TILING_LINEAR)) {
         impl->tiling = VK_IMAGE_TILING_LINEAR;
     } else if (exportable(VK_IMAGE_TILING_OPTIMAL)) {
@@ -302,6 +307,14 @@ std::unique_ptr<SharedImages> SharedImages::Create(const std::shared_ptr<Backend
 #endif
 }
 
+bool SharedImages::Linear() const {
+#if defined(_WIN32)
+    return impl_->tiling == VK_IMAGE_TILING_LINEAR;
+#else
+    return false;
+#endif
+}
+
 Result<std::shared_ptr<SharedImage>> SharedImages::Make(u32 width, u32 height) {
 #if defined(_WIN32)
     Impl& s = *impl_;
@@ -330,6 +343,14 @@ Result<std::shared_ptr<SharedImage>> SharedImages::Make(u32 width, u32 height) {
     if (vkCreateImage(device, &create, nullptr, &image_impl->vk_image) != VK_SUCCESS) {
         image_impl->vk_image = VK_NULL_HANDLE;
         return Error{"vkCreateImage of an exportable image failed"};
+    }
+    u64 row_bytes = 0;  // (linear tiling: a row's length, for the log)
+    if (s.tiling == VK_IMAGE_TILING_LINEAR) {
+        VkImageSubresource sub = {};
+        sub.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        VkSubresourceLayout layout = {};
+        vkGetImageSubresourceLayout(device, image_impl->vk_image, &sub, &layout);
+        row_bytes = layout.rowPitch;
     }
     VkMemoryRequirements needs = {};
     vkGetImageMemoryRequirements(device, image_impl->vk_image, &needs);
@@ -390,6 +411,12 @@ Result<std::shared_ptr<SharedImage>> SharedImages::Make(u32 width, u32 height) {
         return Error{wrapped.error()};
     }
     image_impl->image = *wrapped;
+    if (s.made_logs < 4) {
+        ++s.made_logs;
+        MH4N_LOG(Info, kLog, "rhi: a shared image of {}x{}: {} tiling{}, {} bytes", width, height,
+                 s.tiling == VK_IMAGE_TILING_LINEAR ? "linear" : "optimal",
+                 row_bytes != 0 ? fmt::format(", rows of {} bytes", row_bytes) : std::string(), needs.size);
+    }
     return std::make_shared<SharedImage>(std::move(image_impl));
 #elif !defined(__ANDROID__)
     (void)width;

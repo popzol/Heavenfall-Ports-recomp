@@ -86,6 +86,9 @@ private:
     void LogMemoryScreen(u32 screen);
     // The screen from the inner GPU's picture at its scale; nullopt when it has none.
     std::optional<present::ScreenImage> BuildScaledScreen(u32 screen);
+    struct LastScaled;
+    // A buffer for a screen's next read (BuildScaledScreen), one of its spares when nobody else holds it.
+    std::shared_ptr<std::vector<u8>> SparePixels(LastScaled& last);
     // The same as a shared picture (shared screens); nullopt when the renderer has none of that framebuffer.
     std::optional<present::ScreenImage> BuildSharedScreen(u32 screen);
     // The framebuffer the screen shows is about to be read from guest memory: the inner GPU writes it first if it still
@@ -128,10 +131,13 @@ private:
     LastScreen last_screen_[2];
     // BuildScaledScreen's last picture of each screen, shown again while the GPU has not finished the next one: its place
     // in the transfers' order, and the frame (next_sequence_) it was read at
+    static constexpr std::size_t kSparePixels = 4;  // a screen's read buffers kept (SparePixels)
     struct LastScaled {
         std::optional<present::ScreenImage> image;
         u64 sequence = 0;
         u64 made = 0;
+        u64 read_ns = 0;  // when it was read (pacing::NowNs)
+        std::vector<std::shared_ptr<std::vector<u8>>> spares;
     };
     LastScaled last_scaled_[2];
 };

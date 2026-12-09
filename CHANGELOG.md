@@ -10,6 +10,7 @@
 - It plays the European or the American game with its 1.1 update; a folder of the other region takes your save along.
 - Heavenfall Beta Installer sets it up: your game and its update, your HD texture pack and, if you want, your save.
 - At each start it updates itself and Heavenfall, then builds the game's code by itself; offline, it plays what it has.
+- With NVIDIA cards the picture reaches the window without a copy: No limit and high limits run fast.
 - After an update, or a new HUD size or Single Screen, the game's code builds again only for what changed.
 - Heavenfall's own HD pictures follow each update: the item wheel, damage numbers and marks stay sharp with your pack.
 - Settings has Heavenfall's page as on Android: HUD size (down to 50 %), Single Screen, cheats and Mod Settings.
@@ -903,6 +904,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Juega el juego europeo o el americano con su actualización 1.1; una carpeta de la otra región se lleva tu partida.
 - Heavenfall Beta Installer lo prepara: tu juego y su actualización, tu pack de texturas HD y, si quieres, tu partida.
 - En cada inicio se actualiza a sí mismo y a Heavenfall, y construye el código del juego solo; sin internet, juega lo que tiene.
+- Con tarjetas NVIDIA la imagen llega a la ventana sin copias: Sin límite y los límites altos van rápidos.
 - Tras una actualización, o un nuevo tamaño del HUD o la pantalla única, el código del juego se construye solo para lo que cambió.
 - Las imágenes HD propias de Heavenfall siguen cada actualización: la rueda, los números de daño y las marcas, nítidos con tu pack.
 - Los ajustes tienen la página de Heavenfall como en Android: tamaño del HUD (hasta el 50 %), pantalla única, trucos y Mod Settings.
