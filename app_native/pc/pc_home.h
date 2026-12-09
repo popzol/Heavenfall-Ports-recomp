@@ -94,7 +94,7 @@ bool editions_parse(const std::string& json, Editions* out, std::string* error);
 // The bundled table (the edition is its first: Heavenfall Beta)
 const Editions& editions();
 
-// ---- variants (Variants.java): "" the default set, HUD90..HUD60, TwoScreens
+// ---- variants (Variants.java): "" the default set, HUD90..HUD50, TwoScreens
 std::string variant_set_key(const std::string& region, bool xx, const std::string& variant);
 bool variant_known(const std::string& variant);
 // The variant applied: the one wanted when the release carries its set, else the default

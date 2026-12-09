@@ -161,11 +161,11 @@ static void editions_and_variants() {
     CHECK(beta.set_name(true, "HUD80") == "HeavenfallBeta-android-USA-XX-HUD80.hfpatch");
     CHECK(beta.set_name(false, "TwoScreens") == "HeavenfallBeta-android-USA-TwoScreens.hfpatch");
     CHECK(beta.shared_file == "HeavenfallBeta-3ds-shared.hfpack" && beta.wanted_names().size() == beta.sets.size() + 1);
-    for (const char* v : {"HUD90", "HUD80", "HUD70", "HUD60", "TwoScreens"}) {
+    for (const char* v : {"HUD90", "HUD80", "HUD70", "HUD60", "HUD50", "TwoScreens"}) {
         CHECK(!beta.set_name(false, v).empty() && !beta.set_name(true, v).empty());
         CHECK(variant_known(v));
     }
-    CHECK(variant_known("") && !variant_known("HUD50") && !variant_known("../x"));
+    CHECK(variant_known("") && !variant_known("HUD40") && !variant_known("../x"));
     CHECK(variant_set_key("usa", true, "HUD80") == "usa_xx.HUD80" && variant_set_key("usa", false, "") == "usa");
     CHECK(variant_effective("HUD80", true) == "HUD80" && variant_effective("HUD80", false).empty() && variant_effective("", true).empty());
     hfopt::Options o;
@@ -383,7 +383,7 @@ static void arguments() {
     CHECK(mount_args({"--mount", "--variant", "TwoScreens", "--game-folder", "G"}, &m, &why) && m.variant == "TwoScreens");
     CHECK(!mount_args({"--mount"}, &m, &why) && !why.empty());
     CHECK(!mount_args({"--mount", "--game-folder"}, &m, &why));
-    CHECK(!mount_args({"--mount", "--game-folder", "G", "--variant", "HUD50"}, &m, &why));
+    CHECK(!mount_args({"--mount", "--game-folder", "G", "--variant", "HUD40"}, &m, &why));
     CHECK(!mount_args({"--mount", "--game-folder", "G", "--xx"}, &m, &why));
     CHECK(!mount_args({"--mount", "--game-folder", "G", "--other"}, &m, &why));
 }

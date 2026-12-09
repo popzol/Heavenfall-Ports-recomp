@@ -377,7 +377,7 @@ std::string variant_set_key(const std::string& region, bool xx, const std::strin
     return variant.empty() ? base : base + "." + variant;
 }
 bool variant_known(const std::string& v) {
-    return v.empty() || v == "HUD90" || v == "HUD80" || v == "HUD70" || v == "HUD60" || v == hfopt::kTwoScreens;
+    return v.empty() || v == "HUD90" || v == "HUD80" || v == "HUD70" || v == "HUD60" || v == "HUD50" || v == hfopt::kTwoScreens;
 }
 std::string variant_effective(const std::string& wanted, bool carried) { return wanted.empty() || !carried ? "" : wanted; }
 hfopt::Options options_for_variant(hfopt::Options o, const std::string& variant) {
@@ -1479,8 +1479,8 @@ bool mount_args(const std::vector<std::string>& args, MountArgs* out, std::strin
         } else if (a == "--game-folder") {
             if (!value(&m.game_folder) || m.game_folder.empty()) return *error = "--game-folder needs a folder", false;
         } else if (a == "--variant") {
-            if (!value(&m.variant)) return *error = "--variant needs a value (\"\", HUD90, HUD80, HUD70, HUD60, TwoScreens)", false;
-            if (!variant_known(m.variant)) return *error = "--variant " + m.variant + " is not one of \"\", HUD90, HUD80, HUD70, HUD60, TwoScreens", false;
+            if (!value(&m.variant)) return *error = "--variant needs a value (\"\", HUD90, HUD80, HUD70, HUD60, HUD50, TwoScreens)", false;
+            if (!variant_known(m.variant)) return *error = "--variant " + m.variant + " is not one of \"\", HUD90, HUD80, HUD70, HUD60, HUD50, TwoScreens", false;
             m.has_variant = true;
         } else if (a == "--xx") {
             if (!value(&m.xx) || m.xx.empty()) return *error = "--xx needs MH XX's .3ds", false;
