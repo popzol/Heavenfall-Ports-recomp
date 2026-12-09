@@ -43,7 +43,7 @@ import java.util.Map;
  * runtime's source.txt), only the small files go into the app's folder (Dump.prepare). The folder's path stays in
  * game_folder.txt. Settings -> Game folder opens this screen with EXTRA_CHANGE.
  *
- * The folder holds: the game (.3ds, .cci or .cxi), the 1.3.0 update (.cia), both decrypted, the code library made on a
+ * The folder holds: the game (.3ds, .cci or .cxi), its update (.cia: 1.3.0 USA, 1.1.0 Europe), both decrypted, the code library made on a
  * PC (libmh4u_code_native.so) and, if wanted, mods/ (the single-screen mod: mods/0004000000126300/...).
  */
 public class GameFolderActivity extends Activity {
@@ -404,10 +404,10 @@ public class GameFolderActivity extends Activity {
         String[] lines = {
             es ? "Tu carpeta" : "Your folder",
             es ? "├─ el juego (.3ds o .cci)" : "├─ the game (.3ds or .cci)",
-            es ? "├─ la actualización 1.3.0 (.cia)" : "├─ the 1.3.0 update (.cia)",
+            es ? "├─ la actualización (.cia)" : "├─ the update (.cia)",
             "├─ " + LIBRARY + "  (+ .id)",
             es ? "└─ mods (si quieres)" : "└─ mods (if you like)",
-            "     0004000000126300",
+            "     " + modTitle(),
         };
         SpannableStringBuilder b = new SpannableStringBuilder();
         for (int i = 0; i < lines.length; i++) {
@@ -457,11 +457,11 @@ public class GameFolderActivity extends Activity {
         right.setPadding(dp(18), 0, 0, 0);
         right.addView(text(es ? "QUÉ TIENE QUE SER CADA UNO" : "WHAT EACH ONE MUST BE", 13, GOLD, true));
         TextView notes = text(es
-                ? "• El juego y la actualización 1.3.0, de América, descifrados, de tu propia copia. Cualquier nombre.\n"
+                ? "• El juego y su actualización, americanos (1.3.0) o europeos (1.1.0), descifrados, de tu propia copia. Cualquier nombre.\n"
                   + "• " + LIBRARY + ": se crea una sola vez, en este teléfono (Crear en este teléfono) o en una PC con la herramienta de la guía.\n"
                   + "• mods: opcional, por ejemplo el mod de una sola pantalla.\n"
                   + "• Todo junto en la misma carpeta, unos 4 GB. Elige esa carpeta."
-                : "• The game and its 1.3.0 update, USA, decrypted, from your own copy. Any names.\n"
+                : "• The game and its update, American (1.3.0) or European (1.1.0), decrypted, from your own copy. Any names.\n"
                   + "• " + LIBRARY + ": made once, on this phone (Build on this phone) or on a PC with the guide's tool.\n"
                   + "• mods: optional, for example the single-screen mod.\n"
                   + "• All in the same folder, about 4 GB. Choose that folder.", 14, CREAM, false);
@@ -631,8 +631,8 @@ public class GameFolderActivity extends Activity {
                 wrong = es ? "Falta el juego (.3ds o .cci, descifrado), al lado de la actualización."
                            : "The game (.3ds or .cci, decrypted) is missing, beside the update.";
             else if (c[1] == null)
-                wrong = es ? "Falta la actualización 1.3.0 (.cia, descifrada), al lado del juego."
-                           : "The 1.3.0 update (.cia, decrypted) is missing, beside the game.";
+                wrong = es ? "Falta la actualización (.cia, descifrada), al lado del juego."
+                           : "The update (.cia, decrypted) is missing, beside the game.";
             else if (c[2] == null)
                 wrong = es ? "Falta " + LIBRARY + " en esa carpeta. Créalo en este teléfono (Crear en este teléfono) o en una PC con la herramienta de la guía."
                            : LIBRARY + " is missing from that folder. Make it on this phone (Build on this phone) or on a PC with the guide's tool.";

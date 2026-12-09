@@ -60,9 +60,17 @@ public final class Editions {
         public final String sharedFile;     // null: none
         public final String releaseFile;
         private final Map<String, String> sets;
+        /** heavenfall (E3): each region's game and update titles (region -> {title, update title}); empty without "titles". */
+        private final Map<String, String[]> titles;
 
         Edition(String id, String name, String repository, String title, String updateTitle, Map<String, String> sets,
                 String sharedFile, String releaseFile) {
+            this(id, name, repository, title, updateTitle, sets, sharedFile, releaseFile, Collections.<String, String[]>emptyMap());
+        }
+
+        Edition(String id, String name, String repository, String title, String updateTitle, Map<String, String> sets,
+                String sharedFile, String releaseFile, Map<String, String[]> titles) {
+            this.titles = Collections.unmodifiableMap(new LinkedHashMap<>(titles));
             this.id = id;
             this.name = name;
             this.repository = repository;
@@ -87,6 +95,31 @@ public final class Editions {
         /** The variant's set ({@link Variants}), keyed {@code usa.HUD80} / {@code usa_xx.HUD80}; the default's for "". */
         public String setName(String region, boolean withXx, String variant) {
             return sets.get(Variants.setKey(region, withXx, variant));
+        }
+        // END heavenfall
+
+        // BEGIN heavenfall (E3): the European game beside the American one
+        /** The game's title of a region: the table's {@code titles} when it has the region, else the app's own. */
+        public String titleOf(String region) {
+            String[] t = titles.get(region);
+            if (t != null) return t[0];
+            return Regions.USA.equals(region) ? title : Regions.titleOf(region);
+        }
+
+        /** The update's title of a region (see {@link #titleOf}). */
+        public String updateTitleOf(String region) {
+            String[] t = titles.get(region);
+            if (t != null) return t[1];
+            return Regions.USA.equals(region) ? updateTitle : Regions.updateTitleOf(region);
+        }
+
+        /** The regions whose default set the edition lists, in the table's order. */
+        public List<String> regions() {
+            List<String> list = new ArrayList<>();
+            for (String r : new String[] {Regions.USA, Regions.EUR}) {
+                if (sets.containsKey(r)) list.add(r);
+            }
+            return list;
         }
         // END heavenfall
 
@@ -186,7 +219,7 @@ public final class Editions {
         }
         String shared = o.has("shared_file") ? fileName(o, "shared_file", id) : null;
         Edition e = new Edition(id, name, repository(o, id), title.toUpperCase(Locale.ROOT),
-                updateTitle.toUpperCase(Locale.ROOT), sets, shared, fileName(o, "release_file", id));
+                updateTitle.toUpperCase(Locale.ROOT), sets, shared, fileName(o, "release_file", id), titles(o, id));
         List<String> names = e.wantedNames();
         for (int i = 0; i < names.size(); i++) {
             if (names.indexOf(names.get(i)) != i) {
@@ -194,6 +227,30 @@ public final class Editions {
             }
         }
         return e;
+    }
+
+    /**
+     * heavenfall (E3): the optional {@code titles} ({@code {"usa": {"title": ..., "update_title": ...}, "eur": {...}}}).
+     * Absent is fine (an older table); present, each entry is a region the app plays with two titles of 16 hex digits.
+     */
+    private static Map<String, String[]> titles(JSONObject o, String where) {
+        Map<String, String[]> map = new LinkedHashMap<>();
+        if (!o.has("titles")) return map;
+        JSONObject t = Json.child(o, "titles");
+        if (t == null) throw new InvalidException("editions.json: " + where + " has titles that are not an object");
+        Iterator<String> keys = t.keys();
+        while (keys.hasNext()) {
+            String region = keys.next();
+            JSONObject entry = Json.child(t, region);
+            String title = entry == null ? null : Json.string(entry, "title");
+            String update = entry == null ? null : Json.string(entry, "update_title");
+            if (!Regions.isKnown(region) || title == null || !TITLE.matcher(title).matches() || update == null
+                    || !TITLE.matcher(update).matches()) {
+                throw new InvalidException("editions.json: " + where + " has a bad titles entry for " + region);
+            }
+            map.put(region, new String[] {title.toUpperCase(Locale.ROOT), update.toUpperCase(Locale.ROOT)});
+        }
+        return map;
     }
 
     private static String repository(JSONObject o, String where) {

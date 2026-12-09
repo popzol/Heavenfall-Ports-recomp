@@ -22,6 +22,8 @@ public final class StartChoice {
             return new StartChoice(keepsXx(in), false, false);
         }
         if (action == HomeModel.Action.REINSTALL) return reinstall(in);
+        // (E3) the other region's mod is another mod: MH XX goes in when its dump is good, as for an install
+        if (action == HomeModel.Action.CHANGE_REGION) return new StartChoice(in.xx == HomeModel.Source.GOOD, false, false);
         boolean xx = in.xx == HomeModel.Source.GOOD;
         // an update that does not change the mod (only the app) keeps what is installed: its MH XX is not dropped
         // because the dump is not at hand

@@ -43,6 +43,8 @@ public final class HomeModel {
     /** (A16) APPLY_OPTIONS: the player's Heavenfall options need another version of the installed mod's set. */
     public enum Action {
         NONE, SET_UP, REINSTALL, INSTALL, UPDATE, APPLY_OPTIONS, BUILD, RESUME, PLAY,
+        /** (E3) The game in the folder is of another region than the installed mod's: the mod is made again for it. */
+        CHANGE_REGION,
         /** B367: the app's own install was refused by the phone: the player's button hands the APK to Android's installer. */
         INSTALL_APP
     }
@@ -109,6 +111,11 @@ public final class HomeModel {
         public Source xx = Source.MISSING;
         /** What installed.json says, or null when nothing is installed. */
         public Installed installed;
+        /**
+         * (E3) The region of the game in the folder ({@link Regions}); a mod made for another region is made again
+         * ({@link Action#CHANGE_REGION}). Also the region whose sets the sizes below are of.
+         */
+        public String region = Regions.USA;
         public Library library = Library.NONE;
         /** The installed mod's code (meaningful only with {@link #installed}). */
         public ModCode modCode = ModCode.GOOD;
@@ -323,6 +330,20 @@ public final class HomeModel {
             out.enabled = blocks.isEmpty();
             return out;
         }
+        // BEGIN heavenfall (E3): the game in the folder is of the other region: Play would start another game's mod
+        if (!installed.region.equals(in.region)) {
+            out.action = Action.CHANGE_REGION;
+            out.button = new Text("hf_btn_change_region");
+            out.state = new Text(Regions.EUR.equals(in.region) ? "hf_state_region_eur" : "hf_state_region_usa");
+            out.includesBuild = true;
+            List<Block> blocks = new ArrayList<>();
+            addNetwork(in, blocks);
+            blocks.addAll(heavy(in, true, true));
+            out.blocks = blocks;
+            out.enabled = blocks.isEmpty();
+            return out;
+        }
+        // END heavenfall
         boolean modNewer = in.latestMod != null && Version.updateTo(in.latestMod, installed.modVersion);
         boolean appNewer = in.latestApp != null && Version.newer(in.latestApp, in.appVersion) == 1;
         boolean xxCame = in.latestMod != null && in.xx == Source.GOOD && !installed.withXx && in.releaseHasXxSet;

@@ -46,6 +46,11 @@ public final class Locations {
         return new File(base(c), "installed.json");
     }
 
+    /** (E3) The notice a job left for the player after the save moved with the game's region ({@link io.github.popzol.heavenfall.RegionSave}). */
+    public static File regionNoticeFile(Context c) {
+        return new File(base(c), io.github.popzol.heavenfall.RegionSave.NOTICE_FILE);
+    }
+
     /** (A16) Heavenfall's options ({@code heavenfall_options.json}): the app's files folder, where the native panel writes it. */
     public static File optionsFile(Context c) {
         return new File(c.getFilesDir(), io.github.popzol.heavenfall.HeavenfallOptions.FILE);

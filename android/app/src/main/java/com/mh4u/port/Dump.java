@@ -208,8 +208,8 @@ final class Dump {
             if ((gid >>> 32) != 0x00040000L || ((gid & 0xFFFFFFFFL) != USA && (gid & 0xFFFFFFFFL) != EUR))
                 throw new Problem(t("El juego no es Monster Hunter 4 Ultimate.", "The game is not Monster Hunter 4 Ultimate."));
             if ((uid >>> 32) != 0x0004000EL)
-                throw new Problem(t("El segundo archivo no es una actualización: tiene que ser el .cia de la actualización 1.3.0.",
-                                    "The second file is not an update: it has to be the 1.3.0 update's .cia."));
+                throw new Problem(t("El segundo archivo no es una actualización: tiene que ser el .cia de la actualización (1.3.0 de América, 1.1.0 de Europa).",
+                                    "The second file is not an update: it has to be the update's .cia (1.3.0 for the USA, 1.1.0 for Europe)."));
             if ((uid & 0xFFFFFFFFL) != (gid & 0xFFFFFFFFL))
                 throw new Problem(t("La actualización no es de este juego: tienen que ser de la misma región.",
                                     "The update is not this game's: they have to be of the same region."));

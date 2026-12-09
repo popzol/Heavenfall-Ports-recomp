@@ -324,6 +324,14 @@ public final class HeavenfallScreens {
         return new File(SaveFolder.backups(c), "update");
     }
 
+    /**
+     * (E3) The rule for the save of a game that changes region ({@link io.github.popzol.heavenfall.RegionSave}): the
+     * save the game uses (the chosen folder's, or the app's own); its copy goes to {@code save_backups/region}.
+     */
+    public static io.github.popzol.heavenfall.RegionSave regionSave(Context c) {
+        return new io.github.popzol.heavenfall.RegionSave(SaveFolder.active(c), SaveFolder.backups(c));
+    }
+
     /** Copies the save the game uses (the chosen save folder's, or the app's own) into {@code keep}; false when there is none. */
     public static boolean copySaveForUpdate(Context c, File keep) throws java.io.IOException {
         return SaveFolder.copySaveInto(SaveFolder.active(c), keep);

@@ -49,6 +49,12 @@ public final class Installed {
      */
     public final String variant;
     // END heavenfall
+    /**
+     * BEGIN heavenfall (E3): the region of the game the mod was made for ({@link Regions}: "usa" or "eur"); a record without
+     * it is "usa" (every one written before the European game was supported). The set's name is of this region's.
+     */
+    public final String region;
+    // END heavenfall
 
     public Installed(String edition, String modVersion, String setName, String setSha256, boolean withXx,
                      String codeSha256, String modCodeSha256, String libraryId, String libraryCodeSha256,
@@ -67,6 +73,15 @@ public final class Installed {
     public Installed(String edition, String modVersion, String setName, String setSha256, boolean withXx,
                      String codeSha256, String modCodeSha256, String libraryId, String libraryCodeSha256,
                      LibraryFile libraryFile, String libraryKey, long fullBuildSeconds, String variant) {
+        this(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, libraryId, libraryCodeSha256,
+                libraryFile, libraryKey, fullBuildSeconds, variant, Regions.USA);
+    }
+
+    public Installed(String edition, String modVersion, String setName, String setSha256, boolean withXx,
+                     String codeSha256, String modCodeSha256, String libraryId, String libraryCodeSha256,
+                     LibraryFile libraryFile, String libraryKey, long fullBuildSeconds, String variant, String region) {
+        if (!Regions.isKnown(region)) throw new InvalidException("installed.json: region " + region);
+        this.region = region;
         this.variant = variant == null ? "" : variant;
         this.libraryKey = libraryKey == null || libraryFile == null ? "" : libraryKey;
         this.fullBuildSeconds = Math.max(0, fullBuildSeconds);
@@ -123,7 +138,7 @@ public final class Installed {
             throw new InvalidException("installed.json: a library needs its tools' id and its file");
         }
         return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, libraryId,
-                builtFrom, file, objectsKey, fullBuildSeconds > 0 ? fullBuildSeconds : this.fullBuildSeconds, variant);
+                builtFrom, file, objectsKey, fullBuildSeconds > 0 ? fullBuildSeconds : this.fullBuildSeconds, variant, region);
     }
 
     /**
@@ -139,7 +154,21 @@ public final class Installed {
     public Installed applied(String modVersion, String setName, String setSha256, boolean withXx, String codeSha256,
                              String modCodeSha256, String variant) {
         return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, libraryId,
-                libraryCodeSha256, libraryFile, libraryKey, fullBuildSeconds, variant);
+                libraryCodeSha256, libraryFile, libraryKey, fullBuildSeconds, variant, region);
+    }
+
+    /**
+     * (E3) The same for the set of {@code region}'s game. A mod made for another region's game is another mod and its
+     * library cannot be this one's: the library's record is dropped then (the file on the phone is not known any more, so
+     * the library counts as not made for this mod and is built again).
+     */
+    public Installed applied(String modVersion, String setName, String setSha256, boolean withXx, String codeSha256,
+                             String modCodeSha256, String variant, String region) {
+        if (region.equals(this.region)) {
+            return applied(modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, variant);
+        }
+        return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, "", "", null, "",
+                fullBuildSeconds, variant, region);
     }
 
     /** The record for an edition's first install. */
@@ -153,6 +182,13 @@ public final class Installed {
                                   String codeSha256, String modCodeSha256, String variant) {
         return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, "", "", null, "", 0,
                 variant);
+    }
+
+    /** (E3) The record for an edition's first install of {@code region}'s game. */
+    public static Installed fresh(String edition, String modVersion, String setName, String setSha256, boolean withXx,
+                                  String codeSha256, String modCodeSha256, String variant, String region) {
+        return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, "", "", null, "", 0,
+                variant, region);
     }
 
     /**
@@ -194,6 +230,7 @@ public final class Installed {
         }
         if (fullBuildSeconds > 0) Json.put(o, "full_build_s", fullBuildSeconds);
         if (!variant.isEmpty()) Json.put(o, "variant", variant);   // heavenfall (A16): absent = the default's set
+        Json.put(o, "region", region);   // heavenfall (E3): always written; a record without it is "usa"
         return o.toString();
     }
 
@@ -222,7 +259,18 @@ public final class Installed {
         return new Installed(Json.string(o, "edition"), Json.string(o, "mod_version"), Json.string(o, "set_name"),
                 Json.string(o, "set_sha256"), xx, Json.string(o, "code_sha256"), Json.string(o, "mod_code_sha256"),
                 Json.string(o, "library_id"), Json.string(o, "library_code_sha256"), file, hint(Json.string(o, "library_key")),
-                seconds(Json.integer(o, "full_build_s")), variantOf(Json.string(o, "variant")));
+                seconds(Json.integer(o, "full_build_s")), variantOf(Json.string(o, "variant")), regionOf(o));
+    }
+
+    /**
+     * heavenfall (E3): a record's region. Absent is "usa" (written before the European game); present, it is one the app
+     * plays or the record is refused: a mod of a region this app does not know must never be taken for the American one.
+     */
+    private static String regionOf(JSONObject o) {
+        if (!o.has("region")) return Regions.USA;
+        String region = Json.string(o, "region");
+        if (!Regions.isKnown(region)) throw new InvalidException("installed.json: region " + region);
+        return region;
     }
 
     /** heavenfall (A16): a record's variant, read leniently (a name that is not letters and digits is the default). */
