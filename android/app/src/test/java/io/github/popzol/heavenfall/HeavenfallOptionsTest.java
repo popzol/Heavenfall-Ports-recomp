@@ -313,7 +313,8 @@ public class HeavenfallOptionsTest {
         assertTrue("the HUD sizes: " + sizes, h.contains("kHudSizes[] = {" + sizes + "}"));
         assertTrue(h.contains("kTwoScreens = \"" + Variants.TWO_SCREENS + "\""));
         assertTrue(h.contains("kHudPrefix = \"HUD\""));
-        assertTrue(h.contains("\"/heavenfall/installed.json\""));
+        // Android's installed record: <files>/heavenfall/installed.json (the PC sets installed_dir instead)
+        assertTrue(h.contains("installed_dir().empty() ? files_dir() + \"/heavenfall\"") && h.contains("+ \"/installed.json\""));
         assertTrue(h.contains("\\\"format\\\":%d") && h.contains("kFormat = " + HeavenfallOptions.FORMAT));
     }
 
