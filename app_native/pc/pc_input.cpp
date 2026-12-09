@@ -331,12 +331,12 @@ bool pc_input_event(const SDL_Event& e) {
 }
 
 void pc_input_frame(int, int) {
-    // (the first starts: where the settings and this list are, for a few seconds)
+    // (the first starts: where the settings and this list are, for a few seconds; none with [Interface] StartMessages off)
     static bool said = false;
     if (!said) {
         said = true;
         const int seen = app_setting_int("Interface", "PcHintsShown", 0);
-        if (seen < 3) {
+        if (seen < 3 && app_setting_bool("Interface", "StartMessages", true)) {
             app_setting_set_int("Interface", "PcHintsShown", seen + 1);
             app_settings_save();
             settings_panel_notice("F1: the settings. F2: the list of the controls. A click on the game: the mouse turns the camera (Esc lets it go).",
