@@ -11,7 +11,11 @@
 - At each start it updates itself and Heavenfall, then builds the game's code by itself; offline, it plays what it has.
 - After an update, or a new HUD size or Single Screen, the game's code builds again only for what changed.
 - Settings has Heavenfall's page as on Android: HUD size, Single Screen, cheats and Mod Settings.
-- Your save: Import, Export and now Undo the import, in System, Your game.
+- Esc opens the settings, as F1 does; Space alone is the game's B now.
+- The settings wear Heavenfall's dark purple and gold.
+- Online, the settings and the controls' list never pause the game.
+- Start messages, in System, hides the start's hints and notices; the credits always show.
+- Your save: Import, Export and now Undo the import, in System, Your game; a European save imports too.
 - Its saves are its own, in %APPDATA%\MH4UHeavenfallPC, apart from 4u-native's.
 
 ## Heavenfall for Android

@@ -1831,7 +1831,7 @@ int main(int argc, char* argv[]) {
     // expose events, LiveResizeWatch): drawn at the window's size of the moment, every time.
     const auto frame_once = [&](bool live) {
         if (g_game_done.load()) running = false;
-        // the settings (F1) or the controls' list (F2) open while playing alone: the game waits ([Interface] PauseInMenu,
+        // the settings (Esc or F1) or the controls' list (F2) open while playing alone: the game waits ([Interface] PauseInMenu,
         // as Android's). Online it never waits: in a room or a hub (a hub's session is its room's, through the tunnel),
         // joining one, or hosting one (the others' game goes on)
         if (auto* rt = g_runtime.load()) {
