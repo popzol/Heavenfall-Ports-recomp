@@ -238,6 +238,8 @@ public final class HeavenfallScreens {
      * what is wrong with the dumps. Off the main thread.
      */
     public static String prepareGame(Context c, File game, File update) {
+        String other = otherRegion(c, game);   // (E3)
+        if (other != null) return other;
         File folder = new File(c.getFilesDir(), "game");
         String want = "base=" + game.getAbsolutePath() + "\nupdate=" + update.getAbsolutePath() + "\n";
         try {
@@ -255,6 +257,25 @@ public final class HeavenfallScreens {
         } catch (Dump.Problem p) {
             return p.getMessage();
         }
+    }
+
+    /**
+     * (E3) The game of another region than the installed mod's is never started: its files would be staged under a mod and
+     * a library made for the other game. The message tells Home's button that makes them again; null when the regions
+     * agree, or nothing is installed, or the game's region is not known.
+     */
+    private static String otherRegion(Context c, File game) {
+        io.github.popzol.heavenfall.Installed installed = io.github.popzol.heavenfall.UpdateCheck
+                .readInstalled(io.github.popzol.heavenfall.app.Locations.installedFile(c));
+        if (installed == null) return null;
+        String region = new Dump(Look.es()).regionOf(game);
+        if (region == null || region.equals(installed.region)) return null;
+        boolean eur = "eur".equals(region);
+        return Look.es()
+                ? "El juego de tu carpeta es el " + (eur ? "europeo" : "americano") + " y Heavenfall está hecho para el "
+                  + (eur ? "americano" : "europeo") + ". En el inicio, pulsa Usar este juego."
+                : "The game in your folder is the " + (eur ? "European" : "American") + " one and Heavenfall is made for the "
+                  + (eur ? "American" : "European") + " one. On Home, tap Use this game.";
     }
 
     // ---- the pages that stay upstream's

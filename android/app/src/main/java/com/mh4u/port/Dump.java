@@ -176,6 +176,16 @@ final class Dump {
         return out;
     }
 
+    /** (E3) The region of a game or update file: "usa" or "eur" by its program id; null for anything else or a file that cannot be read. */
+    String regionOf(File file) {
+        try (RandomAccessFile f = new RandomAccessFile(file, "r")) {
+            long unique = find(f).programId & 0xFFFFFFFFL;
+            return unique == EUR ? "eur" : unique == USA ? "usa" : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** What a file is, for the folder's list: the game, its update, or nothing of ours (null). */
     String describe(File file) {
         try (RandomAccessFile f = new RandomAccessFile(file, "r")) {
