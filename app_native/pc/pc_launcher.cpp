@@ -25,6 +25,7 @@
 #include "pc_app.h"
 #include "pc_builder.h"
 #include "pc_home.h"  // heavenfall: the start screen (pc_start_screen)
+#include "pc_release.h"  // heavenfall: the app repository (kAppRepository)
 #include "services/fs/dump_source.h"
 #include "services/fs/positioned_file.h"
 
@@ -36,14 +37,16 @@ namespace {
 
 constexpr unsigned long long kUsa = 0x00126300ull, kEur = 0x00126100ull, kMh4g = 0x0011D700ull;
 
-// "game", "update" or "" for a file: by the title in it (an NCSD's partition 0, a CIA's content 0), as Dump.describe
-std::string Describe(const std::string& path) {
+// "game", "update" or "" for a file: by the title in it (an NCSD's partition 0, a CIA's content 0), as Dump.describe.
+// `unique` gets the title's own number (kUsa, kEur, kMh4g)
+std::string Describe(const std::string& path, unsigned long long* unique_out = nullptr) {
     std::string error;
     auto file = mh4n::fs::PositionedFile::Open(path, &error);
     if (!file) return "";
     mh4n::fs::dump::Ncch n;
     if (!mh4n::fs::dump::FindNcch(*file, &n, &error)) return "";
     const unsigned long long unique = n.program_id & 0xFFFFFFFFull, high = n.program_id >> 32;
+    if (unique_out != nullptr) *unique_out = unique;
     const bool ours = unique == kUsa || unique == kEur || unique == kMh4g;
     if (high == 0x00040000ull && ours) return "game";
     if (high == 0x0004000Eull && ours) return "update";
@@ -139,6 +142,7 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
                                          "La carpeta ya no está: elígela de nuevo.");
         return f;
     }
+    bool foreign = false;  // a game or update of another region (or MH4G) is in the folder
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         if (!it->is_regular_file(ec)) continue;
         const std::string name = Lower(mh4n::utf8::PathToUtf8(it->path().filename()));
@@ -147,8 +151,11 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
             f.library = path;
         } else if (name.size() > 4 && (name.ends_with(".3ds") || name.ends_with(".cci") || name.ends_with(".cxi") ||
                                        name.ends_with(".cia"))) {
-            const std::string kind = Describe(path);
-            if (kind == "game" && f.base.empty()) f.base = path;
+            unsigned long long unique = 0;
+            const std::string kind = Describe(path, &unique);
+            // (Heavenfall for PC is the American game's, 1.3.0: a European or MH4G copy is told so, not used)
+            if (!kind.empty() && unique != kUsa) foreign = true;
+            else if (kind == "game" && f.base.empty()) f.base = path;
             else if (kind == "update" && f.update.empty()) f.update = path;
         }
     }
@@ -158,6 +165,13 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
     if (const char* lib = SDL_getenv("MH4U_CODE_LIBRARY"); f.library.empty() && lib != nullptr && *lib != 0) {
         std::error_code ec;
         if (fs::is_regular_file(mh4n::utf8::PathFromUtf8(lib), ec)) f.library = lib;
+    }
+    if (foreign && (f.base.empty() || f.update.empty())) {
+        f.problem = say("This is not the American game: MH4U Heavenfall PC works with the American Monster Hunter 4 Ultimate "
+                        "(.3ds or .cci) and its 1.3.0 update (.cia), both decrypted.",
+                        "Este no es el juego americano: MH4U Heavenfall PC funciona solo con el Monster Hunter 4 Ultimate americano "
+                        "(.3ds o .cci) y su actualización 1.3.0 (.cia), los dos descifrados.");
+        return f;
     }
     if (f.base.empty() && f.update.empty()) {
         f.problem = say("No game here: the folder needs your game (.3ds or .cci) and its 1.3.0 update (.cia), both "
@@ -905,8 +919,9 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
             }
             ImGui::SameLine(pad * (slot + 1) + bw * slot);
             if (Button(T("Open the guide", "Abrir la guía"), ImVec2(bw, bh), false)) {
-                const char* url = g_es ? "https://github.com/popzol/Heavenfall-Ports-recomp/blob/main/README.es.md"
-                                       : "https://github.com/popzol/Heavenfall-Ports-recomp#readme";
+                const std::string page = std::string("https://github.com/") + pcrel::kAppRepository;
+                const std::string guide = g_es ? page + "/blob/main/README.es.md" : page + "#readme";
+                const char* url = guide.c_str();
                 if (!SDL_OpenURL(url)) std::fprintf(stderr, "[app] the browser didn't open: %s\n", url);
             }
             slot++;

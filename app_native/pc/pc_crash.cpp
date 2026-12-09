@@ -56,6 +56,7 @@ bool Start(const wchar_t* args) {
     if (!CreateProcessW(g_exe, cmd, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
+#ifdef MH4UHF_TEST_HOOKS  // (test builds only: a release holds no test hook)
     char pids[MAX_PATH];  // (a test: MH4U_TEST_PIDS, the runner waits for this one too)
     if (GetEnvironmentVariableA("MH4U_TEST_PIDS", pids, MAX_PATH) > 0) {
         HANDLE f = CreateFileA(pids, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
@@ -67,6 +68,7 @@ bool Start(const wchar_t* args) {
             CloseHandle(f);
         }
     }
+#endif
     return true;
 }
 

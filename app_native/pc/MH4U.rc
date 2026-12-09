@@ -27,7 +27,7 @@ BEGIN
             VALUE "FileDescription", "MH4U Heavenfall PC"
             VALUE "FileVersion", STR(MH4U_RC_TEXT)
             VALUE "InternalName", "MH4UHeavenfallPC"
-            VALUE "LegalCopyright", "khorne-hub. Free and open source (GPL-3.0 with additional terms); only the links khorne-hub gives are official."
+            VALUE "LegalCopyright", "Heavenfall, based on khorne-hub's 4u-native. Free and open source (GPL-3.0 with additional terms); the official downloads are only at github.com/popzol/Heavenfall-Ports-recomp."
             VALUE "OriginalFilename", "MH4UHeavenfallPC.exe"
             VALUE "ProductName", "MH4U Heavenfall PC"
             VALUE "ProductVersion", STR(MH4U_RC_TEXT)

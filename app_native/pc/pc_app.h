@@ -12,6 +12,7 @@
 // <home>/user and the backups <home>/save_backups; MH4U_SAVE_FOLDER stands in for a folder chosen.
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <string>
 #include <utility>
@@ -91,7 +92,12 @@ bool pc_save_undo_available();
 // false, the program goes on as it is, the log says why. `progress` (none: nothing shown) gets what the start screen shows,
 // in the player's language, and a percent; it is called on the calling thread.
 using PcStartProgress = std::function<void(const std::string& text, int percent)>;
-bool pc_self_update(bool spanish, const PcStartProgress& progress);
+// `cancel` (none: never): true when the start screen was closed; the update is stopped while nothing is changed, and one past
+// that point is finished but the new version is not started (it runs at the next start): false.
+bool pc_self_update(bool spanish, const PcStartProgress& progress, const std::atomic<bool>* cancel = nullptr);
+// The environment variable a process started after the program's own update sets for the new one: its log goes on in the
+// file the old one wrote (appended, not truncated)
+constexpr const char* kLogAppend = "MH4U_LOG_APPEND";
 // END heavenfall
 // The game folder screen was asked for from the settings (Game folder): the game closes and the program starts again on it
 bool pc_restart_requested();

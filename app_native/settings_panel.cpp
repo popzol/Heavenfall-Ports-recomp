@@ -80,6 +80,7 @@
 #include "settings_icons.h"
 #ifndef __ANDROID__
 #include "pc_input.h"  // (the PC's list of the controls: pc/pc_input.cpp)
+#include "pc/pc_home.h"  // heavenfall: the MH XX file's row on the Heavenfall page (hfhome::xx_path_in)
 #endif
 #include "settings_locale.h"
 #include "heavenfall_options.h"  // heavenfall (A16): the Heavenfall page's options file
@@ -4670,6 +4671,9 @@ void heavenfall_rows(std::vector<Row>& r) {
         hf_grey(r.back());
         r.back().value = say("The game's own size", "El tamaño del propio juego");
     }
+#ifndef __ANDROID__
+    pc_xx_rows(r, hf_installed_xx());  // heavenfall: MH XX's file, chosen or forgotten (pc/settings_pc_files.inc)
+#endif
     header(r, "hf.head.content", say("Content", "Contenido"));
     add_bool(r, "hf.layered", "Layered Gear", &o.layered_gear);
     r.back().help = say("The Smithy's Layered Gear line: looks bought with materials and money, worn without changing what you wear.",

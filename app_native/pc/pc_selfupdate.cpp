@@ -12,6 +12,7 @@
 #include <regex>
 #include <set>
 
+#include "pc_fsutil.h"
 #include "pc_release.h"
 #include "unzip.h"
 
@@ -26,6 +27,8 @@ constexpr const char* kJournal = ".update_journal.json";
 constexpr const char* kNew = ".update_new";
 constexpr const char* kDownloads = ".update_dl";
 constexpr const char* kLock = ".update_lock";
+constexpr const char* kDone = ".update_done.json";      // the journal after the commit: what waits as <name>.old
+constexpr const char* kRefused = ".refused_update.json";  // the release the program refused (tag, digest)
 
 std::wstring W(const std::string& utf8) {
     if (utf8.empty()) return {};
@@ -54,16 +57,12 @@ void Progress(const Config& c, const std::string& text, int percent) {
     if (c.progress) c.progress(text, percent);
 }
 
-bool Exists(const fs::path& p) {
-    std::error_code ec;
-    return fs::exists(fs::symlink_status(p, ec));
-}
+bool Exists(const fs::path& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
+bool Cancelled(const Config& c) { return c.cancel != nullptr && c.cancel->load(); }
 // Removed with its contents; false when something stayed (a running exe, a file held)
 bool Remove(const fs::path& p) {
-    std::error_code ec;
     if (!Exists(p)) return true;
-    SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL);
-    fs::remove_all(p, ec);
+    pcfs::remove_tree(p.wstring());  // (a junction inside goes as a link: libc++'s remove_all may descend into it)
     return !Exists(p);
 }
 // A running exe cannot be deleted but can be renamed: put aside under a name of its own, deleted at a later start
@@ -124,12 +123,13 @@ uint64_t FreeBytes(const fs::path& dir) {
     return GetDiskFreeSpaceExW(dir.c_str(), &free_bytes, nullptr, nullptr) ? free_bytes.QuadPart : ~0ull;
 }
 
-// The one place a name of the journal is trusted: it must be one of the program's own
 const Item* Known(const std::vector<Item>& items, const std::string& name) {
     for (const Item& i : items)
         if (i.name == name) return &i;
     return nullptr;
 }
+// The one place a name of the journal is trusted: a plain top-level name the program may own (OwnName, below)
+bool OwnName(const std::string& name);
 
 // ---- the journal
 struct Entry {
@@ -156,12 +156,11 @@ struct Undone {
     bool ok = true;
     bool exe_back = false;
 };
-Undone Undo(const Config& c, const std::vector<Item>& items, const std::vector<Entry>& entries) {
+Undone Undo(const Config& c, const std::vector<Entry>& entries) {
     Undone u;
     const fs::path dir = P(c.dir);
     for (const Entry& e : entries) {
-        const Item* item = Known(items, e.name);
-        if (item == nullptr) {
+        if (!OwnName(e.name)) {
             Log(c, "undo: the journal names " + e.name + ", which is not one of the program's: left alone");
             continue;
         }
@@ -284,8 +283,33 @@ bool WindowsName(const std::string& seg) {
         if (base == r) return false;
     return true;
 }
-// The names of the zip (its central directory) with the rules; "" when it is fine, else why not
-std::string CheckZip(const Config& c, const std::vector<Item>& items, const std::string& zip, std::vector<ZipName>* names) {
+// Names that are the player's, never the program's: the settings and logs, the saves and folders of the player's own, what
+// an update leaves aside or half made. A release carrying one of them has it left out (never replaced, undone or deleted)
+bool ProtectedName(const std::string& name) {
+    const std::string l = Lower(name);
+    static const char* const own[] = {"user", "heavenfall", "game", "save_backups", "textures", "mods", "game_folder.txt",
+                                      "save_folder.txt", "log.txt", "log_prev.txt", "log_prev2.txt"};
+    for (const char* o : own)
+        if (l == o) return true;
+    const auto ends = [&](const char* suffix) {
+        const size_t n = std::strlen(suffix);
+        return l.size() >= n && l.compare(l.size() - n, n, suffix) == 0;
+    };
+    return l.empty() || l[0] == '.' || ends(".old") || ends(".ini") || ends(".log") || ends(".tmp") || ends(".part") ||
+           l.find(".undone") != std::string::npos;
+}
+bool OwnName(const std::string& name) {
+    return name.size() <= 100 && name.find('/') == std::string::npos && name.find('\\') == std::string::npos && WindowsName(name) &&
+           !ProtectedName(name);
+}
+
+// What the zip holds that is unpacked (the names its check accepted, the player's own left out)
+struct ZipInfo {
+    std::vector<ZipName> names;        // the files
+    std::map<std::string, bool> tops;  // the top-level names: true for a folder
+};
+// The zip's central directory read with the rules; "" when it is fine, else why not
+std::string CheckZip(const Config& c, const std::vector<Item>& items, const std::string& zip, ZipInfo* info) {
     std::ifstream in(P(zip), std::ios::binary);
     if (!in) return "the zip cannot be read";
     in.seekg(0, std::ios::end);
@@ -311,6 +335,8 @@ std::string CheckZip(const Config& c, const std::vector<Item>& items, const std:
     if (cd_size && !in.read(reinterpret_cast<char*>(cd.data()), cd_size)) return "the zip cannot be read";
     std::set<std::string> seen;
     std::set<std::string> have;  // the top-level names the items cover
+    std::map<std::string, bool> tops;
+    std::vector<ZipName> files;
     size_t at = 0;
     const std::string prefix = c.top_folder + "/";
     for (uint32_t n = 0; n < count; n++) {
@@ -345,16 +371,21 @@ std::string CheckZip(const Config& c, const std::vector<Item>& items, const std:
         }
         if (!seen.insert(Lower(rel)).second) return "two names in the zip are the same file on Windows: " + name;
         const std::string top = rel.substr(0, rel.find('/'));
+        const bool is_top = rel == top;  // (the name's own entry, not something inside it)
         if (const Item* item = Known(items, top)) {
-            const bool is_top = rel == top;  // (the item's own entry, not something inside it)
             if (item->dir && is_top && !folder) return "the zip has " + top + " as a file";
             if (!item->dir && (!is_top || folder)) return "the zip has " + top + " as a folder";
             have.insert(top);
         }
-        if (names && !folder) names->push_back({rel, usize});
+        if (!OwnName(top)) continue;  // (the player's own: not unpacked)
+        const bool top_dir = !is_top || folder;
+        const auto placed = tops.emplace(top, top_dir);
+        if (!placed.second && placed.first->second != top_dir) return "a name in the zip is both a file and a folder: " + top;
+        if (!folder) files.push_back({rel, usize});
     }
     for (const Item& i : items)
         if (i.required && !have.count(i.name)) return "the zip lacks " + i.name;
+    if (info) info->names = files, info->tops = tops;
     return {};
 }
 
@@ -373,6 +404,47 @@ std::vector<Item> default_items(const std::string& exe_name) {
             {"code_library_id.txt", false, true}, {"README.txt", false, false}, {"cheats", true, false},   {"licenses", true, false}};
 }
 
+namespace {
+
+// What an update moved aside is deleted: the .old of each item, and of each name its done file lists. False when a .old
+// stayed (a file held); the done file goes when none did
+bool CleanAside(const Config& c) {
+    const fs::path dir = P(c.dir), done = dir / kDone;
+    std::set<std::string> names;
+    for (const Item& i : c.items) names.insert(i.name);
+    if (Exists(done))
+        for (const Entry& e : ParseJournal(ReadAll(done)))
+            if (OwnName(e.name)) names.insert(e.name);
+    bool all = true;
+    for (const std::string& name : names) {
+        if (!Remove(dir / W(name + ".old"))) all = false;
+        for (int n = 1; n < 100; n++) Remove(dir / W(name + ".undone" + (n > 1 ? "-" + std::to_string(n) : "")));
+    }
+    if (all) Remove(done);
+    return all;
+}
+
+// The release the program refused, remembered: tag, the zip's digest and why
+struct RefusedRelease {
+    std::string tag, sha256, why;
+};
+bool ReadRefused(const fs::path& file, RefusedRelease* out) {
+    const std::string text = ReadAll(file);
+    static const std::regex kRecord("\"tag\"\\s*:\\s*\"([^\"]*)\"\\s*,\\s*\"sha256\"\\s*:\\s*\"([^\"]*)\"\\s*,\\s*\"why\"\\s*:\\s*\"([^\"]*)\"");
+    std::smatch m;
+    if (!std::regex_search(text, m, kRecord)) return false;
+    *out = {m[1].str(), m[2].str(), m[3].str()};
+    return true;
+}
+void WriteRefused(const fs::path& file, const std::string& tag, const std::string& sha256, std::string why) {
+    for (char& ch : why)
+        if (ch == '"' || ch == '\\' || static_cast<unsigned char>(ch) < 0x20 || static_cast<unsigned char>(ch) >= 0x7f) ch = '\'';
+    if (why.size() > 200) why.resize(200);
+    WriteFlushed(file, "{\"tag\": \"" + tag + "\", \"sha256\": \"" + sha256 + "\", \"why\": \"" + why + "\"}\n");
+}
+
+}  // namespace
+
 bool recover(const Config& config) {
     Config c = config;
     if (c.items.empty()) c.items = default_items(c.exe_name);
@@ -381,7 +453,7 @@ bool recover(const Config& config) {
     if (Exists(journal)) {
         Log(c, "an update was cut short: undoing it");
         const std::vector<Entry> entries = ParseJournal(ReadAll(journal));
-        const Undone u = Undo(c, c.items, entries);
+        const Undone u = Undo(c, entries);
         exe_back = u.exe_back;
         if (u.ok) {
             Remove(journal);
@@ -392,10 +464,7 @@ bool recover(const Config& config) {
         }
     }
     // (the leftovers: what an update moved aside, the half-made folders)
-    for (const Item& i : c.items) {
-        Remove(dir / W(i.name + ".old"));
-        for (int n = 1; n < 100; n++) Remove(dir / W(i.name + ".undone" + (n > 1 ? "-" + std::to_string(n) : "")));
-    }
+    CleanAside(c);
     Remove(dir / kNew);
     Remove(dir / kDownloads);
     return exe_back;
@@ -405,7 +474,8 @@ Result update(const Config& config) {
     Config c = config;
     if (c.items.empty()) c.items = default_items(c.exe_name);
     Result r;
-    const fs::path dir = P(c.dir), dl_dir = dir / kDownloads, new_dir = dir / kNew, journal = dir / kJournal;
+    const fs::path dir = P(c.dir), dl_dir = dir / kDownloads, new_dir = dir / kNew, journal = dir / kJournal, done = dir / kDone,
+                   refused_file = dir / kRefused;
     const bool es = c.spanish;
     Progress(c, text_checking(es), 0);
 
@@ -424,8 +494,12 @@ Result update(const Config& config) {
         r.why = "an earlier update is not undone yet";
         return r;
     }
+    if (Cancelled(c)) {
+        r.why = "the start screen was closed";
+        return r;
+    }
 
-    const pcrel::Answer answer = pcrel::latest(c.repository, c.release_file, {c.asset_name});
+    const pcrel::Answer answer = pcrel::latest(c.repository, c.release_file, {c.asset_name}, {}, c.cancel);
     if (!answer.ok) {
         r.why = std::string("no release: ") + (answer.refusal != pcrel::Refusal::none ? pcrel::refusal_name(answer.refusal) : pcrel::failure_name(answer.failure)) +
                 (answer.detail.empty() ? "" : " (" + answer.detail + ")");
@@ -444,11 +518,22 @@ Result update(const Config& config) {
     }
     if (newer == 0) {
         r.kind = Kind::up_to_date;
+        Remove(refused_file);  // (what was refused is not the latest any more)
         Log(c, "the program is up to date (" + c.current_version + ", the latest is " + r.tag + ")");
         return r;
     }
     const pcrel::Asset* asset = answer.release.asset(c.asset_name);
     Log(c, "a newer version is out: " + r.tag + " (this is " + c.current_version + ")");
+
+    // a release refused before (same tag, same file) is not downloaded again until another is out
+    if (RefusedRelease before; Exists(refused_file) && ReadRefused(refused_file, &before)) {
+        if (before.tag == r.tag && before.sha256 == asset->sha256) {
+            r.why = "this release was refused before (" + before.why + "): not downloaded again until another one is out";
+            Log(c, r.why);
+            return r;
+        }
+        Remove(refused_file);
+    }
 
     // room: four times the zip before the download, the exact size before unpacking
     if (FreeBytes(dir) < static_cast<uint64_t>(asset->size) * 4) {
@@ -456,18 +541,17 @@ Result update(const Config& config) {
         return r;
     }
     // what an earlier run left
-    for (const Item& i : c.items)
-        if (!Remove(dir / W(i.name + ".old"))) {
-            r.why = i.name + ".old cannot be deleted yet";
-            return r;
-        }
+    if (!CleanAside(c)) {
+        r.why = "the old files of the last update cannot be deleted yet";
+        return r;
+    }
     Remove(new_dir);
     Remove(dl_dir);
 
     Progress(c, text_downloading(es), 5);
-    const pcrel::Download got = pcrel::download(*asset, U8(dl_dir.wstring()), [&](int64_t done, int64_t total) {
-        Progress(c, text_downloading(es), 5 + (total > 0 ? static_cast<int>(done * 55 / total) : 0));
-    });
+    const pcrel::Download got = pcrel::download(*asset, U8(dl_dir.wstring()), [&](int64_t done_bytes, int64_t total) {
+        Progress(c, text_downloading(es), 5 + (total > 0 ? static_cast<int>(done_bytes * 55 / total) : 0));
+    }, c.cancel);
     auto finish = [&](const std::string& why) {
         Remove(new_dir);
         Remove(dl_dir);
@@ -476,17 +560,28 @@ Result update(const Config& config) {
         Log(c, "the update stopped, the program goes on as it is: " + why);
         return r;
     };
-    if (!got.ok()) return finish(std::string("the download failed: ") + pcrel::failure_name(got.failure) + (got.detail.empty() ? "" : " (" + got.detail + ")"));
+    // (a release that is wrong in itself: remembered, so that it is not downloaded again at each start)
+    auto refuse = [&](const std::string& why) {
+        WriteRefused(refused_file, r.tag, asset->sha256, why);
+        return finish(why);
+    };
+    const std::string closed = "the start screen was closed";
+    if (!got.ok()) {
+        if (got.failure == pcrel::Failure::cancelled) return finish(closed);
+        return finish(std::string("the download failed: ") + pcrel::failure_name(got.failure) + (got.detail.empty() ? "" : " (" + got.detail + ")"));
+    }
+    if (Cancelled(c)) return finish(closed);
 
     // the zip, checked before anything is written
     Progress(c, text_installing(es), 60);
-    std::vector<ZipName> names;
-    if (const std::string why = CheckZip(c, c.items, got.path, &names); !why.empty()) return finish("the zip is refused: " + why);
+    if (Cancelled(c)) return finish(closed);
+    ZipInfo info;
+    if (const std::string why = CheckZip(c, c.items, got.path, &info); !why.empty()) return refuse("the zip is refused: " + why);
     uint64_t unpacked = 0;
-    for (const ZipName& n : names) unpacked += n.size;
+    for (const ZipName& n : info.names) unpacked += n.size;
     if (FreeBytes(dir) < unpacked + (8ull << 20)) return finish("not enough free space to unpack the update");
 
-    // only the program's own files are unpacked, into .update_new, and reach the disk
+    // every name the check accepted is unpacked into .update_new, and reaches the disk before any rename
     Unzip z;
     if (unzip_open(&z, got.path.c_str()) != UNZIP_OK) {
         unzip_close(&z);
@@ -494,11 +589,15 @@ Result update(const Config& config) {
     }
     const std::string prefix = c.top_folder + "/";
     for (int i = 0; i < z.count; i++) {
+        if (Cancelled(c)) {
+            unzip_close(&z);
+            return finish(closed);
+        }
         const UnzipEntry& e = z.entries[i];
         const std::string whole = e.name;
         if (e.dir || whole.rfind(prefix, 0) != 0) continue;
         const std::string rel = whole.substr(prefix.size());
-        if (Known(c.items, rel.substr(0, rel.find('/'))) == nullptr) continue;
+        if (info.tops.count(rel.substr(0, rel.find('/'))) == 0) continue;
         const fs::path out = new_dir / W(rel);
         std::error_code ec;
         fs::create_directories(out.parent_path(), ec);
@@ -511,21 +610,23 @@ Result update(const Config& config) {
     }
     unzip_close(&z);
     for (const Item& i : c.items)
-        if (i.required && !Exists(new_dir / W(i.name))) return finish(i.name + " did not come out of the zip");
+        if (i.required && !Exists(new_dir / W(i.name))) return refuse(i.name + " did not come out of the zip");
 
     // the new program on its own, before the old one is touched
-    if (std::string why; !Answers(c, U8((new_dir / W(c.exe_name)).wstring()), r.tag, &why)) return finish(why);
+    if (std::string why; !Answers(c, U8((new_dir / W(c.exe_name)).wstring()), r.tag, &why)) return refuse(why);
+    if (Cancelled(c)) return finish(closed);  // (the last place the screen's closing stops it: nothing is changed yet)
 
-    // the journal first; deleting it is the commit
+    // the journal first; renaming it to the done file is the commit
     std::vector<Entry> entries;
-    for (const Item& i : c.items)
-        if (Exists(new_dir / W(i.name))) entries.push_back({i.name, Exists(dir / W(i.name))});
+    for (const auto& top : info.tops)
+        if (Exists(new_dir / W(top.first))) entries.push_back({top.first, Exists(dir / W(top.first))});
     std::stable_sort(entries.begin(), entries.end(), [&](const Entry& a, const Entry& b) { return (a.name == c.exe_name) < (b.name == c.exe_name); });  // (the exe last)
     if (!WriteFlushed(journal, JournalText(c.current_version, r.tag, entries))) return finish("the journal cannot be written");
 
+    // (from here the screen's closing no longer stops it: the files are put in place and the update finished)
     Progress(c, text_installing(es), 80);
     std::string why;
-    bool placed = true;
+    bool placed = true, content = false;
     for (const Entry& e : entries) {
         const fs::path place = dir / W(e.name), old = dir / W(e.name + ".old");
         if (e.had && !Move(c, place, old, &why)) {
@@ -540,22 +641,26 @@ Result update(const Config& config) {
     if (placed) {
         Progress(c, text_installing(es), 95);
         placed = Answers(c, U8((dir / W(c.exe_name)).wstring()), r.tag, &why);
+        content = !placed;
     }
+    if (placed) placed = Move(c, journal, done, &why);  // (the commit)
     if (!placed) {
         Log(c, "the update is put back: " + why);
-        const Undone u = Undo(c, c.items, entries);
+        const Undone u = Undo(c, entries);
         if (u.ok) Remove(journal);  // (put back whole: nothing to undo at the next start)
         Remove(new_dir);
         Remove(dl_dir);
+        if (content) WriteRefused(refused_file, r.tag, asset->sha256, why);
         r.kind = Kind::skipped;
         r.why = why;
         return r;
     }
-    Remove(journal);  // (the commit)
     Remove(new_dir);
     Remove(dl_dir);
+    Remove(refused_file);
     Log(c, "the program is " + r.tag + " now; the old files go at the next start");
     r.kind = Kind::updated;
+    r.restart = !Cancelled(c);
     return r;
 }
 

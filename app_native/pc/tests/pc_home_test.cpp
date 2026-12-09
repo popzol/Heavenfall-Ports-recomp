@@ -5,12 +5,14 @@
 // by a local test release: a first mount, a variant, MH XX, up to date, a newer release, offline, a mod changed by hand,
 // a game the set was not made for, a swap cut short, and the code library's record. Plain C++20, no framework; Windows
 // only. Build and run: app_native/pc/tests/run_tests.sh (`pc_home_test <work folder> <fixtures>`).
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "test_server.h"
@@ -153,6 +155,7 @@ static void editions_and_variants() {
     CHECK(!e.list.empty());
     if (e.list.empty()) return;
     const Edition& beta = e.list[0];
+    CHECK(e.app_repository == pcrel::kAppRepository);  // (the one constant the program's own update reads is the table's too)
     CHECK(beta.id == "heavenfall_beta" && beta.repository == "popzol/4u-heavenfall-mod-beta");
     CHECK(beta.set_name(false) == "HeavenfallBeta-android-USA.hfpatch" && beta.set_name(true) == "HeavenfallBeta-android-USA-XX.hfpatch");
     CHECK(beta.set_name(true, "HUD80") == "HeavenfallBeta-android-USA-XX-HUD80.hfpatch");
@@ -385,6 +388,88 @@ static void arguments() {
     CHECK(!mount_args({"--mount", "--game-folder", "G", "--other"}, &m, &why));
 }
 
+// One program at a time (the audit's F1): the lock the window, --mount, --import-save and --undo-import hold
+static void run_lock(const fs::path& work) {
+    const std::string dir = (work / "lock_home" / "heavenfall").string();
+    RunLock a, b;
+    CHECK(a.take(dir, 0) && a.held());
+    CHECK(!b.take(dir, 150) && !b.held());  // (held by another: refused after the wait)
+    a.release();
+    CHECK(b.take(dir, 0) && b.held());
+    // the one who has it lets go meanwhile: the wait ends with the lock taken
+    std::thread later([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        b.release();
+    });
+    RunLock c;
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK(c.take(dir, 10000) && c.held());
+    CHECK(std::chrono::steady_clock::now() - t0 >= std::chrono::milliseconds(250));
+    later.join();
+    c.release();
+    CHECK(!fs::exists(fs::path(dir) / ".running"));  // (it goes with its holder)
+    // a folder that cannot be written has no lock to take: the program is not kept from playing by it
+    Spit(work / "a_file", "x");
+    RunLock d;
+    CHECK(d.take((work / "a_file" / "heavenfall").string(), 0) && !d.held());
+    CHECK(!running_text(false).empty() && running_text(false) != running_text(true));
+    CHECK(running_text(true).find("ciérralo") != std::string::npos && running_text(false).find("close it") != std::string::npos);
+    CHECK(kExitRunning == 3);
+    CHECK(needs_newer_program_text(false).find("MH4UHeavenfallPC.exe") != std::string::npos &&
+          needs_newer_program_text(true).find("MH4UHeavenfallPC.exe") != std::string::npos &&
+          needs_newer_program_text(true) != needs_newer_program_text(false));
+}
+
+// The small things of the audit: what the game folder's mods/ sync may touch, log.txt after the program's own update, the
+// library for the mod on the disk, a junction in a folder the program deletes
+static void small_things(const fs::path& work) {
+    CHECK(!sync_may_touch("Heavenfall") && !sync_may_touch("heavenfall") && !sync_may_touch(".sync") && !sync_may_touch("") &&
+          !sync_may_touch("a/b") && sync_may_touch("Some Mod") && sync_may_touch("Heavenfall 2"));
+    {  // the installer's language (MH4UHF_LANG) wins over the program's own, in the command-line modes
+        _putenv_s("MH4UHF_LANG", "es");
+        CHECK(cli_language(false));
+        _putenv_s("MH4UHF_LANG", "EN");
+        CHECK(!cli_language(true));
+        _putenv_s("MH4UHF_LANG", "fr");
+        CHECK(cli_language(true) && !cli_language(false));
+        _putenv_s("MH4UHF_LANG", "");
+        CHECK(cli_language(true) && !cli_language(false));
+    }
+    {  // log.txt: a normal start rotates (log_prev.txt, log_prev2.txt); the program started by its update goes on in the old one
+        const fs::path home = work / "log_home";
+        Spit(home / "log.txt", "the old run");
+        Spit(home / "log_prev.txt", "the one before");
+        CHECK(std::wstring(log_rotate(home.string(), true)) == L"a" && Slurp(home / "log.txt") == "the old run" && !fs::exists(home / "log_prev2.txt"));
+        CHECK(std::wstring(log_rotate(home.string(), false)) == L"w");
+        CHECK(!fs::exists(home / "log.txt") && Slurp(home / "log_prev.txt") == "the old run" && Slurp(home / "log_prev2.txt") == "the one before");
+        CHECK(std::wstring(log_rotate(home.string(), true)) == L"w");  // (no old log to go on in: a new one)
+    }
+    {  // the library is for the mod on the disk, not only the one the record names
+        Installed in = Built();  // (library_code_sha256 == mod_code_sha256)
+        const std::string same = in.library_code_sha256, other = sha('9');
+        CHECK(library_state(&in, true, "tools-7", "tools-7", true, &same) == Library::good);
+        CHECK(library_state(&in, true, "tools-7", "tools-7", true, nullptr) == Library::good);
+        CHECK(library_state(&in, true, "tools-7", "tools-7", true, &other) == Library::other_mod);
+        const std::string none;  // (the mod's folder has no code)
+        CHECK(library_state(&in, true, "tools-7", "tools-7", true, &none) == Library::other_mod);
+    }
+    {  // a junction inside a folder the program deletes is removed as a link: libc++'s remove_all would delete its target
+        const fs::path mods = work / "junction", outside = work / "junction_target";
+        Spit(outside / "keep.txt", "the player's own");
+        Spit(mods / "Heavenfall" / "v.txt", "1");
+        const Swap s{(mods / "Heavenfall").string(), (mods / ".heavenfall-staging").string(), (mods / ".heavenfall-old").string()};
+        fs::create_directories(s.staging);
+        const std::string cmd = "cmd /c mklink /J \"" + (fs::path(s.staging) / "link").make_preferred().string() + "\" \"" +
+                                fs::path(outside).make_preferred().string() + "\" > nul";
+        if (std::system(cmd.c_str()) != 0 || !fs::exists(fs::path(s.staging) / "link" / "keep.txt")) {
+            std::printf("  (no junction could be made here: junction test skipped)\n");
+        } else {
+            CHECK(swap_begin(s));  // (the staging folder deleted, made again)
+            CHECK(Slurp(outside / "keep.txt") == "the player's own" && fs::is_empty(s.staging));
+        }
+    }
+}
+
 // ---- the update over the applier's fixtures, served as a release
 static const std::string REPO = "popzol/4u-heavenfall-mod-beta";
 struct Served {
@@ -499,6 +584,14 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
     CHECK(library_now(p, lib) == Library::unknown);  // (another file than the recorded one)
     Spit(dll, std::string(5000, 'L'));
     CHECK(library_now(p, lib) == Library::good);     // (the same bytes again, whatever its time)
+    {  // the mod on the disk is not the one the library was built for, though installed.json still says it is
+        const std::string code_file = (fs::path(p.mod) / "exefs" / "code.bin").string();
+        const std::string original = Slurp(code_file);
+        Spit(code_file, "another code");
+        CHECK(library_now(p, lib) == Library::other_mod);
+        Spit(code_file, original);
+        CHECK(library_now(p, lib) == Library::good);
+    }
 
     // another variant: the mount's variant goes into the options; its set over the default's; the library stale
     c = Captured();
@@ -524,13 +617,27 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
     CHECK(xx_path(p) == xx);
     CHECK(run_mount({"--mount", "--game-folder", "G", "--xx", (work / "none.3ds").string()}, game) == 1);
     CHECK(Slurp(out_file).find("@@error MH XX was not found") == 0);
-    // MH XX moved away after it was given (an update at start): it says so, by its path; the mod stays
+    // (--mount checks everything before it changes anything: no game, and the options and MH XX's path stay as they were)
+    {
+        const std::string before_options = Slurp(p.options_file());
+        CHECK(run_mount({"--mount", "--game-folder", "G", "--variant", "TwoScreens", "--xx", (fixtures / "android.hfpatch").string()}, "") == 1);
+        CHECK(Slurp(out_file).find("@@error The game was not found") == 0);
+        CHECK(Slurp(p.options_file()) == before_options && xx_path(p) == xx);
+    }
+    // MH XX moved away after it was given (an update at start): the mod is made without it, with a note, and the start does
+    // not fail; the path stays given (it is chosen again, or forgotten, on the settings' page)
     rq.xx = (work / "none.3ds").string(), rq.force_mod = true;
     c = Captured();
     o = update(rq, c, nullptr);
-    CHECK(o.result == Result::failed && o.error.find("MH XX was not found: ") == 0 && o.error.find("none.3ds") != std::string::npos);
-    CHECK(read_installed(p, &inst) && inst.xx && inst.mod_version == "v0.4.0" && fs::exists(p.mod));
+    CHECK(o.result == Result::updated && o.error.empty());
+    CHECK(o.note.find("MH XX was not found: ") == 0 && o.note.find("none.3ds") != std::string::npos && o.note.find("without it") != std::string::npos);
+    CHECK(read_installed(p, &inst) && !inst.xx && inst.mod_version == "v0.4.0" && inst.set_name == "HeavenfallBeta-android-USA.hfpatch" && fs::exists(p.mod));
     rq.force_mod = false;
+    rq.es = true;
+    c = Captured();
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::up_to_date && o.note.find("No se encontró MH XX: ") == 0);
+    rq.es = false;
 
     // a newer release: made again, the save's copy replaced
     Publish(server, fixtures, "v0.4.1", files);
@@ -545,6 +652,13 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
         CHECK(copies == 1 && Slurp(fs::path(p.backups) / "latest.txt").find("_mod-v0.4.0_app-1.2.0") != std::string::npos);
     }
 
+    // MH XX gone while the mod made with it needs no change: it stays as it is (an unplugged disk takes nothing out of it)
+    rq.xx = (work / "none.3ds").string();
+    c = Captured();
+    o = update(rq, c, nullptr);
+    CHECK(o.result == Result::up_to_date && o.note.find("stays as it is") != std::string::npos && read_installed(p, &inst) && inst.xx);
+    rq.xx = xx;
+
     // the mod changed by hand: made again; a swap cut short: put right first
     Spit(fs::path(p.mod) / "exefs" / "code.bin", "edited");
     c = Captured();
@@ -558,7 +672,7 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
           !fs::exists(p.staging));
 
     // a game the set was not made for: refused, the installed mod untouched, the error in the player's language
-    const std::string kept = Slurp(p.installed_file());
+    std::string kept = Slurp(p.installed_file());
     CHECK(run_mount({"--mount", "--game-folder", "G", "--xx", xx}, (fixtures / "made_up_game_eur.cxi.bin").string()) == 1);
     CHECK(Slurp(out_file).find("@@error This copy of the game is not the American one\n") != std::string::npos);
     CHECK(Slurp(p.installed_file()) == kept && Sha(fs::path(p.mod) / "exefs" / "code.bin") == code_android && !fs::exists(p.staging));
@@ -571,6 +685,47 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
         CHECK(mount(m, p, (fixtures / "made_up_game_eur.cxi.bin").string(), upd, true, "1.2.0", report) == 1);
         std::fclose(out);
         CHECK(Slurp(out_file).find("@@error Esta copia del juego no es la americana\n") != std::string::npos);
+    }
+
+    // a release with no sets with MH XX, and --mount asked for MH XX: it says so and changes nothing
+    {
+        const std::vector<Served> plain = {{"HeavenfallBeta-android-USA.hfpatch", "android.hfpatch"}, {"HeavenfallBeta-3ds-shared.hfpack", "shared.hfpack"}};
+        Publish(server, fixtures, "v0.4.8", plain);
+        const std::string before_json = Slurp(p.installed_file());
+        CHECK(run_mount({"--mount", "--game-folder", "G", "--xx", xx}, game) == 1);
+        CHECK(Slurp(out_file).find("@@error This release of Heavenfall has no version with MH XX\n") != std::string::npos);
+        CHECK(Slurp(p.installed_file()) == before_json && xx_path(p) == xx);
+        // a release whose set a newer program is needed for: --mount of an old program says what to do
+        const std::vector<Served> newer = {{"HeavenfallBeta-android-USA.hfpatch", "set_newer.hfpatch"}, {"HeavenfallBeta-3ds-shared.hfpack", "shared.hfpack"}};
+        Publish(server, fixtures, "v0.4.9", newer);
+        CHECK(run_mount({"--mount", "--game-folder", "G"}, game) == 1);
+        const std::string said = Slurp(out_file);
+        CHECK(said.find("@@error This mod needs a newer version of the program: open MH4UHeavenfallPC.exe once") != std::string::npos);
+        CHECK(Slurp(p.installed_file()) == before_json);
+        MountArgs m;
+        std::string w;
+        mount_args({"--mount", "--game-folder", "G"}, &m, &w);
+        std::FILE* out = _wfopen(out_file.wstring().c_str(), L"wb");
+        LineReport report(out, nullptr);
+        CHECK(mount(m, p, game, upd, true, "1.2.0", report) == 1);
+        std::fclose(out);
+        CHECK(Slurp(out_file).find("@@error Este mod necesita una versión más nueva del programa: abre MH4UHeavenfallPC.exe una vez") != std::string::npos);
+        // the program is running (the window, another mode): --mount waits briefly and then exits 3, changing nothing
+        Publish(server, fixtures, "v0.4.9", files);
+        RunLock running;
+        CHECK(running.take(p.dir, 0));
+        out = _wfopen(out_file.wstring().c_str(), L"wb");
+        LineReport busy(out, nullptr);
+        const auto t0 = std::chrono::steady_clock::now();
+        CHECK(mount(m, p, game, upd, false, "1.2.0", busy, 200) == kExitRunning);
+        std::fclose(out);
+        CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5));
+        CHECK(Slurp(out_file).find("@@error MH4U Heavenfall PC is open") == 0);
+        CHECK(Slurp(p.installed_file()) == before_json && !fs::exists(p.staging) && xx_path(p) == xx);
+        running.release();
+        CHECK(run_mount({"--mount", "--game-folder", "G", "--xx", xx}, game) == 0);  // (free again: it goes through)
+        CHECK(read_installed(p, &inst) && inst.mod_version == "v0.4.9");
+        kept = Slurp(p.installed_file());
     }
 
     // offline: what is installed plays (another variant too: with no release its set is not known, as UpdatePlan's
@@ -614,6 +769,8 @@ int main(int argc, char** argv) {
     swaps(work);
     backups_flags_order(work);
     arguments();
+    run_lock(work);
+    small_things(work);
     updates(work, fixtures);
     std::printf("pc_home_test: %d failed\n", failures);
     return failures;

@@ -23,6 +23,7 @@ extern "C" {
 #include "sha256.h"
 }
 
+#include "pc_fsutil.h"
 #include "pc_home_editions.h"  // (kHfEditionsJson: the app's editions.json, made by pc.cmake or tests/run_tests.sh)
 
 namespace hfhome {
@@ -100,10 +101,9 @@ bool Move(const std::string& from, const std::string& to) {
 }
 void DeleteTree(const std::string& path) {
     if (!Exists(path)) return;
-    const fs::path p = P(path);
+    const std::wstring p = Wide(path);
     for (int i = 0; i < 20; i++) {
-        std::error_code ec;
-        fs::remove_all(p, ec);
+        pcfs::remove_tree(p);  // (not remove_all: under libc++ on Windows it descends into a junction and deletes its target)
         if (!Exists(path)) return;
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
@@ -518,11 +518,13 @@ const char* library_name(Library s) {
 }
 
 Library library_state(const Installed* in, bool present, const std::string& on_disk_id, const std::string& wanted_id,
-                      bool file_matches) {
+                      bool file_matches, const std::string* mod_code_now) {
     if (!present) return Library::none;
     if (in == nullptr || !in->has_library || !file_matches) return Library::unknown;
     if (on_disk_id.empty() || on_disk_id != wanted_id || in->library_id != wanted_id) return Library::other_tools;
     if (in->library_code_sha256 != in->mod_code_sha256) return Library::other_mod;
+    // (the record can say the mod is the old one while the new one was put in place and its record was not written)
+    if (mod_code_now != nullptr && *mod_code_now != in->library_code_sha256) return Library::other_mod;
     return Library::good;
 }
 
@@ -878,7 +880,7 @@ Places places_of(const std::string& home, const std::string& user, const std::st
     p.home = home;
     p.dir = home + "/heavenfall";
     p.mods = user + "/load/mods";
-    p.mod = p.mods + "/Heavenfall";  // (content.h kLauncherMod)
+    p.mod = p.mods + "/" + kModName;
     p.staging = p.mods + "/.heavenfall-staging";
     p.old = p.mods + "/.heavenfall-old";
     p.save_root = save_root;
@@ -890,15 +892,74 @@ void use_places(const Places& p) {
     hfopt::files_dir() = p.dir;
     hfopt::installed_dir() = p.dir;
 }
-std::string xx_path(const Places& p) {
+std::string xx_path_in(const std::string& dir) {
     std::string text;
-    if (!ReadText(p.xx_file(), &text, 8192)) return "";
+    if (!ReadText(dir + "/xx_path.txt", &text, 8192)) return "";
     const size_t end = text.find_first_of("\r\n");
     return Trim(end == std::string::npos ? text : text.substr(0, end));
 }
-bool set_xx_path(const Places& p, const std::string& path) {
-    if (path.empty()) return !Exists(p.xx_file()) || DeleteFileW(Wide(p.xx_file()).c_str()) != 0;
-    return MakeDirs(p.dir) && WriteAtomic(p.xx_file(), path + "\n");
+bool set_xx_path_in(const std::string& dir, const std::string& path) {
+    const std::string file = dir + "/xx_path.txt";
+    if (path.empty()) return !Exists(file) || DeleteFileW(Wide(file).c_str()) != 0;
+    return MakeDirs(dir) && WriteAtomic(file, path + "\n");
+}
+std::string xx_path(const Places& p) { return xx_path_in(p.dir); }
+bool set_xx_path(const Places& p, const std::string& path) { return set_xx_path_in(p.dir, path); }
+
+// ---- one program at a time ---------------------------------------------------------------------------------------
+
+bool RunLock::take(const std::string& dir, int wait_ms) {
+    release();
+    MakeDirs(dir);
+    const std::string file8 = dir + "/.running";
+    const std::wstring file = Wide(file8);
+    const ULONGLONG deadline = GetTickCount64() + static_cast<ULONGLONG>(wait_ms > 0 ? wait_ms : 0);
+    int unclear = 0;
+    for (;;) {
+        // (no sharing at all and deleted when closed: Windows frees it when the process ends, however it ends)
+        HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        if (h != INVALID_HANDLE_VALUE) {
+            handle_ = h;
+            return true;
+        }
+        const DWORD error = GetLastError();
+        // held by another: a sharing violation, or the file is there and refuses us. Anything else (a folder that cannot be
+        // written) leaves no lock to take: go on without one rather than keep the program from playing
+        const bool held_by_other = error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION || (error == ERROR_ACCESS_DENIED && Exists(file8));
+        if (!held_by_other && ++unclear >= 5) return true;
+        if (GetTickCount64() >= deadline && held_by_other) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(held_by_other ? 100 : 40));
+    }
+}
+void RunLock::release() {
+    if (handle_ != nullptr) CloseHandle(static_cast<HANDLE>(handle_));
+    handle_ = nullptr;
+}
+bool cli_language(bool program_es) {
+    char v[16];
+    const DWORD n = GetEnvironmentVariableA("MH4UHF_LANG", v, sizeof v);
+    if (n == 0 || n >= sizeof v) return program_es;
+    const std::string lang = Lower(std::string(v, n));
+    return lang == "es" ? true : lang == "en" ? false : program_es;
+}
+std::string running_text(bool es) {
+    return T(es, "MH4U Heavenfall PC is open (or is making its mod): close it first, then try again.",
+             "MH4U Heavenfall PC está abierto (o está creando su mod): ciérralo primero y vuelve a intentarlo.");
+}
+std::string needs_newer_program_text(bool es) {
+    return T(es, "This mod needs a newer version of the program: open MH4UHeavenfallPC.exe once (it updates itself), then try again",
+             "Este mod necesita una versión más nueva del programa: abre MH4UHeavenfallPC.exe una vez (se actualiza solo) y vuelve a intentarlo");
+}
+bool sync_may_touch(const std::string& name) {
+    return !name.empty() && name[0] != '.' && name.find('/') == std::string::npos && name.find('\\') == std::string::npos &&
+           Lower(name) != Lower(kModName);
+}
+const wchar_t* log_rotate(const std::string& home, bool append) {
+    const std::wstring log = Wide(home + "/log.txt"), prev = Wide(home + "/log_prev.txt"), prev2 = Wide(home + "/log_prev2.txt");
+    if (append && IsFile(home + "/log.txt")) return L"a";
+    MoveFileExW(prev.c_str(), prev2.c_str(), MOVEFILE_REPLACE_EXISTING);
+    MoveFileExW(log.c_str(), prev.c_str(), MOVEFILE_REPLACE_EXISTING);
+    return L"w";
 }
 bool keep_mod_on(const std::string& mods_dir) {
     const std::string file = mods_dir + "/load_order.txt";
@@ -1109,6 +1170,7 @@ struct Made {
 struct Failed {
     std::string line, detail;
     bool cancelled = false;
+    bool newer = false;  // the set needs a newer program
 };
 
 // ModBuilder.apply: the sources opened, the staging folder, the applier, the staged mod checked, its code's digest,
@@ -1169,6 +1231,7 @@ bool Apply(const Request& rq, const Plan& plan, size_t index, const std::string&
     };
     if (res.rc != 0) {
         failed->cancelled = res.rc == TITLE_E_CANCEL;
+        failed->newer = res.rc == HF_E_NEWER;
         char where[400];
         std::snprintf(where, sizeof where, "%s (code %d, stage %d, errno %d, at %s)", hf_error_text(res.rc), res.rc, res.stage,
                       res.err, res.path);
@@ -1243,13 +1306,17 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
     in.installed = has ? &inst : nullptr;
     in.force_mod = force;
     in.variant = rq.variant;
-    const bool want_xx = !rq.xx.empty();
+    // MH XX as the player gave it: a file moved or deleted since is not a reason to fail at every start (below)
+    const bool xx_given = !rq.xx.empty(), want_xx = xx_given && IsFile(rq.xx);
     if (latest.ok) {
         const pcrel::Release& rel = latest.release;
         in.has_release = true;
         in.latest_mod = rel.tag;
         const std::string xx_set = ed->set_name(true);
         in.xx = want_xx && !xx_set.empty() && rel.has(xx_set);
+        if (rq.xx_required && !in.xx)  // (--mount --xx: it was asked for, and this release has no sets with it)
+            return finish(Result::failed, T(es, "This release of Heavenfall has no version with MH XX", "Esta versión de Heavenfall no trae una versión con MH XX"),
+                          "the release has no sets with MH XX");
         const std::string set = ed->set_name(in.xx);
         in.set_asset = set.empty() ? nullptr : rel.asset(set);
         const std::string variant_set = rq.variant.empty() ? "" : ed->set_name(in.xx, rq.variant);
@@ -1264,7 +1331,25 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
         report.log(std::string("update: no release: ") + pcrel::failure_name(latest.failure) + "/" + pcrel::refusal_name(latest.refusal) +
                    " " + latest.detail);
     }
-    const Plan plan = plan_make(in);
+    Plan plan = plan_make(in);
+    if (xx_given && !want_xx) {
+        // MH XX was given and is not there: the mod is made without it, with a note. A mod already made with it that needs
+        // no change is left as it is (an unplugged disk is no reason to take MH XX's content out of it)
+        out.note = std::string(T(es, "MH XX was not found: ", "No se encontró MH XX: ")) + rq.xx + ". " +
+                   T(es, "Heavenfall is made without it. Choose it again on the Heavenfall page of the settings.",
+                     "Heavenfall se hace sin él. Elígelo de nuevo en la página Heavenfall de los ajustes.");
+        if (has && inst.xx) {
+            PlanInput keep = in;
+            keep.xx = true;
+            if (plan_make(keep).status == Plan::up_to_date) {
+                in = keep, plan = plan_make(in);
+                out.note = std::string(T(es, "MH XX was not found: ", "No se encontró MH XX: ")) + rq.xx + ". " +
+                           T(es, "Heavenfall stays as it is. Choose it again on the Heavenfall page of the settings.",
+                             "Heavenfall se queda como está. Elígelo de nuevo en la página Heavenfall de los ajustes.");
+            }
+        }
+        report.log("update: " + out.note);
+    }
     if (plan.status == Plan::refused) {
         if (plan.refusal == Refusal::no_release && !latest.ok) {
             const std::string line = latest.failure != pcrel::Failure::none ? NetworkLine(latest.failure, latest.detail, es)
@@ -1312,8 +1397,10 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
         report.stage("apply", StepLine(Step::apply, es));
         Made made;
         Failed failed;
-        if (!Apply(rq, plan, i, files[0], files[1], files[2], report, cancel, &made, &failed))
+        if (!Apply(rq, plan, i, files[0], files[1], files[2], report, cancel, &made, &failed)) {
+            out.needs_newer = failed.newer;
             return finish(failed.cancelled ? Result::cancelled : Result::failed, failed.line, "apply: " + failed.detail);
+        }
         const std::string set_name = ed->set_name(plan.xx);
         const pcrel::Asset* set_asset = latest.release.asset(set_name);
         Installed next = has ? inst.applied(plan.mod_target, set_name, set_asset->sha256, plan.xx, made.code_sha256,
@@ -1340,8 +1427,10 @@ Library library_now(const Places& p, const LibraryOnDisk& lib) {
     Installed inst;
     const bool has = read_installed(p, &inst);
     const bool present = !lib.path.empty() && IsFile(lib.path);
-    return library_state(has ? &inst : nullptr, present, lib.id, lib.wanted, has && inst.has_library && present &&
-                                                                                 library_matches(inst.library_file, lib.path));
+    std::string code;  // (the mod's code as it is on the disk: "" when the folder has none)
+    if (!mod_code_digest(p.mod, &code)) code.clear();
+    return library_state(has ? &inst : nullptr, present, lib.id, lib.wanted,
+                         has && inst.has_library && present && library_matches(inst.library_file, lib.path), &code);
 }
 
 bool record_library(const Places& p, const LibraryOnDisk& lib, std::string* error) {
@@ -1432,19 +1521,18 @@ void LineReport::error(const std::string& line) {
 }
 
 int mount(const MountArgs& args, const Places& p, const std::string& base, const std::string& update, bool es,
-          const std::string& app_version, LineReport& report) {
-    use_places(p);
-    hfopt::Options options = hfopt::read(p.options_file());
-    const std::string variant = args.has_variant ? args.variant : hfopt::variant(options);
-    if (args.has_variant) {  // (the options ask for the variant mounted: the next start keeps it)
-        options = options_for_variant(options, variant);
-        if (!hfopt::write(p.options_file(), options)) report.log("mount: heavenfall_options.json not written");
+          const std::string& app_version, LineReport& report, int lock_wait_ms) {
+    // one program at a time: not while the window (or another mode) is running, whose game this would change under it
+    RunLock lock;
+    if (!lock.take(p.dir, lock_wait_ms)) {
+        report.error(running_text(es));
+        return kExitRunning;
     }
+    // everything is checked before anything is changed: a mount that cannot be made leaves the options and MH XX's path
     if (args.has_xx && !IsFile(args.xx)) {
         report.error(T(es, "MH XX was not found: ", "No se encontró MH XX: ") + args.xx);
         return 1;
     }
-    if (!set_xx_path(p, args.has_xx ? args.xx : "")) report.log("mount: xx_path.txt not written");
     if (base.empty()) {
         report.error(T(es, "The game was not found in the game folder", "No se encontró el juego en la carpeta del juego"));
         return 1;
@@ -1453,18 +1541,29 @@ int mount(const MountArgs& args, const Places& p, const std::string& base, const
         report.error(FailText(Fail::update_missing, 0, es));
         return 1;
     }
+    use_places(p);
+    hfopt::Options options = hfopt::read(p.options_file());
+    const std::string variant = args.has_variant ? args.variant : hfopt::variant(options);
     Request rq;
     rq.places = p;
     rq.base = base, rq.update = update, rq.xx = args.has_xx ? args.xx : "";
+    rq.xx_required = args.has_xx;
     rq.variant = variant;
     rq.force_mod = true;
     rq.es = es;
     rq.app_version = app_version;
     const Outcome o = hfhome::update(rq, report);
     if (o.result != Result::updated && o.result != Result::up_to_date) {
-        report.error(o.error.empty() ? T(es, "The mod could not be made", "No se pudo crear el mod") : o.error);
+        report.error(o.needs_newer ? needs_newer_program_text(es)
+                                   : o.error.empty() ? T(es, "The mod could not be made", "No se pudo crear el mod") : o.error);
         return 1;
     }
+    // (the mod is made: the options ask for the variant mounted, so that the next start keeps it, and MH XX's path is kept)
+    if (args.has_variant) {
+        options = options_for_variant(options, variant);
+        if (!hfopt::write(p.options_file(), options)) report.log("mount: heavenfall_options.json not written");
+    }
+    if (!set_xx_path(p, args.has_xx ? args.xx : "")) report.log("mount: xx_path.txt not written");
     write_flags(p.save_root, options);
     return 0;
 }
