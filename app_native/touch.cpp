@@ -3397,7 +3397,7 @@ void frame_input(State &s, bool controller, UiInput &out) {
     // another long press is the way back)
     s.gear_only = !visible && !s.user_hidden;
 #ifndef __ANDROID__
-    s.gear_only = s.gear_only && g_screen_touched;  // (a keyboard and a mouse: F1 is the settings' button)
+    s.gear_only = s.gear_only && g_screen_touched;  // (a keyboard and a mouse: Esc or F1 is the settings' button)
 #endif
     // (the buttons a tap held down: let go with the controls hidden or edited; one alone once it is off the screen - the
     // ranged layout's as the weapon goes, Run as a menu opens -, or no longer held by a tap; the pictures' window read

@@ -2232,16 +2232,11 @@ int main(int argc, char* argv[]) {
             }
             had_events = true;
             last_input_ms = SDL_GetTicks();
-            // F1: the settings (Android's gear or START + SELECT), and F1 again closes them; F11 or Alt+Enter: full screen
-            // or a window (a modifier held with them is a shortcut's: no tap of its keybind, controls.cpp)
+            // Esc or F1: the settings (Android's gear, Back or START + SELECT), and F1 again closes them; Escape only where
+            // nothing open takes it first (pc_input.h pc_settings_key, pc_escape.h). F11 or Alt+Enter: full screen or a
+            // window (a modifier held with them is a shortcut's: no tap of its keybind, controls.cpp)
+            if (pc_settings_key(e)) continue;
             if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
-                if (e.key.scancode == SDL_SCANCODE_F1) {
-                    controls_shortcut_used();
-                    // (1.0.2: the chat window afloat: the menu in its place, ui_open_settings)
-                    if (!ui_settings_open() || settings_panel_chat_floating()) ui_open_settings();
-                    else settings_panel_request_close();
-                    continue;
-                }
                 if (e.key.scancode == SDL_SCANCODE_F11 ||
                     (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT) != 0)) {
                     controls_shortcut_used();

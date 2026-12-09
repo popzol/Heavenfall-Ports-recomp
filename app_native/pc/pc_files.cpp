@@ -1075,8 +1075,8 @@ std::pair<std::string, std::string> ApplySaveImport(bool es, bool* applied = nul
     if (!error.empty())
         return {es ? "NO SE IMPORTÓ LA PARTIDA" : "THE SAVE WASN'T IMPORTED",
                 (es ? "No se pudo traer la partida: " : "The save couldn't be brought in: ") + error + ".\n\n" +
-                    (es ? "Tu partida quedó como estaba. Puedes intentarlo otra vez en los ajustes (F1), Sistema, Tu partida, Importar partida."
-                        : "Your save is as it was. You can try again in the settings (F1), System, Your game, Import save.")};
+                    (es ? "Tu partida quedó como estaba. Puedes intentarlo otra vez en los ajustes (Esc o F1), Sistema, Tu partida, Importar partida."
+                        : "Your save is as it was. You can try again in the settings (Esc or F1), System, Your game, Import save.")};
     const std::string who = es ? (hunters == 1 ? "1 cazador" : std::to_string(hunters) + " cazadores")
                                : (hunters == 1 ? "1 hunter" : std::to_string(hunters) + " hunters");
     const std::string kept = backup.empty() ? ""

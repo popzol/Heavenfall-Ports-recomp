@@ -10,7 +10,7 @@ code, game files, ROMs or keys. You need your own copy of the game.
 4. The first time, press "Build the game code on this PC", then Build: the program makes the game code from your own
    copy, once (about 90 MB of tools the first time, 150 MB under Proton, then 10 to 40 minutes). Then Play.
 
-F1 opens the settings, F2 the list of the controls, F11 or Alt+Enter switches between full screen and a window.
+Esc or F1 opens the settings, F2 the list of the controls, F11 or Alt+Enter switches between full screen and a window.
 Your saves are kept in %APPDATA%\MH4UHeavenfallPC. The full guide, with saves, mods, multiplayer and what to do if something goes
 wrong: https://github.com/popzol/Heavenfall-Ports-recomp#pc-windows
 
@@ -32,7 +32,7 @@ programa: nada de código del juego, archivos del juego, ROMs ni claves. Necesit
 4. La primera vez, toca "Crear el código del juego en esta PC" y después Crear: el programa arma el código del juego con
    tu propia copia, una sola vez (unos 90 MB de herramientas la primera vez, 150 MB con Proton, y después de 10 a 40 minutos). Luego, Jugar.
 
-F1 abre los ajustes, F2 la lista de los controles, F11 o Alt+Enter cambia entre pantalla completa y ventana.
+Esc o F1 abre los ajustes, F2 la lista de los controles, F11 o Alt+Enter cambia entre pantalla completa y ventana.
 Tus partidas se guardan en %APPDATA%\MH4UHeavenfallPC. La guía completa, con partidas, mods, multijugador y qué hacer si algo falla:
 https://github.com/popzol/Heavenfall-Ports-recomp/blob/main/README.es.md#pc-windows
 

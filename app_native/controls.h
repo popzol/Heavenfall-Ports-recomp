@@ -31,13 +31,16 @@
 //
 // The keyboard and the mouse: the keys and mouse buttons of [Keybinds] in mh4u-app.ini (the MHGU port's names and
 // format, "O, F, Mouse Right"; at most kBindKeys each). By default W A S D the Circle Pad (Shift held: walking), I J K L
-// the camera (as the right stick), U X or the left click X, O F or the right click A, Space or Escape B, R Y or the
-// middle click Y, Q L, E R, Tab ZL, T ZR, Enter START, Backspace SELECT, the arrows the D-pad, Ctrl the left stick's click
-// (the touch screen, as a controller's), Alt the right stick's (the lock-on, [Controls] R3), the wheel the item bar.
+// the camera (as the right stick), U X or the left click X, O F or the right click A, Space or Escape B (the PC: Space
+// alone), R Y or the middle click Y, Q L, E R, Tab ZL, T ZR, Enter START, Backspace SELECT, the arrows the D-pad, Ctrl the
+// left stick's click (the touch screen, as a controller's), Alt the right stick's (the lock-on, [Controls] R3), the wheel
+// the item bar.
 // With a keyboard and a mouse connected (controls_keyboard_mouse) a left click on the game's picture captures the mouse
 // (one on the touch screen or a touch control is a tap there, as before): its movement turns the camera (MouseSensitivity
 // in [Mouse], 0.08 degrees a count at 1.0, as the MHGU port's hunt camera), its buttons press what [Keybinds] says, and
 // Escape lets it go (Escape is B again then). The settings show Keybinds and the mouse's speed only then.
+// On the PC Escape is the program's key, as F1 (pc/pc_input.h pc_settings_key): it opens the settings, which free the
+// mouse while they are open, and a keybind never has it (one saved with it reads as without it).
 // On the PC (MH4U.exe) also, as the MHGU port's desktop: a mouse button on A presses it only with the weapon out, in a menu
 // or a talk of the game's, or out of the towns and quests (the right click attacks; it never talks, gathers or carves by
 // mistake); a modifier key (Ctrl, Alt, the Windows key) on a button's keybind presses it only when tapped alone (Alt+Tab,
@@ -140,7 +143,7 @@ bool controls_mouse_captured();
 void controls_mouse_let_go(const char* why);
 // What the player used last: 0 the mouse or a finger, 1 the keyboard, 2 a controller (the menu's guides)
 int controls_last_device();
-// A key the program took for itself went down (F1, F11, Alt+Enter): a modifier held with it is a shortcut's, no tap
+// A key the program took for itself went down (Esc, F1, F11, Alt+Enter): a modifier held with it is a shortcut's, no tap
 void controls_shortcut_used();
 #endif
 // [Controls] Combo<n>Pad's values, by their index (the settings' Controller button of a combined button; the first

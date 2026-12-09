@@ -12,6 +12,9 @@
 // Back key while it shows, a finger on it). Releases are never taken. A controller stays the game's: its START is the
 // game's keyboard's own OK, on the same text (the panel's goes into the game's text box as it is typed).
 bool game_keyboard_event(const SDL_Event& e);
+// The panel shows now, its text the keyboard's (game_keyboard_event takes the keys, Escape puts it away): the PC's
+// Escape leaves it to the panel then (pc/pc_escape.h)
+bool game_keyboard_showing();
 // Each frame inside ImGui's frame, after the touch controls. `covered`: the settings panel is over the game (the panel
 // hides and the phone's keyboard is the settings' then).
 void game_keyboard_frame(int width, int height, bool covered);
