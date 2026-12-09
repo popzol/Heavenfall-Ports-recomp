@@ -753,12 +753,19 @@ std::string GameName(const std::string& title, bool es) {
            : title == "0011d700" ? (es ? "el japonés (Monster Hunter 4G)" : "the Japanese one (Monster Hunter 4G)")
                                  : (es ? "el de EE. UU." : "the USA one");
 }
+// A save of `title` goes into the game `game`: its own region's, and MH4U's European and USA saves into each other (the
+// same game's files; staged under the game's own title, its extra data under the game's own id, as the Android app's
+// SaveTransfer.takes: Heavenfall's docs/bugs.md B240, B502). Monster Hunter 4G's never.
+bool SaveFits(const std::string& title, const std::string& game) {
+    const auto mh4u = [](const std::string& t) { return t == "00126300" || t == "00126100"; };
+    return title == game || (mh4u(title) && mh4u(game));
+}
 std::string Problem(const Source& s, const std::map<std::string, fs::path>& files, const std::string& game, bool es) {
     if (InUse(s.data)) return es ? "Esa es la partida que el juego usa ahora." : "That is the save the game uses now.";
     if (s.title == "0011d700")
         return es ? "Esa partida es del juego japonés (Monster Hunter 4G): MH4U no puede leerla. No se cambió nada."
                   : "That save is from the Japanese game (Monster Hunter 4G): MH4U can't read it. Nothing was changed.";
-    if (!s.title.empty() && s.title != game)
+    if (!s.title.empty() && !SaveFits(s.title, game))
         return es ? "Esa partida es de un juego de otra región (" + GameName(s.title, es) + ") y el tuyo es " + GameName(game, es) +
                         ": una partida solo sirve en un juego de la misma región. No se cambió nada."
                   : "That save is from another region's game (" + GameName(s.title, es) + ") and yours is " + GameName(game, es) +
@@ -860,11 +867,11 @@ std::string NothingHere(const fs::path& dir, bool es) {
                     "like that. Back the save up with Checkpoint or JKSM on the console and import that folder.";
     if (ext)
         return es ? "Ahí están los datos extra (tarjetas de gremio, misiones de evento, Felyne), pero no la partida. La partida está "
-                    "en title/00040000/00126300/data/00000001 (Azahar, Citra) o en la copia \"saves\" de Checkpoint. Las misiones "
-                    "de evento se traen con Importar DLC y misiones de evento."
+                    "en title/00040000/00126300/data/00000001 (juego de EE. UU.) o 00126100 (europeo) en Azahar y Citra, o en la "
+                    "copia \"saves\" de Checkpoint. Las misiones de evento se traen con Importar DLC y misiones de evento."
                   : "That holds the extra data (guild cards, event quests, Palico), not the save. The save is in "
-                    "title/00040000/00126300/data/00000001 (Azahar, Citra) or in Checkpoint's \"saves\" backup. Event quests "
-                    "come in with Import DLC and event quests.";
+                    "title/00040000/00126300/data/00000001 (USA game) or 00126100 (European) in Azahar and Citra, or in "
+                    "Checkpoint's \"saves\" backup. Event quests come in with Import DLC and event quests.";
     const std::string base = es ? "En esa carpeta no hay una partida de MH4U. Elige la que tiene system y user1, o la carpeta sdmc de tu emulador."
                                 : "There is no MH4U save in that folder. Choose the one with system and user1, or your emulator's sdmc folder.";
     return zip ? base + (es ? " Si tu partida está en un .zip, descomprímelo primero." : " If your save is in a .zip, unzip it first.") : base;

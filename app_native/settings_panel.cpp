@@ -274,6 +274,9 @@ struct Draft {
     bool pause_background = true;
     bool updates = true;  // [Interface] Updates: the start looks for a newer release once a day (Notices.java)
     bool pause_menu = true;  // [Interface] PauseInMenu: the game waits while this menu is open, playing alone (android_main)
+    // [Interface] StartMessages (a PC's row): the keys' hint, the first start's thanks and the shader plate at the start;
+    // off, none of them (the credits at the start always show: ADDITIONAL-TERMS a)
+    bool start_messages = true;
     // the touch controls (touch_layout.txt)
     int controls = 0, touch_opacity = 80, attack_style = 0;
     float camera = 1.0f;
@@ -1119,6 +1122,7 @@ Draft load() {
     d.pause_background = app_setting_bool("Interface", "PauseInBackground", true);
     d.updates = app_setting_bool("Interface", "Updates", true);
     d.pause_menu = app_setting_bool("Interface", "PauseInMenu", true);
+    d.start_messages = app_setting_bool("Interface", "StartMessages", true);
     std::string v = touch_setting("controls");
     d.controls = std::max(0, index_of(CONTROLS_KEYS, v));
     v = touch_setting("opacity");
@@ -1341,6 +1345,7 @@ bool save() {
     app_setting_set("Interface", "PauseInBackground", d.pause_background ? "on" : "off");
     app_setting_set("Interface", "Updates", d.updates ? "on" : "off");
     app_setting_set("Interface", "PauseInMenu", d.pause_menu ? "on" : "off");
+    app_setting_set("Interface", "StartMessages", d.start_messages ? "on" : "off");
     app_setting_set("Display", "TouchScreen", d.screen_shown ? "shown" : "hidden");
     app_setting_set("Display", "Layout", LAYOUT_KEYS[d.layout]);
 #ifdef __ANDROID__  // (the PC's layout 3 is its own window: no way back to keep)
@@ -4879,10 +4884,18 @@ void rows_system_50(std::vector<Row>& r) {
                           "abrirla. Apagado: sigue corriendo, como lo necesita una cacería en línea con otros.");
 #endif
     add_bool(r, "pause.menu", "Pause in this menu", &s.draft.pause_menu, "PauseInMenu");
+#ifndef __ANDROID__  // (a PC: online is any session, pc/pc_main.cpp; the start's hint of the keys is pc/pc_input.cpp's)
+    r.back().help = en_es("The game waits while this menu or the list of the controls is open, when you play alone. Online "
+                          "(in a room or a hub, joining one or hosting one) it goes on.",
+                          "El juego espera mientras este menú o la lista de los controles está abierto, cuando juegas "
+                          "solo. En línea (en una sala o un hub, entrando en uno o abriéndolo) sigue.");
+    add_bool(r, "start.msgs", "Start messages", &s.draft.start_messages, "StartMessages");
+#endif
 }
 void reset_system_50() {
     Draft f = defaults();
     s.draft.pause_background = f.pause_background, s.draft.pause_menu = f.pause_menu;
+    s.draft.start_messages = f.start_messages;
 }
 MENU_ENTRY("system", 50, rows_system_50, reset_system_50);
 void rows_system_70(std::vector<Row>& r) { add_bool(r, "updates", "Check for updates", &s.draft.updates, "Updates"); }
@@ -6117,6 +6130,8 @@ const Help HELP[] = {
      "El juego se detiene mientras estás en otra app, y sigue donde estaba al volver. Apagado: sigue corriendo, como lo necesita una cacería en línea con otros; mientras tanto gasta batería."},
     {"PauseInMenu", "The game waits while this menu is open, when you play alone. With others in a room it goes on.",
      "El juego espera mientras este menú está abierto, cuando juegas solo. Con otros en una sala, sigue."},
+    {"StartMessages", "The messages at the start: the reminder of the keys, the thanks the first time and how far the shaders are. The credits always show when the game opens: the original project's license asks for them.",
+     "Los mensajes al empezar: el recordatorio de las teclas, el agradecimiento de la primera vez y cómo van los shaders. Los créditos salen siempre al abrir el juego: la licencia del proyecto original lo pide."},
     {"Updates", "At most once a day the app asks GitHub for the latest version (nothing else is sent) and tells you at the next start when there is a new one. It never downloads or installs anything by itself.",
      "Como mucho una vez al día la app le pregunta a GitHub cuál es la última versión (no se envía nada más) y te avisa al abrir el juego cuando hay una nueva. Nunca descarga ni instala nada por su cuenta."},
     {"savefolder", "Where your save is kept. Choose a folder that a sync app shares with your other devices to carry your hunt between them. Your save is copied there first, and the game restarts to use it. The guild cards, event quests and the Palico go with it.",
@@ -7967,7 +7982,8 @@ void thanks_close() {
 void thanks_first_run() {
     static int state = 0;  // 0 not asked yet, 1 waiting for the credits to go, 2 done
     if (state == 2) return;
-    if (state == 0) state = app_setting_bool("Interface", "ThanksShown", false) ? 2 : 1;
+    if (state == 0)  // (none with [Interface] StartMessages off, a PC's row)
+        state = app_setting_bool("Interface", "ThanksShown", false) || !app_setting_bool("Interface", "StartMessages", true) ? 2 : 1;
     if (state == 1 && g_credits_at >= 0 && SDL_GetTicks() / 1000.0 - g_credits_at > g_credits_shown + .2)
         thanks_show(), state = 2;
 }
@@ -8065,6 +8081,7 @@ float shader_plate(float y) {
     static double first = -1, shown = -1, done_at = -1;
     static bool finished = false;
     if (finished || g_present_count < 30) return y;
+    if (!app_setting_bool("Interface", "StartMessages", true)) return y;  // (a PC's row: the start's messages off)
     const double now = SDL_GetTicks() / 1000.0;
     if (first < 0) first = now;
     const mh4n::pipeline_progress::State p = mh4n::pipeline_progress::Get();

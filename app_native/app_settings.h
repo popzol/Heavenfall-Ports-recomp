@@ -17,8 +17,11 @@
 //               which BuilderService.java reads at each heat check; off as it comes)
 //   [Interface] Language = auto|en|es (auto: the phone's), Theme = hunter|gold|blue, Scale = 50..200 (the menu's size, %),
 //               PauseInBackground = on|off (the game stops while the app is away; off: it goes on, a room's hunt too),
-//               PauseInMenu = on|off (the game waits while the settings are open, playing alone: android_main.cpp),
-//               Updates = on|off (the start looks for a newer release once a day: Notices.java)
+//               PauseInMenu = on|off (the game waits while the settings are open, playing alone: android_main.cpp;
+//               on a PC also the controls' list, and any online session is not alone: pc/pc_main.cpp),
+//               Updates = on|off (the start looks for a newer release once a day: Notices.java),
+//               StartMessages = on|off (a PC's: the keys' hint, the first start's thanks and the shader plate; the
+//               credits at the start always show, ADDITIONAL-TERMS a)
 //   [Network]   Nickname (the room's), Address = host[:port] (the room to join; empty: none), Password,
 //               HostPort = 1..65535 (24872), Slots = 2..16 (a room hosted on the phone), Lobby (a lobby's address;
 //               empty: the default, a community lobby: settings_panel.cpp DEFAULT_LOBBY; Off: none), Notices = on|off

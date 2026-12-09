@@ -51,6 +51,7 @@
 #include "mh4n/pacing_trace.h"
 #include "game_options.h"
 #include "mods/mod_list.h"
+#include "net_rooms.h"
 #include "pc_app.h"
 #include "pc_input.h"
 #include "pc_net.h"
@@ -1830,10 +1831,12 @@ int main(int argc, char* argv[]) {
     // expose events, LiveResizeWatch): drawn at the window's size of the moment, every time.
     const auto frame_once = [&](bool live) {
         if (g_game_done.load()) running = false;
-        // the settings open while playing alone: the game waits ([Interface] PauseInMenu, as Android's)
+        // the settings (F1) or the controls' list (F2) open while playing alone: the game waits ([Interface] PauseInMenu,
+        // as Android's). Online it never waits: in a room or a hub (a hub's session is its room's, through the tunnel),
+        // joining one, or hosting one (the others' game goes on)
         if (auto* rt = g_runtime.load()) {
-            const auto room = mh4n::rooms::GetStatus().state;
-            const bool alone = room != mh4n::rooms::State::Joined && room != mh4n::rooms::State::Moderator;
+            const bool alone = mh4n::rooms::GetStatus().state == mh4n::rooms::State::Idle && !mh4n::rooms::IsHosting() &&
+                               !net_in_hub() && !net_hosting_hub();
             static unsigned read_version = ~0u;
             static bool pause_in_menu = true;
             if (read_version != app_settings_version()) {

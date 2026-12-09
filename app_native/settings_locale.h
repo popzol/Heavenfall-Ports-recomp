@@ -564,6 +564,7 @@ static inline const char* settings_text(int language, const char* english) {
         {"Save folder", "Carpeta de partidas"},
         {"Check for updates", "Buscar actualizaciones"},
         {"Pause in this menu", "Pausar en este menú"},
+        {"Start messages", "Mensajes al empezar"},
         {"Share log", "Compartir registro"},
         {"Licenses", "Licencias"},
         // Credits & Licenses, and the credits shown when the app opens
