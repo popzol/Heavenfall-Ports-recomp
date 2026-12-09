@@ -24,6 +24,7 @@
 - Sync small monsters, in Multiplayer (off by default): in a quest, everyone sees the same small monsters.
 - The graphics need less processor work and build fewer programs again.
 - The default hub server now hosts this game's hubs, and one that does not says so instead of "did not answer".
+- Play online with, in Multiplayer, now comes set to Azahar and Citra rooms; a choice already saved stays.
 - The game code is built again once after this update.
 
 ### 1.1.2
@@ -898,6 +899,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Sincronizar monstruos chicos, en Multijugador (desactivado): en una misión, todos ven los mismos monstruos chicos.
 - Los gráficos necesitan menos trabajo del procesador y vuelven a construir menos programas.
 - El servidor de hubs predeterminado ahora tiene los hubs de este juego, y uno que no los tiene lo dice en vez de «no respondió».
+- Jugar en línea con, en Multijugador, ahora viene en Salas de Azahar y Citra; lo que ya elegiste y guardaste se queda.
 - El código del juego se construye de nuevo una vez tras esta actualización.
 
 ### 1.1.2
