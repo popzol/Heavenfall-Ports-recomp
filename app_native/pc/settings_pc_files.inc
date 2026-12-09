@@ -61,11 +61,11 @@ void pc_xx_rows(std::vector<Row>& r, bool installed_with_xx) {
 const char* pc_build_help() {
     return say("Makes the game code (mh4u_code_native.dll) again on this PC, from your own game and update in the game "
                "folder, with the code mods that are on: the game asks first, closes and opens its builder. The first time "
-               "it downloads its tools (about 90 MB); it takes about 10 to 40 minutes, depending on the PC. Save in the "
+               "it downloads its tools (about 90 MB, 150 MB under Proton); it takes about 10 to 40 minutes, depending on the PC. Save in the "
                "game first.",
                "Vuelve a crear el código del juego (mh4u_code_native.dll) en esta PC, a partir de tu propio juego y su "
                "actualización de la carpeta del juego, con los mods de código que estén activados: el juego pregunta "
-               "antes, se cierra y abre su creador. La primera vez descarga sus herramientas (unos 90 MB); tarda de unos "
+               "antes, se cierra y abre su creador. La primera vez descarga sus herramientas (unos 90 MB, 150 MB con Proton); tarda de unos "
                "10 a 40 minutos, según la PC. Guarda la partida antes.");
 }
 
