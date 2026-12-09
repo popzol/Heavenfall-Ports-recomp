@@ -43,6 +43,8 @@ public final class PhoneFacts {
     public HeavenfallOptions options = HeavenfallOptions.defaults();
     /** The save the last import replaced is kept, not given back yet (More's Undo the import: {@link SaveTransfer}). */
     public boolean undoImport;
+    /** (E3) The string resource of the notice about the save of a game that changed region, null when there is none. */
+    public String regionNotice;
     /** B367: the app's own install is left to the player's button ({@link ByHandInstall#pending}); read off the main thread. */
     public boolean installByHand;
 
@@ -75,6 +77,8 @@ public final class PhoneFacts {
         in.update = ready ? found.update : HomeModel.Source.MISSING;
         in.xx = ready ? found.xx : HomeModel.Source.MISSING;
         in.installed = installed;
+        // (E3) the region of the files in the folder; with none known, the installed mod's (never a change the files do not say)
+        in.region = found.region != null ? found.region : installed != null ? installed.region : Regions.USA;
         in.modCode = modCode();
         in.library = library();
         in.libraryId = library.id;

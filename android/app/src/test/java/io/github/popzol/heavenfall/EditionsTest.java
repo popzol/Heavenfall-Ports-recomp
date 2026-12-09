@@ -28,16 +28,20 @@ public class EditionsTest {
         assertEquals("0004000E00126300", e.updateTitle);
         assertEquals("HeavenfallBeta-android-USA.hfpatch", e.setName("usa", false));
         assertEquals("HeavenfallBeta-android-USA-XX.hfpatch", e.setName("usa", true));
-        assertNull(e.setName("eur", false));
+        // (E3) the European sets are there when the table lists them: each listed region has its default sets and variants
+        for (String region : e.regions()) {
+            assertTrue(region, e.setName(region, false) != null && e.setName(region, true) != null);
+        }
         assertEquals("HeavenfallBeta-3ds-shared.hfpack", e.sharedFile);
         assertEquals("HeavenfallBeta-android-release.json", e.releaseFile);
         // (A16) the release can also carry each variant's set (plain and with MH XX) beside the two default sets
         java.util.List<String> wanted = e.wantedNames();
         assertTrue(wanted.containsAll(Arrays.asList("HeavenfallBeta-android-USA.hfpatch", "HeavenfallBeta-android-USA-XX.hfpatch")));
         assertEquals("HeavenfallBeta-3ds-shared.hfpack", wanted.get(wanted.size() - 1));
-        assertEquals(2 + 2 * Variants.others().size() + 1, wanted.size());
-        for (String v : Variants.others()) {
-            assertTrue(v, wanted.contains(e.setName("usa", false, v)) && wanted.contains(e.setName("usa", true, v)));
+        for (String region : e.regions()) {
+            for (String v : Variants.others()) {
+                assertTrue(region + " " + v, wanted.contains(e.setName(region, false, v)) && wanted.contains(e.setName(region, true, v)));
+            }
         }
         assertNull(t.byId("full"));
     }

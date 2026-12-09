@@ -174,6 +174,7 @@ public final class HomePresenter {
             case REINSTALL:
             case INSTALL:
             case UPDATE:
+            case CHANGE_REGION:   // (E3)
             case APPLY_OPTIONS:
             case BUILD:
             case RESUME:
@@ -217,6 +218,7 @@ public final class HomePresenter {
             case REINSTALL:
             case INSTALL:
             case UPDATE:
+            case CHANGE_REGION:   // (E3)
                 return asksInstalls ? Command.ASK_ALLOW_INSTALLS : Command.START_JOB;
             case APPLY_OPTIONS:   // (A16) the app is not replaced: nothing to allow
                 return Command.START_JOB;

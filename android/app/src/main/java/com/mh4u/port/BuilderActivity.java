@@ -125,7 +125,7 @@ public class BuilderActivity extends Activity {
         // those of the folder and those added in Settings, in their order), or none
         File from = new File(folder, "mods");
         List<String> inFolder = codeMods(from);
-        if (hasCode(from)) inFolder.add(0, "0004000000126300");
+        if (hasCode(from)) inFolder.add(0, codeTitle(from));
         if (!inFolder.isEmpty())
             mods.add(new ModChoice((es ? "los de la carpeta mods/: " : "the folder's mods/: ") + String.join(", ", inFolder),
                     "--game-mods", from.getAbsolutePath()));
@@ -147,6 +147,13 @@ public class BuilderActivity extends Activity {
         for (File k : kids)
             if (!k.getName().startsWith(".") && !k.getName().matches("(?i)[0-9a-f]{16}") && hasCode(k)) out.add(k.getName());
         return out;
+    }
+
+    /** (E3) The title folder of a mods folder that holds code (the American game's, else the European one's); the American title when none does. */
+    private static String codeTitle(File dir) {
+        for (String t : new String[] {"0004000000126300", "0004000E00126300", "0004000000126100", "0004000E00126100"})
+            if (hasCode(new File(dir, t))) return t;
+        return "0004000000126300";
     }
 
     /** A mod folder (a title folder in it, or exefs) with a code patch or a whole code.bin. */
@@ -345,7 +352,7 @@ public class BuilderActivity extends Activity {
         SpannableStringBuilder s = new SpannableStringBuilder();
         line(s, es ? "Carpeta: " : "Folder: ", folder == null ? (es ? "ninguna elegida" : "none chosen") : folder.getAbsolutePath(), folder != null);
         line(s, es ? "Juego: " : "Game: ", game == null ? (es ? "no está (.3ds o .cci)" : "missing (.3ds or .cci)") : game.getName(), game != null);
-        line(s, es ? "Actualización: " : "Update: ", update == null ? (es ? "no está (.cia 1.3.0)" : "missing (1.3.0 .cia)") : update.getName(), update != null);
+        line(s, es ? "Actualización: " : "Update: ", update == null ? (es ? "no está (.cia 1.3.0 o 1.1.0)" : "missing (.cia 1.3.0 or 1.1.0)") : update.getName(), update != null);
         line(s, es ? "Crea: " : "Makes: ", GameFolderActivity.LIBRARY + es(" (+ .id), en la carpeta", " (+ .id), in the folder"), true);
         summary.setText(s);
         modRow.setText(mods.size() < 2 ? (es ? "Mods de código: ninguno en la carpeta (el de una sola pantalla va en mods/)"

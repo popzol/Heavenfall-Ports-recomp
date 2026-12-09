@@ -57,6 +57,8 @@ public class UpdateRunnerTest {
     private UpdateException backupFails;
     private final List<String> backups = new ArrayList<>();
     private final List<List<String>> callsBeforeBackup = new ArrayList<>();
+    /** (E3) What happens to the save when the game changes region: null (the job does nothing about it) or a rule over test folders. */
+    private RegionSave regionSave;
     private final SaveBackup saveBackup = (modVersion, appVersion) -> {
         backups.add(modVersion + " " + appVersion);
         callsBeforeBackup.add(new ArrayList<>(calls));
@@ -212,7 +214,7 @@ public class UpdateRunnerTest {
         };
         UpdateRunner.Parts parts = new UpdateRunner.Parts(new ReleaseClient(server.map()), new Downloader(server.map(),
                 d -> Long.MAX_VALUE), installer, applierOverride != null ? applierOverride : applier, builder, editions,
-                Support.tuning(), null, conditions, saveBackup);
+                Support.tuning(), null, conditions, saveBackup, regionSave);
         return new UpdateRunner(parts, seen::add);
     }
 
@@ -815,6 +817,183 @@ public class UpdateRunnerTest {
         JobProgress again = run(request("1.0.0", false));
         assertEquals(why(again), JobProgress.Phase.DONE, again.phase);
         assertTrue("the rest was asked for by range: " + have + " in " + server.ranges, server.ranges.contains("bytes=" + have + "-"));
+    }
+
+    // ---- (E3) the European game beside the American one
+
+    private static final String ZEROS = "00000000000000000000000000000000";
+    private File saveRoot;
+    private File saveBackups;
+
+    /** The editions table with the European sets beside the American ones (the table of the real file, whatever it lists). */
+    private void useBothRegions() throws Exception {
+        org.json.JSONObject root = new org.json.JSONObject(Support.editionsJson());
+        org.json.JSONObject sets = root.getJSONArray("editions").getJSONObject(0).getJSONObject("sets");
+        sets.put("eur", "HeavenfallBeta-android-EUR.hfpatch");
+        sets.put("eur_xx", "HeavenfallBeta-android-EUR-XX.hfpatch");
+        editions = Editions.parse(root.toString());
+        beta = editions.first();
+    }
+
+    /** The release carries both regions' default sets and the shared file. */
+    private void publishBothRegions(String tag) {
+        Map<String, byte[]> m = new LinkedHashMap<>();
+        m.put(beta.setName("usa", false), bytes(300_000, 21));
+        m.put(beta.setName("eur", false), bytes(305_000, 31));
+        m.put(beta.sharedFile, bytes(500_000, 23));
+        publish(beta.repository, tag, m);
+    }
+
+    private UpdateRequest european() {
+        return new UpdateRequest("heavenfall_beta", paths, "1.0.0", false, false, false, 0, "", Regions.EUR);
+    }
+
+    /** A game's save with one hunter under the test save folder; returns its hunter file. */
+    private File saveWithHunter(String title) throws IOException {
+        File data = new File(saveRoot, "sdmc/Nintendo 3DS/" + ZEROS + "/" + ZEROS + "/title/00040000/" + title + "/data/00000001");
+        Files.createDirectories(data.toPath());
+        Files.write(new File(data, "system").toPath(), new byte[] {1, 2, 3});
+        File hunter = new File(data, "user1");
+        Files.write(hunter.toPath(), bytes(300, title.hashCode()));
+        return hunter;
+    }
+
+    private void withSaveRule() throws IOException {
+        saveRoot = tmp.newFolder("save root");
+        saveBackups = tmp.newFolder("save_backups");
+        regionSave = new RegionSave(saveRoot, saveBackups, () -> 1_800_000_000_000L);
+    }
+
+    private File notice() {
+        return new File(paths.installedFile.getParentFile(), RegionSave.NOTICE_FILE);
+    }
+
+    private Installed installedNow() throws IOException {
+        return Installed.parse(new String(Files.readAllBytes(paths.installedFile.toPath()), StandardCharsets.UTF_8));
+    }
+
+    /**
+     * The game in the folder changed from the American to the European one at the latest mod version: the European set
+     * is applied, the library is built again, installed.json says "eur", and the save moves after its copy with one notice.
+     * Catches a region change that plays the American mod on the European game, or leaves the American library standing.
+     */
+    @Test
+    public void aGameOfAnotherRegionMakesTheModAndTheLibraryAgainAndMovesTheSave() throws Exception {
+        useBothRegions();
+        withSaveRule();
+        publishBothRegions("v0.3");
+        writeInstalled("v0.3", false, true);
+        File americanHunter = saveWithHunter("00126300");
+        byte[] hunter = Files.readAllBytes(americanHunter.toPath());
+
+        JobProgress end = run(european());
+
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertEquals(java.util.Arrays.asList("apply " + beta.setName("eur", false) + " +shared", "build"), calls);
+        Installed i = installedNow();
+        assertEquals(Regions.EUR, i.region);
+        assertEquals(beta.setName("eur", false), i.setName);
+        assertEquals(DownloaderTest.sha(files.get(beta.repository + "/v0.3/" + i.setName)), i.setSha256);
+        assertEquals("the library was built for the European mod", LIB_ID, i.libraryId);
+        assertEquals(HomeModel.Library.GOOD, i.libraryState(true, LIB_ID, LIB_ID, i.libraryFile.matches(libFile)));
+        // the save went with it, byte for byte, after a copy of both games' folders
+        File europeanHunter = new File(americanHunter.getParentFile().getParentFile().getParentFile().getParentFile(),
+                "00126100/data/00000001/user1");
+        assertArrayEquals(hunter, Files.readAllBytes(europeanHunter.toPath()));
+        assertFalse(americanHunter.exists());
+        File[] copies = new File(saveBackups, "region").listFiles();
+        assertNotNull(copies);
+        assertEquals(1, copies.length);
+        assertTrue(new File(copies[0], "sdmc/Nintendo 3DS/" + ZEROS + "/" + ZEROS
+                + "/title/00040000/00126300/data/00000001/user1").isFile());
+        assertEquals("hf_note_save_moved_eur", new String(Files.readAllBytes(notice().toPath()), StandardCharsets.UTF_8));
+    }
+
+    /** Both games already have hunters: nothing moves and the notice says each keeps its own. */
+    @Test
+    public void bothSavesStayAndTheNoticeSaysSo() throws Exception {
+        useBothRegions();
+        withSaveRule();
+        publishBothRegions("v0.3");
+        writeInstalled("v0.3", false, true);
+        File american = saveWithHunter("00126300");
+        File european = saveWithHunter("00126100");
+        byte[] a = Files.readAllBytes(american.toPath());
+        byte[] e = Files.readAllBytes(european.toPath());
+        JobProgress end = run(european());
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertEquals(Regions.EUR, installedNow().region);
+        assertArrayEquals(a, Files.readAllBytes(american.toPath()));
+        assertArrayEquals(e, Files.readAllBytes(european.toPath()));
+        assertFalse(new File(saveBackups, "region").exists());
+        assertEquals("hf_note_save_each_own", new String(Files.readAllBytes(notice().toPath()), StandardCharsets.UTF_8));
+    }
+
+    /** A copy that cannot be made stops the change before the record says "eur" and before anything of the save moves. */
+    @Test
+    public void aSaveWithoutItsCopyNeverMoves() throws Exception {
+        useBothRegions();
+        withSaveRule();
+        publishBothRegions("v0.3");
+        writeInstalled("v0.3", false, true);
+        File americanHunter = saveWithHunter("00126300");
+        Files.write(new File(saveBackups, "region").toPath(), new byte[] {1});   // a file where the copy's folder goes
+        JobProgress end = run(european());
+        assertEquals(why(end), JobProgress.Phase.FAILED, end.phase);
+        assertEquals("hf_fail_backup_failed", end.failureReason.key);
+        assertTrue("the American save is where it was", americanHunter.isFile());
+        assertEquals("the record still names the game it was made for", Regions.USA, installedNow().region);
+        assertFalse(notice().exists());
+    }
+
+    /** A first install on the European game: its region is recorded, its set used, and no save is touched. */
+    @Test
+    public void aFreshEuropeanInstallRecordsItsRegion() throws Exception {
+        useBothRegions();
+        withSaveRule();
+        publishBothRegions("v0.3");
+        File americanHunter = saveWithHunter("00126300");
+        JobProgress end = run(european());
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertEquals(java.util.Arrays.asList("apply " + beta.setName("eur", false) + " +shared", "build"), calls);
+        assertEquals(Regions.EUR, installedNow().region);
+        assertTrue("with nothing installed there is no region to leave: the save stays", americanHunter.isFile());
+        assertFalse(notice().exists());
+    }
+
+    /** The American game is as before: its set, its region in the record, no notice, a job saved without a region key. */
+    @Test
+    public void theAmericanJobIsAsItWas() throws Exception {
+        useBothRegions();
+        withSaveRule();
+        publishBothRegions("v0.3");
+        File hunter = saveWithHunter("00126300");
+        JobProgress end = run(request("1.0.0", false));
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertEquals(java.util.Arrays.asList("apply " + beta.setName("usa", false) + " +shared", "build"), calls);
+        assertEquals(Regions.USA, installedNow().region);
+        assertTrue(hunter.isFile());
+        assertFalse(notice().exists());
+        // an update on the same region does not touch the save either
+        calls.clear();
+        publishBothRegions("v0.4");
+        JobProgress again = run(request("1.0.0", false));
+        assertEquals(why(again), JobProgress.Phase.DONE, again.phase);
+        assertTrue(hunter.isFile());
+        assertFalse(notice().exists());
+        assertFalse(new File(saveBackups, "region").exists());
+    }
+
+    /** A job built without the rule (the other tests' parts) records the region and leaves every save alone. */
+    @Test
+    public void withoutTheRuleNothingOfTheSaveIsTouched() throws Exception {
+        useBothRegions();
+        publishBothRegions("v0.3");
+        writeInstalled("v0.3", false, true);
+        JobProgress end = run(european());
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertEquals(Regions.EUR, installedNow().region);
+        assertFalse(notice().exists());
     }
 
     /** A job that never started its plan still ends in a snapshot the screens can show. */

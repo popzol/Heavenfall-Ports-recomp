@@ -350,7 +350,9 @@ public class LogShareActivity extends Activity {
             String name = d.getName();
             if (name.startsWith(".") || name.startsWith("_")) continue;
             boolean code = new File(d, "exefs").isDirectory() || new File(d, "0004000000126300/exefs").isDirectory()
-                        || new File(d, "0004000E00126300/exefs").isDirectory();
+                        || new File(d, "0004000E00126300/exefs").isDirectory()
+                        || new File(d, "0004000000126100/exefs").isDirectory()   // (E3) the European game's
+                        || new File(d, "0004000E00126100/exefs").isDirectory();
             if (!code) continue;
             n++;
             boolean listed = false;

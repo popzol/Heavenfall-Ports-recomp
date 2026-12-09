@@ -46,7 +46,8 @@ final class Actions {
         JobPaths paths = Locations.paths(a, found.gameFile, found.updateFile, choice.xx ? found.xxFile : null);
         try {
             return UpdateService.start(a, new UpdateRequest(edition.id, paths, facts.appVersion, choice.xx, choice.forceMod,
-                    choice.forceBuild, 0, facts.options.variant()));   // heavenfall (A16): the options' variant
+                    choice.forceBuild, 0, facts.options.variant(),
+                    found.regionOrUsa()));   // heavenfall (A16): the options' variant; (E3) the game's region
         } catch (IllegalArgumentException e) {
             // the request is not valid (the app's version could not be read): nothing starts
             Toast.makeText(a, Texts.resolve(a, "hf_fail_unexpected"), Toast.LENGTH_LONG).show();
