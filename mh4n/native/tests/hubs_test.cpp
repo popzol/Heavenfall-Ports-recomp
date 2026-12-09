@@ -542,7 +542,10 @@ TEST_CASE("hubs: regions, link protocols and server addresses") {
     CHECK(hubs::RegionOfProgram(rooms::kMh4uEurope) == hubs::Region::Europe);
     CHECK(hubs::RegionOfProgram(0x000400000011D700) == hubs::Region::None);  // Monster Hunter 4G
     CHECK(hubs::LinkProtocol(hubs::Region::Americas) == 0x3401);
-    CHECK(hubs::LinkProtocol(hubs::Region::Europe) == 0x3402);
+    CHECK(hubs::LinkProtocol(hubs::Region::Europe) == 0x3401);  // (one list for both regions)
+    CHECK(hubs::LinkRegion(hubs::Region::Europe) == hubs::Region::Americas);
+    CHECK(hubs::LinkRegion(hubs::Region::Americas) == hubs::Region::Americas);
+    CHECK(hubs::LinkRegion(hubs::Region::None) == hubs::Region::None);
     CHECK(hubs::LinkProtocol(hubs::Region::None) == 0);
 
     std::string host;
@@ -621,7 +624,7 @@ static void HubEndToEnd(bool udp) {
 
     hubs::HostRequest listing;
     listing.server = server.address();
-    listing.program_id = rooms::kMh4uUsa;
+    listing.program_id = rooms::kMh4uEurope;  // (a European host: an American player joins it below)
     listing.room_port = room_port;
     listing.name = "Test hub";
     listing.description = "low rank";
@@ -630,32 +633,32 @@ static void HubEndToEnd(bool udp) {
     REQUIRE(hubs::Host(listing, &error));
     REQUIRE(WaitFor([] { return hubs::GetHostStatus().state == hubs::ServerState::Online; }));
 
-    // listed for its region only
+    // one list for both regions: listed as the American game's, which the apps released before look for
     hubs::ListResult list = hubs::List(server.address(), hubs::Region::Americas);
     REQUIRE(list.state == hubs::ServerState::Online);
     REQUIRE(list.hubs.size() == 1);
+    CHECK(list.hubs[0].region == hubs::Region::Americas);
+    CHECK(list.hubs[0].program_id == rooms::kMh4uEurope);
     CHECK(list.hubs[0].name == "Test hub");
     CHECK(list.hubs[0].description == "low rank");
     CHECK(list.hubs[0].host == "Hunter One");
     CHECK(list.hubs[0].players == 1);
     CHECK(list.hubs[0].hunters == std::vector<std::string>{"Hunter One"});
-    CHECK(hubs::List(server.address(), hubs::Region::Europe).hubs.empty());
+    CHECK(hubs::List(server.address(), hubs::Region::Europe).hubs.size() == 1);
     CHECK(hubs::List(server.address(), hubs::Region::Americas, "a key").hubs.empty());
 
-    // a European copy can't join it (the server keeps the link protocols apart)
+    // Monster Hunter 4G has no hubs to join
     rooms::Client guest;
     hubs::JoinRequest join;
     join.server = server.address();
-    join.program_id = rooms::kMh4uEurope;
+    join.program_id = 0x000400000011D700;
     join.hub_id = list.hubs[0].id;
     join.hub_name = list.hubs[0].name;
     join.room = Member("Hunter Two", 2);
     join.client = &guest;
-    REQUIRE(hubs::Join(join, &error));
-    REQUIRE(WaitFor([] { return hubs::GetJoinStatus().state == hubs::JoinState::Idle; }));
-    CHECK(hubs::GetJoinStatus().error == hubs::JoinError::HubGone);
+    CHECK(!hubs::Join(join, &error));
 
-    // an American one joins through the server
+    // an American copy joins the European host's hub through the server
     std::mutex mutex;
     std::vector<rooms::WifiPacket> got_host, got_guest;
     host_client.AddWifiListener([&](const rooms::WifiPacket& p) {
