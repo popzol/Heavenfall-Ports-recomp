@@ -543,6 +543,22 @@ void ReadCutoutSides(int win_w) {
     g_cut_left = left, g_cut_right = right;
 }
 
+// wide_render (the hooks' IsOn, MH4U_WIDE_RENDER before mh4u.ini): the game draws the wider picture itself
+bool WideRenderOn(const std::string& ini_path) {
+    const char* env = std::getenv("MH4U_WIDE_RENDER");
+    std::string value = env ? env : "";
+    if (value.empty()) {
+        for (const auto& [k, v] : ReadKeyValues(ini_path)) {
+            std::string key = k;
+            while (!key.empty() && key.back() == ' ') key.pop_back();
+            if (key == "wide_render") value = v;
+        }
+    }
+    while (!value.empty() && (value.back() == ' ' || value.back() == '\r')) value.pop_back();
+    while (!value.empty() && value.front() == ' ') value.erase(0, 1);
+    return value == "1" || value == "true" || value == "on" || value == "yes";
+}
+
 // The screens in the window. Overlay: the top screen as large as the window allows, the touch screen over it in a
 // corner. Stacked: one above the other, as on the 3DS (4:3 screens). Side: the touch screen beside the top one. Second:
 // the top screen alone, as Overlay without the touch screen (that one is on the second display).
@@ -996,7 +1012,13 @@ int main(int argc, char* argv[]) {
         // the settings that apply at start (mh4u-app.ini): the sound's volume, the 3D resolution, the renderer's thread
         std::string render_thread = "on";
         int render_percent = kRenderScaleDefault;  // (the phone's own resolution unless the player chose less)
-        app_set_window_size(screen_w, screen_h);
+        // the 3D resolution's room: the top screen as the phone shows it at its largest in this start (the touch screen
+        // hidden: its button shows and hides it while playing), in the start's shape, `picture_w` of the game's pixels
+        // wide (wide_render's, else the console's 400 stretched or squeezed to the shape: render_scale_fit.h)
+        const int picture_w = render_picture_width(g_top_aspect, WideRenderOn(user + "/mh4u.ini"));
+        const Layout room = ComputeLayout(screen_w, screen_h, static_cast<u32>(picture_w), 240, 320, 240, false,
+                                          ReadDisplayOptions(app_settings_path()));
+        app_set_top_shown(room.top.w, room.top.h, picture_w);
         {
             std::ifstream app_ini(app_settings_path());
             std::string line, section;
@@ -1022,28 +1044,30 @@ int main(int argc, char* argv[]) {
         }
         // the 3D resolution, and the Adreno fix's floor (first_run.h: an Adreno on a system driver older than 1.1.128
         // misdraws below 720 lines, 4u-native #7), both told in log.txt: what a shared log has to show
-        const int asked_times = render_scale_times(render_percent);
-        const int scale_times = render_scale_used(render_percent, app_adreno_fix());
+        const mh4n::RenderScale asked = render_scale_times(render_percent);
+        const mh4n::RenderScale scale = render_scale_used(render_percent, app_adreno_fix());
         {
             const uint32_t api = first_run_gpu_api();
-            std::fprintf(stderr, "[Info] App: 3D resolution %d %% of %dx%d: %dx the 3DS's\n", render_percent, screen_w, screen_h,
-                         asked_times);
+            std::fprintf(stderr, "[Info] App: 3D resolution %d %% of the top screen shown %.0fx%.0f on a %dx%d screen (%d pixels "
+                         "wide): %s the 3DS's, %ux%u\n", render_percent, room.top.w, room.top.h, screen_w, screen_h, picture_w,
+                         mh4n::RenderScaleText(asked).c_str(), asked.Across().Host(static_cast<u32>(picture_w)),
+                         asked.Down().Host(240));
             if (adreno_fix_applies()) {
                 std::fprintf(stderr, "[Info] App: Adreno fix %s: %s on a Vulkan %u.%u.%u driver%s\n",
                              app_adreno_fix() ? "auto" : "off", first_run_gpu_name().c_str(), (api >> 22) & 0x7Fu,
                              (api >> 12) & 0x3FFu, api & 0xFFFu,
-                             scale_times != asked_times ? ": drawn at 3x (it misdraws below 720 lines)" : "");
+                             scale != asked ? ": drawn at 3x at least (it misdraws below 720 lines)" : "");
             }
-            if (const int limit = gpu_scale_limit(); limit > 0 && adreno_fix_scale(asked_times, app_adreno_fix()) > limit) {
-                std::fprintf(stderr, "[Info] App: 3D resolution: drawn at %dx, the most this GPU can (its images go up to %u "
+            if (adreno_fix_scale(asked, app_adreno_fix()) != scale) {
+                std::fprintf(stderr, "[Info] App: 3D resolution: drawn at %s, the most this GPU can (its images go up to %u "
                                      "pixels, the render targets are 1024 of the 3DS's rows times it)\n",
-                             scale_times, first_run_gpu_max_image());
+                             mh4n::RenderScaleText(scale).c_str(), first_run_gpu_max_image());
             }
         }
         args.push_back("--scale");
-        args.push_back(std::to_string(scale_times));
+        args.push_back(mh4n::RenderScaleText(scale));
         // the game's dither pattern is a fine grid over everything above 1x: off there unless mh4u.ini says otherwise
-        if (scale_times > 1) {
+        if (!scale.IsOne()) {
             bool dither_set = false;
             for (const auto& [k, v] : ReadKeyValues(user + "/mh4u.ini")) {
                 std::string key = k;

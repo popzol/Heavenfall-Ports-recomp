@@ -436,6 +436,15 @@ float TopAspectFromIni(const std::string& ini_path, int win_w, int win_h) {
     return std::max(0.0f, std::strtof(value.c_str(), nullptr));
 }
 
+// wide_render (the hooks' IsOn, MH4U_WIDE_RENDER before mh4u.ini): the game draws the wider picture itself
+bool WideRenderOn(const std::string& ini_path) {
+    std::string value = Env("MH4U_WIDE_RENDER");
+    if (value.empty()) value = ReadKeyValues(ini_path)["wide_render"];
+    while (!value.empty() && (value.back() == ' ' || value.back() == '\r')) value.pop_back();
+    while (!value.empty() && value.front() == ' ') value.erase(0, 1);
+    return value == "1" || value == "true" || value == "on" || value == "yes";
+}
+
 Layout ComputeLayout(int w, int h, u32 top_w, u32 top_h, u32 bot_w, u32 bot_h, bool bottom_shown, const DisplayOptions& d) {
     Layout l;
     l.bottom_shown = bottom_shown;
@@ -1667,7 +1676,12 @@ int main(int argc, char* argv[]) {
         args.push_back(g_paths.save_folder + "/sdmc");
         std::string render_thread = "on";
         int render_percent = kRenderScaleDefault;
-        app_set_window_size(screen_w, screen_h);
+        // the 3D resolution's room: the top screen as the screen shows it at its largest in this start (the touch screen
+        // hidden: its key shows and hides it while playing), in the start's shape, `picture_w` of the game's pixels wide
+        // (wide_render's, else the console's 400 stretched to the shape: render_scale_fit.h)
+        const int picture_w = render_picture_width(g_top_aspect, WideRenderOn(user + "/mh4u.ini"));
+        const Layout room = ComputeLayout(screen_w, screen_h, static_cast<u32>(picture_w), 240, 320, 240, false, ReadDisplayOptions());
+        app_set_top_shown(room.top_full.w, room.top_full.h, picture_w);
         if (const std::string volume = app_setting("Audio", "Volume"); !volume.empty()) {
             args.push_back("--volume");
             args.push_back(std::to_string(std::clamp(std::atoi(volume.c_str()), 0, 100)));
@@ -1675,12 +1689,14 @@ int main(int argc, char* argv[]) {
         if (const std::string scale = app_setting("Graphics", "RenderScale"); !scale.empty())
             render_percent = std::clamp(std::atoi(scale.c_str()), 0, 100);
         if (app_setting("Graphics", "RenderThread", "on") == "off") render_thread = "off";
-        const int scale_times = render_scale_used(render_percent, false);
-        std::fprintf(stderr, "[Info] App: 3D resolution %d %% of %dx%d: %dx the 3DS's\n", render_percent, screen_w, screen_h,
-                     scale_times);
+        const mh4n::RenderScale scale = render_scale_used(render_percent, false);
+        std::fprintf(stderr, "[Info] App: 3D resolution %d %% of the top screen shown %.0fx%.0f on a %dx%d screen (%d pixels "
+                     "wide): %s the 3DS's, %ux%u\n", render_percent, room.top_full.w, room.top_full.h, screen_w, screen_h,
+                     picture_w, mh4n::RenderScaleText(scale).c_str(), scale.Across().Host(static_cast<u32>(picture_w)),
+                     scale.Down().Host(240));
         args.push_back("--scale");
-        args.push_back(std::to_string(scale_times));
-        if (scale_times > 1 && !ReadKeyValues(user + "/mh4u.ini").count("dither")) SetEnv("MH4U_DITHER", "0");
+        args.push_back(mh4n::RenderScaleText(scale));
+        if (!scale.IsOne() && !ReadKeyValues(user + "/mh4u.ini").count("dither")) SetEnv("MH4U_DITHER", "0");
         args.push_back("--render-thread");
         args.push_back(render_thread);
         {

@@ -306,9 +306,9 @@ std::string first_run_gpu_name() { return Probe().name; }
 uint32_t first_run_gpu_api() { return Probe().api; }
 uint32_t first_run_gpu_max_image() { return Probe().max_image; }
 
-int gpu_scale_limit() {
+unsigned gpu_scale_limit() {
     const uint32_t max = Probe().max_image;
-    return max >= 1024 ? static_cast<int>(max / 1024) : 0;
+    return max >= 1024 ? max / 128 : 0;  // (1024 rows times n / 8 within `max`)
 }
 
 bool adreno_fix_applies() {
@@ -323,6 +323,8 @@ bool adreno_fix_applies() {
     return gpu_driver_status().chosen.empty();
 }
 
-int adreno_fix_scale(int times, bool on) {
-    return on && times < 3 && adreno_fix_applies() ? 3 : times;
+mh4n::RenderScale adreno_fix_scale(mh4n::RenderScale scale, bool on) {
+    constexpr unsigned kFloor = 24;  // (3x)
+    const bool below = scale.x.n < kFloor || scale.y.n < kFloor;
+    return on && below && adreno_fix_applies() ? render_scale_bound(scale, kFloor, 0) : scale;
 }

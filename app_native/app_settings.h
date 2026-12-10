@@ -3,8 +3,8 @@
 // android_main.cpp and ui.cpp read them. An INI file of [Sections] and `Key = value` lines; its comments, its order and
 // the keys this build doesn't know stay as they are when it is written again.
 //
-//   [Graphics]  RenderScale = 100|75|50|0 (the 3D resolution, as MHGU's: a percent of the phone's own, 0 the 3DS's;
-//               render_scale_times makes it the runtime's --scale; next start)
+//   [Graphics]  RenderScale = 100|75|50|33|0 (the 3D resolution, as MHGU's: a percent of the size the top screen is shown
+//               at, 0 the 3DS's; render_scale_times makes it the runtime's --scale; next start)
 //               LowEnd = off|on|toaster (the preset's choice, as the panel last set it), FpsCounter = on|off,
 //               Shadows = on|off (at once: app_live.h), AdrenoFix = auto|off (first_run.h adreno_fix_applies; next start),
 //               FastTopScreen = on|off (off as it comes; at once: shared_screens.h shared_screens_set_fast_top)
@@ -34,6 +34,8 @@
 #pragma once
 #include <string>
 
+#include "render_scale_fit.h"
+
 // The folder of mh4u-app.ini (android_main.cpp: the external files folder, the one launch.txt is in). Without it, the
 // app's external files folder (SDL_GetAndroidExternalStoragePath). Reads the file.
 void app_settings_init(const std::string& data_dir);
@@ -57,18 +59,20 @@ bool app_settings_save(std::string* error = nullptr);
 // Goes up by one each time the file is saved: a reader that keeps the number knows when to read the options again.
 unsigned app_settings_version();
 
-// The 3D resolution. The renderer draws at whole multiples of the 3DS's top screen (400x240, `--scale N`); the player
-// picks a percent of the phone's own resolution, as in MHGU. The top screen shows at most as tall as the window and,
-// on a screen narrower than 5:3, as wide: at 100 % the multiple that is at least that many lines (720 lines: 3x;
-// 1080: 5x; 1440: 6x), below it the nearest one, and 0 is the 3DS's (1x). The window's size (landscape or not) is
-// android_main's, given once to app_set_window_size.
+// The 3D resolution. The renderer draws at eighths of the 3DS's resolution on each axis (`--scale`, mh4n/render_scale.h);
+// the player picks a percent of the size the top screen is shown at, as in MHGU: at 100 % as many pixels as the screen
+// shows it with (720 lines: 3x; 1080: 4.5x; 1440: 6x; a 400-wide picture stretched to a 20:9 phone: 6 across, 4.5 down),
+// below it that percent, and 0 is the 3DS's (1x): render_scale_fit.h. The size is the largest the top screen is shown at
+// in this start: the screen's (the window may grow to it), the touch screen hidden (its button shows and hides it while
+// playing), in the start's shape; each platform's layout gives it once to app_set_top_shown.
 inline constexpr int kRenderScaleDefault = 100;
-void app_set_window_size(int w, int h);
-int render_scale_times(int percent);
+// The top screen's picture, `picture_w` x 240 of the game's pixels (render_picture_width), shown `shown_w` x `shown_h`.
+void app_set_top_shown(float shown_w, float shown_h, int picture_w);
+mh4n::RenderScale render_scale_times(int percent);
 // What the renderer draws a 3D resolution at, the Adreno fix's floor taken in (first_run.h; `adreno_fix`: AdrenoFix is
 // auto), and no more than the GPU can draw (first_run.h gpu_scale_limit). The dither's default follows it: the game's
 // grid over a picture above 1x
-int render_scale_used(int percent, bool adreno_fix);
+mh4n::RenderScale render_scale_used(int percent, bool adreno_fix);
 // AdrenoFix as mh4u-app.ini has it: auto (true) unless "off"
 bool app_adreno_fix();
 

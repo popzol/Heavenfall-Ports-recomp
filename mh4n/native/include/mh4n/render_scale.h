@@ -49,7 +49,8 @@ struct AxisScale {
     constexpr u32 Times() const { return n / 8; }  // (rounded down)
     constexpr double Value() const { return n / 8.0; }
 
-    friend constexpr bool operator==(AxisScale, AxisScale) = default;
+    friend constexpr bool operator==(AxisScale a, AxisScale b) { return a.n == b.n; }
+    friend constexpr bool operator!=(AxisScale a, AxisScale b) { return a.n != b.n; }
 };
 
 struct RenderScale {
@@ -75,7 +76,8 @@ struct RenderScale {
         return {{std::clamp(x.n, kScaleEighthsMin, kScaleEighthsMax)}, {std::clamp(y.n, kScaleEighthsMin, kScaleEighthsMax)}};
     }
 
-    friend constexpr bool operator==(RenderScale, RenderScale) = default;
+    friend constexpr bool operator==(RenderScale a, RenderScale b) { return a.x == b.x && a.y == b.y; }
+    friend constexpr bool operator!=(RenderScale a, RenderScale b) { return !(a == b); }
 };
 
 // An axis as text: "5", "4.5", "4.875" (an eighth has at most three decimals; a point whatever the C locale says).
