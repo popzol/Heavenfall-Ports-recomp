@@ -88,6 +88,37 @@ static int copy_of(const char *name, long flip, long keep, const char *as) {
     return OPEN_READ(to);
 }
 
+/*
+ * A copy of the CIA fixture the way a PC decryptor rebuilds an update: its TMD says title version 0.0.1 (the number 1)
+ * and lists the game's content alone (the manual's is dropped). The CIA's own header says where the TMD is. -1 on a
+ * fixture that is not a CIA of this layout.
+ */
+static int copy_as_rebuilt_cia(const char *name, const char *as) {
+    char from[1024], to[1024];
+    size_t len, tmd_at;
+    uint8_t *data;
+    FILE *f;
+    path_of(from, sizeof from, fixtures, name);
+    path_of(to, sizeof to, work, as);
+    data = slurp(from, &len);
+    if (!data) return -1;
+    tmd_at = (size_t)(((0x2020u + 63) & ~63u) + ((get_le32(data + 8) + 63) & ~63u) + ((get_le32(data + 12) + 63) & ~63u));
+    if (len < tmd_at + 0x140 + 0xC4 || data[tmd_at] != 0 || data[tmd_at + 1] != 1 || data[tmd_at + 2] != 0 ||
+        data[tmd_at + 3] != 4) {   /* an RSA-2048 TMD (0x00010004): its header follows 0x140 bytes of signature */
+        free(data);
+        return -1;
+    }
+    data[tmd_at + 0x140 + 0x9C] = 0;     /* title version, big endian */
+    data[tmd_at + 0x140 + 0x9D] = 1;
+    data[tmd_at + 0x140 + 0x9E] = 0;     /* content count: the game's content only */
+    data[tmd_at + 0x140 + 0x9F] = 1;
+    f = fopen(to, "wb");
+    fwrite(data, 1, len, f);
+    fclose(f);
+    free(data);
+    return OPEN_READ(to);
+}
+
 static void sha_hex(const uint8_t *data, size_t n, char hex[65]) {
     uint8_t digest[32];
     int i;
@@ -321,6 +352,19 @@ static void test_identify(void) {
     id = identify("made_up_update_eur.cia.bin");
     CHECK(id.kind == HF_KIND_UPDATE && id.region == REGION_EUR);
     end("identify: the update as a CIA and as a bare NCCH gives one identity, another revision another one (a wrong update could pass)");
+
+    begin();
+    {
+        int fd = copy_as_rebuilt_cia("made_up_update.cia.bin", "made_up_update_rebuilt.cia");
+        CHECK(fd >= 0);
+        hf_identify(fd, &id);
+        if (fd >= 0) CLOSE(fd);
+        hex_of(id.revision, hex);
+        CHECK(id.rc == TITLE_OK && id.kind == HF_KIND_UPDATE && id.region == REGION_USA && !id.encrypted && id.has_revision);
+        CHECK(!strcmp(hex, update_exefs));
+    }
+    end("identify: the right update in a CIA a decryptor rebuilt (title version 0.0.1, the game's content alone) is the "
+        "update, with the set's own hash (B563: the same file read as 'not the 1.3.0 update')");
 
     begin();
     id = identify("made_up_update_locked.cia.bin");

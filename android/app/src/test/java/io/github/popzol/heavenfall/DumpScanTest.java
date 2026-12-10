@@ -126,7 +126,7 @@ public class DumpScanTest {
     @Test
     public void theUpdatesCodeDecidesOverItsTmdVersion() throws IOException {
         assertEquals("12441523058b231b6dcd7d79945966f8f11df068319bf8b836ce31163d32cb06", DumpScan.UPDATE_EXEFS_SHA256);
-        for (int tmd : new int[] {0, 1 << 10, (1 << 10) | (1 << 4)}) {
+        for (int tmd : new int[] {0, 1, 1 << 10, (1 << 10) | (1 << 4)}) {   // 1: 0.0.1, what a rebuilt single-content CIA says (B563)
             known.put("u.cia", update(Identity.Region.USA, false, tmd, DumpScan.UPDATE_EXEFS_SHA256.toUpperCase()));
             assertEquals("TMD version " + tmd, Source.GOOD, scan("u.cia").update);
         }
@@ -134,7 +134,7 @@ public class DumpScanTest {
         assertEquals(Source.WRONG_VERSION, scan("u.cia").update);
         // the European update the same way: its code decides, never the American update's
         assertEquals("d979af9d39ccdb69ca064e6cd833620a8d1dcd1883e00dc6bbd27248ecbe2712", DumpScan.EUR_UPDATE_EXEFS_SHA256);
-        for (int tmd : new int[] {0, 1 << 10, DumpScan.EUR_UPDATE_TITLE_VERSION}) {
+        for (int tmd : new int[] {0, 1, 1 << 10, DumpScan.EUR_UPDATE_TITLE_VERSION}) {
             known.put("u.cia", update(Identity.Region.EUR, false, tmd, DumpScan.EUR_UPDATE_EXEFS_SHA256.toUpperCase()));
             assertEquals("European, TMD version " + tmd, Source.GOOD, scan("u.cia").update);
         }
