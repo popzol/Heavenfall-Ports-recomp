@@ -45,6 +45,8 @@ typedef struct {
     uint64_t title_id;
     int has_revision;
     uint8_t revision[32];   /* a game's and MH XX's RomFS superblock hash; an update's ExeFS superblock hash */
+    int whole;              /* 0: the file ends before the end of the NCCH its header names (a copy cut short); 1 when
+                             * it holds all of it, or when that cannot be read (encrypted, not a dump) (B563) */
 } HfIdentity;
 
 /* What a file is (a decrypted or encrypted MH4U, its update, MH XX, or something else). Never fails: `rc` and `kind`

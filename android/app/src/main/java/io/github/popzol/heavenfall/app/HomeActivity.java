@@ -435,6 +435,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
                 TextView reason = text(str(b.reason), 15, HeavenfallScreens.ALERT, true);
                 blocks.addView(reason, wide(-1, 4));
             }
+            if (b.file != null) blocks.addView(text(str(b.fileLine()), 14, HeavenfallScreens.CREAM, false), wide(-1, 2));
             blocks.addView(text(str(b.advice), 14, HeavenfallScreens.CREAM, false), wide(-1, 2));
         }
         notes.removeAllViews();

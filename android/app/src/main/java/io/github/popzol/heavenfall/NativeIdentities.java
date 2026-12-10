@@ -16,13 +16,16 @@ public final class NativeIdentities {
      *                           the scan then takes it as the right one)
      */
     public static DumpIdentifier.Identity toScreens(Identity id, IntSupplier updateTitleVersion) {
-        if (id == null || id.rc != 0) return DumpIdentifier.Identity.NOT_A_DUMP;
+        if (id == null) return DumpIdentifier.Identity.NOT_A_DUMP;
+        // (what the native layer said, for the game folder's log: its code when it could not read the file, the title)
+        String said = (id.rc != 0 ? "native code " + id.rc + ", " : "") + id + ", title " + id.titleId;
+        if (id.rc != 0) return DumpIdentifier.Identity.NOT_A_DUMP.withDetail(said);
         DumpIdentifier.Identity.Kind kind;
         switch (id.kind) {
             case GAME: kind = DumpIdentifier.Identity.Kind.GAME; break;
             case UPDATE: kind = DumpIdentifier.Identity.Kind.UPDATE; break;
             case XX: kind = DumpIdentifier.Identity.Kind.XX; break;
-            default: return DumpIdentifier.Identity.NOT_A_DUMP;
+            default: return DumpIdentifier.Identity.NOT_A_DUMP.withDetail(said);
         }
         DumpIdentifier.Identity.Region region = "usa".equals(id.region) ? DumpIdentifier.Identity.Region.USA
                 : "eur".equals(id.region) ? DumpIdentifier.Identity.Region.EUR
@@ -30,6 +33,6 @@ public final class NativeIdentities {
         boolean update = kind == DumpIdentifier.Identity.Kind.UPDATE;
         int version = update ? updateTitleVersion.getAsInt() : -1;
         // (an update's native revision is its NCCH header's ExeFS hash: the code it holds, B191)
-        return new DumpIdentifier.Identity(kind, region, id.encrypted, version, update ? id.revision : "");
+        return new DumpIdentifier.Identity(kind, region, id.encrypted, version, update ? id.revision : "", id.whole, said);
     }
 }

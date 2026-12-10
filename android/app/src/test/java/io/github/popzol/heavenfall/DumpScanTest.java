@@ -253,6 +253,100 @@ public class DumpScanTest {
         assertEquals(Regions.EUR, f.region);
     }
 
+    // ---- (B563) other files beside the right ones
+
+    private static final String OTHER_CODE = "11" + DumpScan.UPDATE_EXEFS_SHA256.substring(2),
+            CHANGED_CODE = "22" + DumpScan.UPDATE_EXEFS_SHA256.substring(2);
+
+    private static Identity cut(Identity id) {
+        return new Identity(id.kind, id.region, id.encrypted, id.titleVersion, id.exefsSha256, false);
+    }
+
+    /**
+     * A CIA whose TMD says 1.3.0 over another code (another version's, or a code changed by hand) is not the update the
+     * build takes. Catches it being called usable, and, beside the right update, being taken first by its name (the
+     * build then refuses it, and the game folder screen copies its code).
+     */
+    @Test
+    public void anUpdateWithTheRightNumberAndOtherCodeIsTheWrongOne() throws IOException {
+        known.put("a_other.cia", update(Identity.Region.USA, false, USA_V, OTHER_CODE));
+        assertEquals(Source.WRONG_VERSION, scan("a_other.cia").update);
+        known.put("b_right.cia", update(Identity.Region.USA, false, 1, DumpScan.UPDATE_EXEFS_SHA256));
+        DumpScan.Found f = scan("a_other.cia", "b_right.cia");
+        assertEquals(Source.GOOD, f.update);
+        assertEquals("b_right.cia", f.updateFile.getName());
+        // the European ones the same way
+        known.put("a_other.cia", update(Identity.Region.EUR, false, EUR_V, OTHER_CODE));
+        known.put("b_right.cia", update(Identity.Region.EUR, false, 0, DumpScan.EUR_UPDATE_EXEFS_SHA256));
+        assertEquals(Source.WRONG_VERSION, scan("a_other.cia").update);
+        assertEquals("b_right.cia", scan("a_other.cia", "b_right.cia").updateFile.getName());
+    }
+
+    /**
+     * The player's folder held other MH4U updates beside (or instead of) the right one. Whatever the names (before and
+     * after the right one's) and however many copies, the right update is the one taken; with none, the problem is the
+     * wrong one's, and the file named is one of them, never a file of another kind.
+     */
+    @Test
+    public void otherUpdatesNeverHideTheRightOne() throws IOException {
+        known.put("Monster Hunter 4 Ultimate (USA).cci", game(Identity.Region.USA, false));
+        known.put("update.cia", update(Identity.Region.USA, false, 1, DumpScan.UPDATE_EXEFS_SHA256));   // rebuilt: TMD 0.0.1
+        known.put("MH4U update v1.1.cia", update(Identity.Region.USA, false, (1 << 10) | (1 << 4), OTHER_CODE));
+        known.put("zz patched update.cia", update(Identity.Region.USA, false, USA_V, CHANGED_CODE));
+        known.put("update (1).cia", cut(update(Identity.Region.USA, false, USA_V, DumpScan.UPDATE_EXEFS_SHA256)));
+        known.put("locked update.cia", update(Identity.Region.USA, true, USA_V));
+        known.put("eur update.cia", update(Identity.Region.EUR, false, EUR_V, DumpScan.EUR_UPDATE_EXEFS_SHA256));
+        String[] all = {"Monster Hunter 4 Ultimate (USA).cci", "update.cia", "MH4U update v1.1.cia", "zz patched update.cia",
+                "update (1).cia", "locked update.cia", "eur update.cia", "notes.txt"};
+        DumpScan.Found f = scan(all);
+        assertEquals(Source.GOOD, f.game);
+        assertEquals(Source.GOOD, f.update);
+        assertEquals("update.cia", f.updateFile.getName());
+        assertEquals(Regions.USA, f.region);
+
+        DumpScan.Found g = scan("Monster Hunter 4 Ultimate (USA).cci", "MH4U update v1.1.cia", "zz patched update.cia");
+        assertEquals(Source.WRONG_VERSION, g.update);
+        assertEquals("MH4U update v1.1.cia", g.updateFile.getName());
+        assertEquals(Source.GOOD, g.game);
+    }
+
+    /**
+     * A copy cut short (a copy or a download that stopped half way) is never taken over the whole one beside it, even
+     * when its name comes first; alone, it is INCOMPLETE (never usable), nearer to a usable one than an encrypted copy.
+     */
+    @Test
+    public void aCopyCutShortIsNeverTheOneTaken() throws IOException {
+        known.put("a.3ds", cut(game(Identity.Region.USA, false)));
+        known.put("b.3ds", game(Identity.Region.USA, false));
+        known.put("c.3ds", game(Identity.Region.USA, true));
+        assertEquals("b.3ds", scan("a.3ds", "b.3ds").gameFile.getName());
+        assertEquals(Source.INCOMPLETE, scan("a.3ds").game);
+        assertEquals("a.3ds", scan("a.3ds", "c.3ds").gameFile.getName());
+
+        known.put("a.cia", cut(update(Identity.Region.USA, false, 1, DumpScan.UPDATE_EXEFS_SHA256)));
+        known.put("b.cia", update(Identity.Region.USA, false, 1, DumpScan.UPDATE_EXEFS_SHA256));
+        assertEquals("b.cia", scan("a.cia", "b.cia").updateFile.getName());
+        assertEquals(Source.INCOMPLETE, scan("a.cia").update);
+        known.put("a.cia", cut(update(Identity.Region.USA, false, 1, OTHER_CODE)));
+        assertEquals("a cut copy of another update is still another update", Source.WRONG_VERSION, scan("a.cia").update);
+
+        known.put("a.cci", cut(new Identity(Identity.Kind.XX, Identity.Region.JPN, false, -1)));
+        known.put("b.cci", new Identity(Identity.Kind.XX, Identity.Region.JPN, false, -1));
+        assertEquals("b.cci", scan("a.cci", "b.cci").xxFile.getName());
+        assertEquals(Source.INCOMPLETE, scan("a.cci").xx);
+    }
+
+    /** The native answer's flag reaches the scan: a cut answer is a cut identity (B563). */
+    @Test
+    public void theNativeAnswersCutFlagReachesTheScan() {
+        io.github.popzol.heavenfall.Identity whole = io.github.popzol.heavenfall.Identity.of(
+                io.github.popzol.heavenfall.Identity.Kind.UPDATE, "usa", false, DumpScan.UPDATE_EXEFS_SHA256);
+        io.github.popzol.heavenfall.Identity cutShort = io.github.popzol.heavenfall.Identity.of(
+                io.github.popzol.heavenfall.Identity.Kind.UPDATE, "usa", false, DumpScan.UPDATE_EXEFS_SHA256, false);
+        assertEquals(Source.GOOD, DumpScan.sourceOf(NativeIdentities.toScreens(whole, () -> 1), Identity.Kind.UPDATE));
+        assertEquals(Source.INCOMPLETE, DumpScan.sourceOf(NativeIdentities.toScreens(cutShort, () -> 1), Identity.Kind.UPDATE));
+    }
+
     /** An update is not taken for a game, nor a game for an update, even in the other's place. */
     @Test
     public void kindsStayApart() throws IOException {

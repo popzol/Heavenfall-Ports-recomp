@@ -79,7 +79,7 @@ public class GameFolderActivity extends Activity {
         }
     }
 
-    /** The folder's three files: [game, update, library], each null when missing. */
+    /** The folder's three files: [game, update, library], each null when missing. Reads the dumps: off the UI thread. */
     private File[] contents(File dir) {
         File[] out = new File[3];
         File[] files = dir == null ? null : dir.listFiles(File::isFile);
@@ -90,16 +90,17 @@ public class GameFolderActivity extends Activity {
             if (n.endsWith(".so")) continue;
             // END heavenfall
             if (n.equals(LIBRARY) || (n.endsWith("_native.so") && out[2] == null)) out[2] = f;
-            else if (n.endsWith(".3ds") || n.endsWith(".cci") || n.endsWith(".cxi") || n.endsWith(".cia")) {
-                String kind = dump.describe(f);
-                if ("game".equals(kind) && out[0] == null) out[0] = f;
-                else if ("update".equals(kind) && out[1] == null) out[1] = f;
-            }
+            // BEGIN heavenfall: the game and its update are not the first file of their kind the folder lists (B563)
         }
+        // the ones Home's folder scan takes: the same reader and the best copy of each, never another version of the
+        // update, a copy cut short or one of the other region beside the right one, whatever the files' names
+        io.github.popzol.heavenfall.DumpScan.Found found = io.github.popzol.heavenfall.app.PhoneReader.scanFolder(this, dir);
+        out[0] = found.game == io.github.popzol.heavenfall.HomeModel.Source.GOOD ? found.gameFile : null;
+        out[1] = found.update == io.github.popzol.heavenfall.HomeModel.Source.GOOD ? found.updateFile : null;
+        // END heavenfall
         // BEGIN heavenfall: the code library is the one the launcher built in the app's private storage, where the game
         // loads it from; startReady and verify check it against installed.json (StartGate) before the game starts
-        File own = new File(getFilesDir(), LIBRARY);
-        out[2] = own.isFile() ? own : null;
+        out[2] = ownLibrary();
         // END heavenfall
         return out;
     }
@@ -240,10 +241,18 @@ public class GameFolderActivity extends Activity {
         } catch (Exception e) {
             return false;
         }
-        // BEGIN heavenfall: the private library only (contents)
-        return contents(dir)[2] != null;
+        // BEGIN heavenfall: the private library only (contents); never the folder's scan here (look calls this on the
+        // main thread)
+        return ownLibrary() != null;
         // END heavenfall
     }
+
+    // BEGIN heavenfall: the code library the launcher built in the app's private storage (contents' third file)
+    private File ownLibrary() {
+        File own = new File(getFilesDir(), LIBRARY);
+        return own.isFile() ? own : null;
+    }
+    // END heavenfall
 
     @Override
     protected void onCreate(Bundle state) {
@@ -287,7 +296,7 @@ public class GameFolderActivity extends Activity {
     private boolean startReady() {
         File chosen = saved();
         if (change || rejectedFile().exists() || !hasAccess() || !ready(chosen)) return false;
-        File library = contents(chosen)[2];
+        File library = ownLibrary();   // heavenfall: contents' library, without reading the folder's dumps again
         if (libraryVersionProblem(library) != null) return false;
         // BEGIN heavenfall: the installed mod's code and the library are the ones installed.json recorded
         refused = io.github.popzol.heavenfall.app.StartGate.problem(this);
@@ -624,6 +633,12 @@ public class GameFolderActivity extends Activity {
         new Thread(() -> {
             String wrong = null;
             File[] c = contents(picked);
+            // BEGIN heavenfall: a game or update that is there and wrong is named with its file, not called missing (B563)
+            String dumps = HeavenfallScreens.dumpProblem(this, io.github.popzol.heavenfall.app.PhoneReader.scanFolder(this, picked));
+            if (dumps != null)
+                wrong = dumps;
+            else
+            // END heavenfall
             if (c[0] == null && c[1] == null)
                 wrong = es ? "En " + picked.getName() + " no están el juego ni su actualización. Elige la carpeta que los tiene."
                            : "The game and its update are not in " + picked.getName() + ". Choose the folder that holds them.";
@@ -661,6 +676,12 @@ public class GameFolderActivity extends Activity {
                 }
             }
             final String problem = wrong;
+            // BEGIN heavenfall (B563): the game folder's log: what this screen took and what it said
+            io.github.popzol.heavenfall.app.FolderLogs.note(this, "the game folder screen's check", java.util.Arrays.asList(
+                    "game " + (c[0] == null ? "none" : c[0].getName()) + ", update " + (c[1] == null ? "none" : c[1].getName())
+                            + ", code library " + (c[2] == null ? "none" : "there"),
+                    problem == null ? "the game's files were prepared: the game can start" : "said: " + problem.replace('\n', ' ')));
+            // END heavenfall
             runOnUiThread(() -> {
                 pick.setEnabled(true);
                 buildFolder = buildable;

@@ -151,6 +151,7 @@ size_t hf_identify_text(const HfIdentity *id, char *buf, size_t cap) {
     text_add(&t, "rc=%d\nkind=%s\nregion=%s\nencrypted=%d\ntitle=%016llX\n", id->rc, kinds[id->kind],
              region_name(id->region), id->encrypted, (unsigned long long)id->title_id);
     text_hex(&t, "revision", id->revision, id->has_revision);
+    text_add(&t, "whole=%d\n", id->whole);
     return t.len;
 }
 
@@ -212,22 +213,34 @@ static void identity_of(HfIdentity *id, uint64_t title, int encrypted) {
     id->region = title == DUMP_ID_XX ? REGION_JPN : title == DUMP_ID_USA ? REGION_USA : REGION_EUR;
 }
 
+/* The file holds the whole NCCH whose header `header` was read at `at`: the header's size (0x104, in media units) from
+ * where it starts. A copy cut short (a download or a copy stopped half way) has the header and not the rest (B563). */
+static int ncch_whole(const HfFile *f, uint64_t at, const uint8_t *header) {
+    return f->size >= at + (uint64_t)get_le32(header + 0x104) * MEDIA_UNIT;
+}
+
 void hf_identify(int fd, HfIdentity *id) {
     HfFile f;
     Dump upd;
-    uint64_t title = 0;
+    uint64_t title = 0, at = 0;
+    uint8_t header[NCCH_HEADER_SIZE];
     int rc;
     memset(id, 0, sizeof *id);
     id->region = -1;
+    id->whole = 1;
     if (file_open(&f, fd, HF_STAGE_GAME) || fd < 0) {
         id->rc = TITLE_E_IO;
         return;
     }
-    rc = dump_identify(hf_read, NULL, &f, &title, NULL);
+    rc = dump_identify(hf_read, NULL, &f, &title, &at);
     if (rc == TITLE_OK || rc == TITLE_E_ENCRYPTED) {
         identity_of(id, title, rc == TITLE_E_ENCRYPTED);
         id->rc = TITLE_OK;
-        if (rc == TITLE_OK && dump_romfs_hash(hf_read, NULL, &f, id->revision) == TITLE_OK) id->has_revision = 1;
+        if (rc == TITLE_OK && !hf_read(NULL, &f, at, header, sizeof header)) {
+            memcpy(id->revision, header + DUMP_ROMFS_HASH, 32);
+            id->has_revision = 1;
+            id->whole = ncch_whole(&f, at, header);
+        }
         return;
     }
     if (rc == TITLE_E_GAME && title == DUMP_ID_MH4G) {   /* Monster Hunter 4G: a game the screens name (emulator only), */
@@ -251,6 +264,7 @@ void hf_identify(int fd, HfIdentity *id) {
         if (rc == TITLE_OK) {
             memcpy(id->revision, upd.header + DUMP_EXEFS_HASH, 32);
             id->has_revision = 1;
+            id->whole = ncch_whole(&f, upd.ncch_offset, upd.header);
             dump_close(&upd);
         }
     } else if (rc != TITLE_E_NOT_UPDATE) {

@@ -74,6 +74,9 @@
     <string name="hf_advice_game_version">Choose the American or the European Monster Hunter 4 Ultimate.</string>
     <string name="hf_problem_game_mh4g">Monster Hunter 4G works with Heavenfall on an emulator only</string>
     <string name="hf_advice_game_mh4g">This app needs the American or European Monster Hunter 4 Ultimate. For Monster Hunter 4G, use Heavenfall\'s Windows program or web page.</string>
+    <string name="hf_problem_game_incomplete">Your copy of the game is incomplete</string>
+    <string name="hf_advice_game_incomplete">The file was cut short while it was copied or downloaded. Copy it again whole and wait for the copy to finish.</string>
+    <string name="hf_problem_file">File: %1$s</string>
 
     <string name="hf_problem_update_missing">The game\'s update was not found</string>
     <string name="hf_advice_update_missing">Copy the game\'s update (.cia, decrypted: 1.3.0 for the American game, 1.1.0 for the European one) into the folder.</string>
@@ -83,6 +86,8 @@
     <string name="hf_advice_update_region">Use the update of your game: the American update with the American game, the European one with the European game.</string>
     <string name="hf_problem_update_version">This is not the update Heavenfall needs</string>
     <string name="hf_advice_update_version">Use version 1.3.0 of the American update or version 1.1.0 of the European one.</string>
+    <string name="hf_problem_update_incomplete">Your copy of the update is incomplete</string>
+    <string name="hf_advice_update_incomplete">The file was cut short while it was copied or downloaded. Copy it again whole and wait for the copy to finish.</string>
 
     <string name="hf_problem_xx_missing">MH XX was not copied</string>
     <string name="hf_advice_xx_missing">Optional: copy your own decrypted Monster Hunter XX to add its content.</string>
@@ -92,6 +97,8 @@
     <string name="hf_advice_xx_region">Use a decrypted copy of the version Heavenfall supports.</string>
     <string name="hf_problem_xx_version">This copy of MH XX cannot be used</string>
     <string name="hf_advice_xx_version">Use a decrypted copy of the version Heavenfall supports.</string>
+    <string name="hf_problem_xx_incomplete">Your copy of MH XX is incomplete</string>
+    <string name="hf_advice_xx_incomplete">The file was cut short while it was copied or downloaded. Copy it again whole and wait for the copy to finish.</string>
 
     <!-- What stops a button -->
     <string name="hf_block_checking">Checking for updates…</string>

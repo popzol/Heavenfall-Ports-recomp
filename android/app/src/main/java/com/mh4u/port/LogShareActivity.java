@@ -108,12 +108,12 @@ public class LogShareActivity extends Activity {
         gap.setMargins(0, dp(12), 0, 0);
         box.addView(text(es ? "El registro explica qué pasó y en qué teléfono: el modelo y su sistema, la memoria, la batería y "
                               + "la temperatura, el tipo de red (Wi-Fi o datos, nunca su nombre), los ajustes y los mods de "
-                              + "la app, y las últimas sesiones. Puedes enviarlo a quien te esté ayudando: se abre la lista "
+                              + "la app, los nombres de los archivos de la carpeta del juego y las últimas sesiones. Puedes enviarlo a quien te esté ayudando: se abre la lista "
                               + "de apps y tú eliges a dónde va. No lleva tu partida, cuentas, correo ni ubicación, pero "
                               + "puede incluir la dirección de tu red local si jugaste en LAN."
                             : "The log says what happened and on which phone: its model and system, the memory, the "
                               + "battery and the heat, the network's kind (Wi-Fi or mobile data, never its name), the app's "
-                              + "settings and mods, and the last sessions. You can send it to whoever is helping you: the "
+                              + "settings and mods, the names of the files in the game folder, and the last sessions. You can send it to whoever is helping you: the "
                               + "list of apps opens and you choose where it goes. Your save, accounts, e-mail and location "
                               + "are not in it, but it can hold your local network address if you played over LAN.",
                          15, CREAM, false), gap);

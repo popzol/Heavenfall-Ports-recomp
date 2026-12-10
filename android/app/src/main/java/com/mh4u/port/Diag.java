@@ -875,6 +875,10 @@ final class Diag {
             if (prev2.isFile()) section(out, prev2, "two sessions before", HEAD_PREV2, TAIL_PREV2);
             File imported = new File(home, "save_import.txt");  // (Import save's last try: where from, which game, what happened)
             if (imported.isFile()) section(out, imported, "the last save import", 0, 64 << 10);
+            // heavenfall (B563): what the app found in the game folder and took, each look, and what Play made from it
+            File folderLog = new File(home, io.github.popzol.heavenfall.FolderLog.FILE);
+            section(out, folderLog, "the game folder: its files, what each is, what the app took", 0,
+                    io.github.popzol.heavenfall.FolderLog.CAP);
             // BEGIN heavenfall: the phone builder's last runs (its stages, heat and battery), the newest last
             for (File built : io.github.popzol.heavenfall.RunLogs.existing(home, KeepAlive.LOG, io.github.popzol.heavenfall.app.Config.tuning(c).keepAlive.logRuns)) {
                 boolean newest = built.getName().equals(KeepAlive.LOG);

@@ -9,8 +9,9 @@ import java.util.Locale;
 /**
  * Reads a game folder into the three {@link HomeModel.Source} values (the game, its update, MH XX): every
  * file with a dump's extension in the folder is identified, and for each of the three the best candidate decides
- * (a usable one over an encrypted one over one of another version or region). Nothing is read below the folder's
- * top level, as the app's own game folder check does.
+ * (a usable one over one cut short over an encrypted one over one of another version or region; equals by name).
+ * Nothing is read below the folder's top level, as the app's own game folder check does, which takes the same files
+ * (B563: other copies in the folder never hide the right one).
  *
  * <p>The game may be the American one with its 1.3.0 update or the European one with its 1.1.0 update (E3). The
  * region is the game's; an update of the other region is {@link HomeModel.Source#WRONG_REGION} (a mixed pair is never
@@ -50,6 +51,10 @@ public final class DumpScan {
          * known (nothing found, or a file of no region the app plays). Use {@link #regionOrUsa}.
          */
         public final String region;
+        /** (B563) Every file of the folder's top level as the scan saw it, by name, for the game folder's log. */
+        public final List<Seen> seen;
+        /** (B563) The folder's subfolders that hold files with a dump's extension (never read): "name/ (n)". */
+        public final List<String> subfolders;
 
         public Found(HomeModel.Source game, File gameFile, HomeModel.Source update, File updateFile,
                      HomeModel.Source xx, File xxFile) {
@@ -58,6 +63,13 @@ public final class DumpScan {
 
         public Found(HomeModel.Source game, File gameFile, HomeModel.Source update, File updateFile,
                      HomeModel.Source xx, File xxFile, String region) {
+            this(game, gameFile, update, updateFile, xx, xxFile, region, new ArrayList<>(), new ArrayList<>());
+        }
+
+        Found(HomeModel.Source game, File gameFile, HomeModel.Source update, File updateFile,
+              HomeModel.Source xx, File xxFile, String region, List<Seen> seen, List<String> subfolders) {
+            this.seen = java.util.Collections.unmodifiableList(seen);
+            this.subfolders = java.util.Collections.unmodifiableList(subfolders);
             this.region = region;
             this.game = game;
             this.gameFile = gameFile;
@@ -73,8 +85,31 @@ public final class DumpScan {
         }
     }
 
-    /** The source a file counts as; MISSING for a file that is none of the three kinds {@code kind}. */
+    /** (B563) A file of the folder as the scan saw it: its name, its size and, for a dump's extension, its identity. */
+    public static final class Seen {
+        public final String name;
+        public final long size;
+        /** Null for a file without a dump's extension (never read). */
+        public final DumpIdentifier.Identity id;
+
+        public Seen(String name, long size, DumpIdentifier.Identity id) {
+            this.name = name;
+            this.size = size;
+            this.id = id;
+        }
+    }
+
+    /**
+     * The source a file counts as; MISSING for a file that is none of the three kinds {@code kind}. A copy cut short
+     * that would be usable whole is INCOMPLETE (B563): it is never taken over a whole one, nor called usable.
+     */
     static HomeModel.Source sourceOf(DumpIdentifier.Identity id, DumpIdentifier.Identity.Kind kind) {
+        HomeModel.Source s = sourceOfWhole(id, kind);
+        return s == HomeModel.Source.GOOD && !id.whole ? HomeModel.Source.INCOMPLETE : s;
+    }
+
+    /** The source the file would be if it were whole. */
+    private static HomeModel.Source sourceOfWhole(DumpIdentifier.Identity id, DumpIdentifier.Identity.Kind kind) {
         if (id == null || id.kind != kind) return HomeModel.Source.MISSING;
         switch (kind) {
             case GAME:
@@ -87,11 +122,14 @@ public final class DumpScan {
                 boolean usa = id.region == DumpIdentifier.Identity.Region.USA;
                 if (!usa && id.region != DumpIdentifier.Identity.Region.EUR) return HomeModel.Source.WRONG_REGION;
                 if (id.encrypted) return HomeModel.Source.ENCRYPTED;
-                // the code decides over the TMD's number: a decryptor that rebuilds the CIA often writes 0 or 1.0.0
-                // there (B191)
-                if ((usa ? UPDATE_EXEFS_SHA256 : EUR_UPDATE_EXEFS_SHA256).equalsIgnoreCase(id.exefsSha256)) {
-                    return HomeModel.Source.GOOD;
+                // the code decides alone when it is known: a decryptor that rebuilds the CIA often writes 0 or 1.0.0
+                // in the TMD (B191), and a CIA whose TMD says 1.3.0 over other code (another version's, or a code
+                // changed by hand) is not the update the build takes: it never ties with the right one beside it (B563)
+                if (!id.exefsSha256.isEmpty()) {
+                    return (usa ? UPDATE_EXEFS_SHA256 : EUR_UPDATE_EXEFS_SHA256).equalsIgnoreCase(id.exefsSha256)
+                            ? HomeModel.Source.GOOD : HomeModel.Source.WRONG_VERSION;
                 }
+                // (no code known: only a made-up identity; the TMD's number is all there is)
                 int wanted = usa ? UPDATE_TITLE_VERSION : EUR_UPDATE_TITLE_VERSION;
                 if (id.titleVersion >= 0 && id.titleVersion != wanted) return HomeModel.Source.WRONG_VERSION;
                 return HomeModel.Source.GOOD;
@@ -106,11 +144,12 @@ public final class DumpScan {
     private static int rank(HomeModel.Source s) {
         switch (s) {
             case GOOD: return 0;
-            case ENCRYPTED: return 1;
-            case WRONG_VERSION: return 2;
-            case WRONG_REGION: return 3;
-            case MH4G: return 4;
-            default: return 5;
+            case INCOMPLETE: return 1;
+            case ENCRYPTED: return 2;
+            case WRONG_VERSION: return 3;
+            case WRONG_REGION: return 4;
+            case MH4G: return 5;
+            default: return 6;
         }
     }
 
@@ -129,10 +168,26 @@ public final class DumpScan {
         Arrays.sort(files, (a, b) -> a.getName().compareTo(b.getName()));
         List<File> dumps = new ArrayList<>();
         List<DumpIdentifier.Identity> ids = new ArrayList<>();
+        List<Seen> seen = new ArrayList<>();
         for (File f : files) {
-            if (!hasDumpExtension(f.getName())) continue;
+            if (!hasDumpExtension(f.getName())) {
+                seen.add(new Seen(f.getName(), f.length(), null));
+                continue;
+            }
+            DumpIdentifier.Identity id = identifier.identify(f);
             dumps.add(f);
-            ids.add(identifier.identify(f));
+            ids.add(id);
+            seen.add(new Seen(f.getName(), f.length(), id));
+        }
+        // (the subfolders are never read; the ones with dumps in them are named in the log: a zip unpacked one level down)
+        List<String> subfolders = new ArrayList<>();
+        File[] dirs = folder.listFiles(File::isDirectory);
+        if (dirs != null) {
+            Arrays.sort(dirs, (a, b) -> a.getName().compareTo(b.getName()));
+            for (File d : dirs) {
+                File[] inside = d.listFiles(f -> f.isFile() && hasDumpExtension(f.getName()));
+                if (inside != null && inside.length > 0) subfolders.add(d.getName() + "/ (" + inside.length + ")");
+            }
         }
         // the game first: its region is the one the update must be of
         int game = -1;
@@ -173,7 +228,7 @@ public final class DumpScan {
         String region = gameRegion;
         if (region == null && update >= 0 && playsRegion(ids.get(update))) region = regionOf(ids.get(update));
         return new Found(gameSource, game < 0 ? null : dumps.get(game), updateSource, update < 0 ? null : dumps.get(update),
-                xxSource, xx < 0 ? null : dumps.get(xx), region);
+                xxSource, xx < 0 ? null : dumps.get(xx), region, seen, subfolders);
     }
 
     /** The file is of a region the app plays (the American or the European one). */

@@ -18,19 +18,34 @@ public final class Identity {
     public final String titleId;
     /** 64 lower-case hex digits, or "" when the file is encrypted or has none. */
     public final String revision;
+    /**
+     * False for a copy cut short: the file ends before the end of the game its header names (a download or a copy
+     * stopped half way). True when it holds all of it, or when that cannot be told (an encrypted copy) (B563).
+     */
+    public final boolean whole;
 
     Identity(int rc, Kind kind, String region, boolean encrypted, String titleId, String revision) {
+        this(rc, kind, region, encrypted, titleId, revision, true);
+    }
+
+    Identity(int rc, Kind kind, String region, boolean encrypted, String titleId, String revision, boolean whole) {
         this.rc = rc;
         this.kind = kind;
         this.region = region;
         this.encrypted = encrypted;
         this.titleId = titleId;
         this.revision = revision;
+        this.whole = whole;
     }
 
     /** A made-up identity (the screens' tests, the source rules' tests). */
     public static Identity of(Kind kind, String region, boolean encrypted, String revision) {
         return new Identity(0, kind, region, encrypted, "0000000000000000", revision == null ? "" : revision);
+    }
+
+    /** The same, cut short or whole. */
+    public static Identity of(Kind kind, String region, boolean encrypted, String revision, boolean whole) {
+        return new Identity(0, kind, region, encrypted, "0000000000000000", revision == null ? "" : revision, whole);
     }
 
     /** The native layer's answer; {@link IllegalArgumentException} when it is not one. */
@@ -47,11 +62,12 @@ public final class Identity {
         }
         return new Identity(kv.integer("rc"), kind, kv.string("region"), kv.flag("encrypted"),
                 TitleIds.normalize(kv.string("title")),
-                kv.hash("revision"));
+                kv.hash("revision"), kv.flag("whole", true));
     }
 
     @Override
     public String toString() {
-        return kind + " " + region + (encrypted ? " encrypted" : "") + (revision.isEmpty() ? "" : " " + revision.substring(0, 8));
+        return kind + " " + region + (encrypted ? " encrypted" : "") + (whole ? "" : " cut")
+                + (revision.isEmpty() ? "" : " " + revision.substring(0, 8));
     }
 }
