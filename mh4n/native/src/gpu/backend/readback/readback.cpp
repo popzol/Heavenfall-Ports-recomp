@@ -114,6 +114,7 @@ struct Params {
     s32 rect[4];
     u32 info[4];
     u32 src_bits[4];
+    u32 scale[4];  // the eighths on the image's width and height (readback.comp)
 };
 
 BindingSetDesc SetShape(u32 kind) {
@@ -214,20 +215,25 @@ Result<void> Backend::PrepareReadback() {
     return EnsureKind(*this, data, 0);  // (0: colour)
 }
 
-Result<void> Backend::ReadbackToGuest(const Image& image, Rect rect, PicaFormat format, std::span<u8> dest, u32 scale) {
+Result<void> Backend::ReadbackToGuest(const Image& image, Rect rect, PicaFormat format, std::span<u8> dest,
+                                      RenderScale scale) {
     Image::Impl& img = image.impl();
     const u32 bpp = BytesPerPixel(format);
     if (bpp == 0) return Error{"ReadbackToGuest: unknown PICA format"};
-    if (scale == 0) return Error{"ReadbackToGuest: scale 0"};
+    if (scale.Clamped() != scale) {
+        return Error{fmt::format("ReadbackToGuest: the scale {} is outside {} to {} eighths", RenderScaleText(scale),
+                                 kScaleEighthsMin, kScaleEighthsMax)};
+    }
     if (rect.width == 0 || rect.height == 0 || rect.width % 8 != 0 || rect.height % 8 != 0) {
         return Error{fmt::format("ReadbackToGuest: the rect {}x{} is not a whole number of 8x8 tiles", rect.width, rect.height)};
     }
-    // The rect is in 1x pixels; a scaled image holds it at `scale` times its size.
+    // The rect is in 1x pixels; a scaled image holds its pixels up to the host pixel where the next one starts.
     if (rect.x < 0 || rect.y < 0 || rect.x % 8 != 0 || rect.y % 8 != 0 ||
-        (static_cast<u64>(rect.x) + rect.width) * scale > img.width ||
-        (static_cast<u64>(rect.y) + rect.height) * scale > img.height) {
+        scale.x.Host(static_cast<u32>(rect.x) + rect.width) > img.width ||
+        scale.y.Host(static_cast<u32>(rect.y) + rect.height) > img.height) {
         return Error{fmt::format("ReadbackToGuest: the rect ({}, {}) {}x{} at scale {} is not tile-aligned inside the {}x{} image",
-                                 rect.x, rect.y, rect.width, rect.height, scale, img.width, img.height)};
+                                 rect.x, rect.y, rect.width, rect.height, RenderScaleText(scale), img.width,
+                                 img.height)};
     }
     const u64 bytes = static_cast<u64>(rect.width) * rect.height * bpp;
     if (dest.size() < bytes) {
@@ -264,8 +270,10 @@ Result<void> Backend::ReadbackToGuest(const Image& image, Rect rect, PicaFormat 
     params.info[0] = static_cast<u32>(format);
     params.info[1] = static_cast<u32>(words);
     params.info[2] = groups_x * 64;
-    params.info[3] = scale;
+    params.info[3] = 0;
     for (int c = 0; c < 4; ++c) params.src_bits[c] = source->bits[c];
+    params.scale[0] = scale.x.n;
+    params.scale[1] = scale.y.n;
     std::memcpy((*params_buffer)->Mapped().data(), &params, sizeof(params));
     (*params_buffer)->Flush(0, sizeof(params));
 

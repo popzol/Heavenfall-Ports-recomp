@@ -15,14 +15,16 @@
 
 #include <cstdlib>
 
+#include "mh4n/render_scale.h"
 #include "mh4n/types.h"
 
 namespace mh4n::gpu::native::hf {
 
 // Whether a target may ping-pong: `screen` a screen target (its images the app's hardware buffers), `scale` its
-// internal scale, `as_before` MH4N_SCREEN_PINGPONG_1X=1.
-constexpr bool PingPongAllowed(bool screen, u32 scale, bool as_before) {
-    return as_before || !screen || scale != 1;
+// internal scale (any scale but exactly 1x, a fraction or one axis included, is not 1x), `as_before`
+// MH4N_SCREEN_PINGPONG_1X=1.
+constexpr bool PingPongAllowed(bool screen, RenderScale scale, bool as_before) {
+    return as_before || !screen || !scale.IsOne();
 }
 
 inline bool ScreenPingPong1xAsBefore() {

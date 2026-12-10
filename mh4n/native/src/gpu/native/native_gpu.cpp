@@ -4,7 +4,7 @@
 // 5f3306d13cab40bbd5cf38f2cf3ae8b6e6eedca6 (GPL-3.0-or-later: vk_rasterizer.cpp says "Licensed under GPLv3 or any later
 // version"; the others say "Licensed under GPLv2 or any later version"): the viewport, scissor and draw rectangle of a draw
 // (mirrored when the framebuffer is flipped; FramebufferHelper's res_scale for --scale), the surfaces a draw uses, the
-// register positions of the framebuffer block. The scaled screen's shader restates, at N x, what our gx/blitter and
+// register positions of the framebuffer block. The scaled screen's shader restates, at the scale, what our gx/blitter and
 // gpu_capture/image take from Azahar src/video_core/renderer_software/sw_blitter.cpp (the display transfer's flip and
 // crop), renderer_software.cpp (the screen read out of the framebuffer, rotated, with its one-pixel shift) and
 // src/common/color.h (Convert8To5 and kin, Convert5To8 and kin), and the GX command words of src/video_core/gpu.cpp.
@@ -223,9 +223,20 @@ struct DrawGeometry {
     fragment::UniformContext context;
 };
 
-// FramebufferHelper's constructor. At `scale` N the rectangles are mirrored in 1x pixels and then multiplied by N (the
-// surface rectangle is the whole target, at 0, 0); at 1 every value is the 1x one.
-DrawGeometry MakeGeometry(const pica::PicaState& state, u32 width, u32 height, bool flipped, u32 scale) {
+// AxisScale::Host of a position that may lie before the image's origin (a scissor's edge mirrored past it), rounded
+// down: at a whole scale N, g * N for any g.
+s32 HostOf(AxisScale a, s32 g) {
+    if (g >= 0) {
+        return static_cast<s32>(a.Host(static_cast<u32>(g)));
+    }
+    return -static_cast<s32>((static_cast<u64>(-static_cast<s64>(g)) * a.n + 7) / 8);
+}
+
+// FramebufferHelper's constructor. At a scale (render_scale.h) the rectangles are mirrored in 1x pixels and then scaled
+// on each axis (the surface rectangle is the whole target, at 0, 0): the viewport exactly (AxisScale::Exact: its
+// corner may fall inside a host pixel), the draw rectangle and the scissor through Host (the host pixels of the PICA
+// pixels they hold). At 1x every value is the 1x one; at a whole scale N, N times it.
+DrawGeometry MakeGeometry(const pica::PicaState& state, u32 width, u32 height, bool flipped, RenderScale scale) {
     const auto& regs = state.regs;
     DrawGeometry out;
     const u32 corner = regs[kRegViewportCorner];
@@ -240,19 +251,17 @@ DrawGeometry MakeGeometry(const pica::PicaState& state, u32 width, u32 height, b
     if (flipped) {  // VerticalMirror(height)
         viewport = Rect4{viewport.left, h - viewport.bottom, viewport.right, h - viewport.top};
     }
-    const s32 n = static_cast<s32>(scale);
-    viewport = Rect4{viewport.left * n, viewport.top * n, viewport.right * n, viewport.bottom * n};
-    const s32 w = static_cast<s32>(width) * n;
-    const s32 scaled_h = h * n;
-    Rect4 draw;
-    draw.left = std::clamp(viewport.left, 0, w);
-    draw.top = std::clamp(viewport.top, 0, scaled_h);
-    draw.right = std::clamp(viewport.right, 0, w);
-    draw.bottom = std::clamp(viewport.bottom, 0, scaled_h);
-    out.viewport.x = static_cast<float>(viewport.left);
-    out.viewport.y = static_cast<float>(viewport.bottom);
-    out.viewport.width = static_cast<float>(std::abs(viewport.right - viewport.left));
-    out.viewport.height = static_cast<float>(std::abs(viewport.bottom - viewport.top));
+    const AxisScale sx = scale.x, sy = scale.y;
+    const s32 w = static_cast<s32>(width);
+    Rect4 draw;  // (the viewport within the target, in host pixels)
+    draw.left = HostOf(sx, std::clamp(viewport.left, 0, w));
+    draw.top = HostOf(sy, std::clamp(viewport.top, 0, h));
+    draw.right = HostOf(sx, std::clamp(viewport.right, 0, w));
+    draw.bottom = HostOf(sy, std::clamp(viewport.bottom, 0, h));
+    out.viewport.x = static_cast<float>(sx.Exact(viewport.left));
+    out.viewport.y = static_cast<float>(sy.Exact(viewport.bottom));
+    out.viewport.width = static_cast<float>(sx.Exact(std::abs(viewport.right - viewport.left)));
+    out.viewport.height = static_cast<float>(sy.Exact(std::abs(viewport.bottom - viewport.top)));
     out.viewport.min_depth = 0.0f;
     out.viewport.max_depth = 1.0f;
     out.scissor = rhi::Rect{draw.left, draw.bottom, static_cast<u32>(std::abs(draw.right - draw.left)),
@@ -267,8 +276,11 @@ DrawGeometry MakeGeometry(const pica::PicaState& state, u32 width, u32 height, b
     if (flipped) {
         scissor = Rect4{scissor.left, h - scissor.bottom, scissor.right, h - scissor.top};
     }
-    scissor = Rect4{scissor.left * n, scissor.top * n, scissor.right * n, scissor.bottom * n};
-    out.context.framebuffer_scale = n;
+    scissor = Rect4{HostOf(sx, scissor.left), HostOf(sy, scissor.top), HostOf(sx, scissor.right),
+                    HostOf(sy, scissor.bottom)};
+    // (an int no generated GLSL reads: uniforms.cpp multiplies the scissor registers by it only when the context has no
+    // scissor rectangle, and here it always has one. The scale rounded down, the old N at a whole scale.)
+    out.context.framebuffer_scale = static_cast<int>(sx.Times());
     out.context.scissor = fragment::UniformContext::Scissor{scissor.left, scissor.bottom, scissor.right, scissor.top};
     // The Include mode is the draw's own scissor rectangle (the specialised fragment stage has no discard for it,
     // generator.cpp's WriteScissor): the pixels x1 <= x < x2, y1 <= y < y2 of the shader's test, cut to the draw's.
@@ -412,8 +424,8 @@ struct ScreenTarget {
 };
 
 struct Target {
-    std::shared_ptr<rhi::Image> image;  // width x height times `scale`
-    u32 scale = 1;                      // the internal scale, or 1 for a shadow map (GetTarget)
+    std::shared_ptr<rhi::Image> image;  // ImageWidth() x ImageHeight(): width x height at `scale`
+    RenderScale scale{};                // the internal scale, or 1x for a shadow map (GetTarget)
     bool depth = false;
     u32 paddr = 0;
     u32 format = 0;  // the PICA's colour or depth format
@@ -470,6 +482,9 @@ struct Target {
     bool screen_failed = false;  // it could not be made one
 
     bool Overlaps(u32 begin, u32 end) const { return paddr < end && begin < paddr + bytes; }
+    // The image's size in host pixels (render_scale.h).
+    u32 ImageWidth() const { return scale.x.Host(width); }
+    u32 ImageHeight() const { return scale.y.Host(height); }
 
     // The twin and the image now differ in guest rows [first, last), in image columns under `x1` (~0u: any).
     void TwinDiffers(u32 first, u32 last, u32 x1 = ~0u) {
@@ -619,13 +634,14 @@ struct SharedSlot {
     u64 last_used = 0;      // draw_serial_ of its last draw
 };
 
-// What a display transfer drew for one framebuffer (its output): the upright screen at N x and its copy for the host.
+// What a display transfer drew for one framebuffer (its output): the upright screen at the scale and its copy for the
+// host.
 struct ScaledScreen {
     u32 address = 0;           // the transfer's output (physical)
     u32 bytes = 0;             // the bytes it wrote there
     u32 format = 0;            // its output format (gx::PixelFormat, the display's numbering)
     u32 width = 0, height = 0; // its output at 1x: pixels per framebuffer row, rows
-    std::shared_ptr<rhi::Image> image;     // (height x N) x (width x N), upright
+    std::shared_ptr<rhi::Image> image;     // y.Host(height) x x.Host(width) at the scale, upright
     std::shared_ptr<rhi::Buffer> readback; // the image's pixels, rows packed
     rhi::TimelineValue ready = 0;          // the submission that filled `readback`
     // A shared screen: the picture went into a shared buffer instead of `image`, and `readback` does not hold it.
@@ -693,19 +709,24 @@ void main() {
 }
 )";
 
-// One pixel (x, y) of the upright screen at N x. The display shows column x, row y of the screen from the framebuffer's
-// pixel x * W + W - y (DisplayShadow::BuildScreen: W pixels per framebuffer row, the one-pixel shift included); at N x
-// that is (x + 1) * W' - y + N - 1 with W' = W * N, so each 1x pixel becomes its N x N block. That framebuffer pixel
-// (row fy, column fx) came from the transfer's input row fy (flipped: H' - 1 - fy) and column fx, and the transfer's input
-// row r is image row `first_row - r` of the target (the image is stored bottom up). The colour goes through the depths
-// the 1x path keeps: the target's format (the write-back cuts each component to its bits, the transfer expands them, as
-// Azahar's Convert8To5 and Convert5To8 do) and the transfer's output format (cut, then expanded by the display).
+// One pixel (x, y) of the upright screen at the scale. The display shows column x, row y of the screen from the
+// framebuffer's pixel x * W + W - y (DisplayShadow::BuildScreen: W pixels per framebuffer row, the one-pixel shift
+// included). The upright picture is the framebuffer's host pixels, turned: a framebuffer row's pixels are the target's
+// image columns, at host pixels [0, W') (W' = x.Host(W)), and its column 0 is the S = x.Host(1) host pixels the
+// display's shift moves (N at a whole scale N); so pixel (x, y) is the framebuffer's host pixel (x + 1) * W' - y + S - 1
+// (index / W' its host row fy, index % W' its host column fx), each 1x pixel its run of host pixels on each axis. That
+// framebuffer pixel came from the transfer's input host row fy (flipped: H' - 1 - fy, H' the host rows the transfer
+// wrote) and column fx, and the transfer's input host row r is image row `first - r` of the target (the image is
+// stored bottom up; `first` the top host row of the input's row 0). The colour goes through the depths the 1x path
+// keeps: the target's format (the write-back cuts each component to its bits, the transfer expands them, as Azahar's
+// Convert8To5 and Convert5To8 do) and the transfer's output format (cut, then expanded by the display).
 constexpr const char* kScreenFragmentGlsl = R"(#version 450
 #extension GL_EXT_samplerless_texture_functions : require
 layout(set = 0, binding = 0) uniform texture2D target;
 layout(std140, set = 0, binding = 1) uniform Params {
-    ivec4 map;       // x: N, y: W' (pixels per framebuffer row at N x), z: H' (rows the transfer wrote at N x), w: flipped
-    ivec4 first;     // x: the target's image row of the transfer's input row 0
+    ivec4 map;       // x: S (host pixels of the framebuffer's column 0), y: W' (host pixels per framebuffer row),
+                     // z: H' (host rows the transfer wrote), w: flipped
+    ivec4 first;     // x: the target's image row (host) of the transfer's input row 0, its top one
     uvec4 bits_in;   // bits of r, g, b of the target's format
     uvec4 bits_out;  // bits of r, g, b of the transfer's output format
 } p;
@@ -730,7 +751,8 @@ void main() {
     ivec2 o = ivec2(gl_FragCoord.xy);
     int n = p.map.x, w = p.map.y, h = p.map.z;
     // index = (o.x + 1) * w - o.y + n - 1, fy = index / w, fx = index % w, without the divide (a long sequence on a
-    // Mali): 0 <= o.y < w, so index / w is o.x, or o.x + 1 for the first n columns (o.y < n)
+    // Mali): 0 <= o.y < w, so index / w is o.x, or o.x + 1 for the picture's first n rows (o.y < n: the framebuffer's
+    // column 0)
     int k = o.y < n ? 1 : 0;
     int fy = o.x + k;
     int fx = w + n - 1 - o.y - k * w;
@@ -790,6 +812,47 @@ void main() {
 struct TileRegionBlock {
     float size[4];
     s32 r[2 * kTileRegionsPerDraw][4];
+};
+
+// A scaled target's image and a 1x image of it, one made from the other pixel by pixel (Impl::Resample), through the
+// mapping render_scale.h gives each axis of n eighths (in integers, as AxisScale computes it):
+//   - Enlarge (a load from guest memory: the 1x upload into the scaled image): host pixel p takes the 1x pixel it lies
+//     in, Guest(p) = (8 p + 7) / n;
+//   - Reduce (a snapshot of rows at 1x, a shadow map made from a colour target): 1x pixel g takes the host pixel in the
+//     middle of its run, Middle(g) = (Host(g) + Host(g + 1)) / 2 with Host(g) = g n / 8: the pixel ReadbackToGuest
+//     takes, so that a reduction and a write-back of the same image give the same bytes.
+// A nearest blit picks those pixels only at a whole scale (at 4.5x its sample points fall on the runs' edges). The
+// positions are the image's own (rows bottom up, as everywhere; the source's texel is its position): `at` is added to
+// the destination's pixel to make its position (a 1x image of some rows only). At a whole scale N these are the
+// nearest blits they replace (p / N; g N + N / 2), and RGBA8 to float and back gives the same bytes.
+constexpr const char* kResampleFragmentGlsl = R"(#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+layout(set = 0, binding = 0) uniform texture2D src;
+layout(std140, set = 0, binding = 1) uniform Params {
+    ivec4 map;  // x, y: the eighths on the image's width and height; z: 0 Enlarge, 1 Reduce
+    ivec4 at;   // xy: added to the destination's pixel
+} p;
+layout(location = 0) out vec4 color;
+ivec2 Host(ivec2 g) {
+    return (g * p.map.xy) / 8;
+}
+void main() {
+    ivec2 d = ivec2(gl_FragCoord.xy) + p.at.xy;
+    ivec2 s = p.map.z == 0 ? (d * 8 + 7) / p.map.xy : (Host(d) + Host(d + 1)) / 2;
+    color = texelFetch(src, s, 0);
+}
+)";
+
+struct ResampleParams {
+    s32 map[4];
+    s32 at[4];
+};
+
+// Rows of a target's image for Impl::Resample: its 1x rows [first, first + rows), `width` 1x pixels wide.
+struct ImageRows {
+    u32 width = 0;
+    u32 first = 0;
+    u32 rows = 0;
 };
 
 // ---- the textures (N2-23) ------------------------------------------------------------------------------------------------
@@ -892,10 +955,11 @@ class Impl final : public NativeGpu, public pica::Backend, public ScaledScreens,
 public:
     Impl(Host& host, const NativeOptions& options)
         : host_(host), options_(options), gx_(host), processor_(host, *this), registry_(&fragment::FeatureRegistry::Global()),
-          scale_(std::clamp<u32>(options.scale, 1, kMaxScale)), async_(options.async_screens) {
+          scale_(options.scale.Clamped()), async_(options.async_screens) {
         processor_.SetRegisterWriteLog(options.register_write_log);
-        if (scale_ > 1) {
-            MH4N_LOG(Info, kLog, "internal resolution {}x", scale_);
+        if (!scale_.IsOne()) {
+            MH4N_LOG(Info, kLog, "internal resolution {}x (a 400x240 screen {}x{})", RenderScaleText(scale_),
+                     scale_.Across().Host(400), scale_.Down().Host(240));
         }
         // An asynchronous display transfer (TryAsyncTransfer) asks the engine to leave its blit out.
         gx_.SetDisplayTransferHook([this](const gx::TransferRegs&) {
@@ -1026,7 +1090,7 @@ public:
                 }
             }
         }
-        if (scale_ > 1) {
+        if (!scale_.IsOne()) {
             // Scaled: only the rows of tiles the command writes are loaded again (a load of anything else would bring back
             // its 1x picture); a depth target it writes starts again at 1.0, as at 1x.
             const GxWrites writes = WritesOf(command);
@@ -1237,8 +1301,8 @@ public:
     void VBlank(u32) override {}
 
     // ---- ScaledScreens ----
-    u32 ScreenScale() const override { return scale_; }
-    bool HasScreens() const override { return scale_ > 1 || async_; }
+    RenderScale ScreenScale() const override { return scale_; }
+    bool HasScreens() const override { return !scale_.IsOne() || async_; }
 
     u64 ScaledScreenSequence(u32 paddr, u32 format, u32 stride, u32 rows) override {
         if (!HasScreens() || !renderer_ready_) {
@@ -1284,9 +1348,10 @@ public:
             if (sequence != nullptr) {
                 *sequence = s.ready;  // (timeline values grow with each submission)
             }
-            const u64 image_width = static_cast<u64>(s.height) * scale_;  // the upright image: framebuffer rows across
-            const u64 image_height = static_cast<u64>(s.width) * scale_;
-            const u64 out_width = static_cast<u64>(rows) * scale_;
+            // the upright image: framebuffer rows across (the target's height, y), a row's pixels down (x)
+            const u64 image_width = scale_.y.Host(s.height);
+            const u64 image_height = scale_.x.Host(s.width);
+            const u64 out_width = scale_.y.Host(rows);
             s.readback->Invalidate(0, image_width * image_height * 4);
             const u8* data = s.readback->Mapped().data();
             rgba.resize(out_width * image_height * 4);
@@ -1307,7 +1372,8 @@ public:
 
     // The display's read-out takes its last column's top pixel from one pixel past the framebuffer (gpu_capture's
     // DisplayShadow::BuildScreen, Azahar's index): past what the transfer wrote, so the picture has black there. The same
-    // pixel from guest memory, as on the memory path, unless a framebuffer still owed covers it (then black stays).
+    // pixel from guest memory, as on the memory path, unless a framebuffer still owed covers it (then black stays): the
+    // host pixels [y.Host(rows - 1), y.Host(rows)) across, [0, x.Host(1)) down.
     void PutExtraPixel(u32 paddr, u32 format, u32 rows, std::vector<u8>& rgba) {
         const u32 bpp = gx::BytesPerPixel(format);
         for (const ScaledScreen& s : scaled_screens_) {
@@ -1331,9 +1397,9 @@ public:
         case 3: rgb[0] = c5((v >> 11) & 0x1F), rgb[1] = c5((v >> 6) & 0x1F), rgb[2] = c5((v >> 1) & 0x1F); break;
         default: rgb[0] = c4((v >> 12) & 0xF), rgb[1] = c4((v >> 8) & 0xF), rgb[2] = c4((v >> 4) & 0xF); break;
         }
-        const u64 width = u64{rows} * scale_;
-        for (u64 y = 0; y < scale_; ++y) {
-            for (u64 x = width - scale_; x < width; ++x) {
+        const u64 width = scale_.y.Host(rows);
+        for (u64 y = 0; y < scale_.x.Host(1); ++y) {
+            for (u64 x = scale_.y.Host(rows - 1); x < width; ++x) {
                 u8* out = rgba.data() + (y * width + x) * 4;
                 out[0] = rgb[0], out[1] = rgb[1], out[2] = rgb[2], out[3] = 0xFF;
             }
@@ -1456,7 +1522,7 @@ public:
                 }
             }
             out.picture = s.picture;
-            out.region = present::ImageRegion{0, 0, rows * scale_, s.width * scale_};
+            out.region = present::ImageRegion{0, 0, scale_.y.Host(rows), scale_.x.Host(s.width)};
             out.sequence = s.ready;
             return ScreenRead::Ready;
         }
@@ -2417,8 +2483,8 @@ private:
 
     // `shadow`: the target must be a shadow source (N2-12). A shadow source also serves the ordinary draws into it (the game clears
     // its shadow map with one), so an ordinary target that the shadow-write pass then draws into becomes one: its image replaced by
-    // a shadow source at 1x, which takes the old image's picture by a nearest blit on the GPU (the sample a write-back takes: the
-    // middle of each scale x scale block), its stale rows still to load from memory and its drawn rows still to write back. It was
+    // a shadow source at 1x, which takes the old image's picture on the GPU (Reduce: the pixel a write-back takes, the host pixel
+    // in the middle of each pixel's run), its stale rows still to load from memory and its drawn rows still to write back. It was
     // written back and loaded again from memory: a wait for the GPU, 18 ms of the Anbernic's renderer at 3x (6.6 at 1x) in the
     // Arena's load frame, where the game's new shadow map appears (MH4N_SHADOW_REMAKE=memory: as before).
     Target* GetTarget(bool depth, u32 paddr, u32 format, u32 width, u32 height, bool shadow = false) {
@@ -2429,9 +2495,9 @@ private:
         rhi::ImageDesc desc;
         desc.format = depth ? DepthImageFormat(format) : rhi::Format::Rgba8Unorm;
         // a shadow map stays 1x: its lookups and its write pass address the 3DS's own texels
-        const u32 scale = shadow ? 1 : scale_;
-        desc.width = width * scale;
-        desc.height = height * scale;
+        const RenderScale scale = shadow ? RenderScale{} : scale_;
+        desc.width = scale.x.Host(width);
+        desc.height = scale.y.Host(height);
         desc.shadow_source = shadow;
         desc.name = depth ? "pica depth buffer" : (shadow ? "pica shadow map" : "pica colour buffer");
         rhi::Result<std::shared_ptr<rhi::Image>> image = backend_->CreateImage(desc);
@@ -2452,10 +2518,7 @@ private:
                 EnsureRecording();
                 composer_->EndPass(*rec_);
                 TraceEventF("shadow source {:08x} {}x{} from its colour image", found->paddr, width, height);
-                rhi::ImageBlitRegion region;
-                region.src = rhi::Rect{0, 0, width * found->scale, height * found->scale};
-                region.dst = rhi::Rect{0, 0, width, height};
-                rec_->Blit(*found->image, **image, std::span<const rhi::ImageBlitRegion>(&region, 1), /*linear=*/false);
+                Resample(ResampleKind::Reduce, *found->image, **image, found->scale, ImageRows{width, 0, height});
             } else {
                 WriteBack(*found);  // (cause: other, the scope of the caller)
             }
@@ -2502,7 +2565,7 @@ private:
     u8* GuestMemory(const Target& t) { return host_.PhysicalPointer(t.paddr, t.bytes); }
 
     // Loads a target from guest memory (colour) or starts it at 1.0 (depth). Outside a pass. A scaled target is loaded
-    // into its 1x upload image and enlarged from it (nearest).
+    // into its 1x upload image and enlarged from it (Resample: each host pixel its PICA pixel).
     void LoadTarget(Target& t) {
         t.stale = false;
         t.stale_rows.clear();
@@ -2647,7 +2710,7 @@ private:
         if (!decoded) {
             return false;
         }
-        if (t.scale > 1 && ScaleLogLimit() != 0) {
+        if (!t.scale.IsOne() && ScaleLogLimit() != 0) {
             const std::string event = fmt::format("load: target {} rows {}-{} loaded from memory at 1x ({}", Describe(t), first,
                                                   last, t.stale_why);
             ScaleLog(event + fmt::format("; stale since f{})", t.stale_frame), event.size());
@@ -2683,7 +2746,7 @@ private:
             ScreenWrite(t, written, &written, false, "rows loaded from memory");
         }
         rhi::Image* upload = t.image.get();
-        if (t.scale > 1) {
+        if (!t.scale.IsOne()) {
             if (t.upload == nullptr) {
                 rhi::ImageDesc desc;
                 desc.format = rhi::Format::Rgba8Unorm;
@@ -2706,12 +2769,9 @@ private:
         region.image_rect = rhi::Rect{0, top, t.width, rows};
         region.aspect = rhi::ImageAspect::Color;
         rec_->CopyBufferToImage(*staging_ring_->GetBuffer(), *upload, std::span<const rhi::BufferImageRegion>(&region, 1));
-        if (t.scale > 1) {
-            const s32 n = static_cast<s32>(t.scale);
-            rhi::ImageBlitRegion blit;
-            blit.src = rhi::Rect{0, top, t.width, rows};
-            blit.dst = rhi::Rect{0, top * n, t.width * t.scale, rows * t.scale};
-            rec_->Blit(*t.upload, *t.image, std::span<const rhi::ImageBlitRegion>(&blit, 1), /*linear=*/false);
+        if (!t.scale.IsOne()) {
+            // (image rows [top, top + rows) of the upload into their host rows)
+            Resample(ResampleKind::Enlarge, *t.upload, *t.image, t.scale, ImageRows{t.width, static_cast<u32>(top), rows});
         }
         return true;
     }
@@ -2752,7 +2812,8 @@ private:
         ++frame_.writeback_cause[static_cast<u32>(writeback_cause_)];
         frame_.writeback_kb += bytes / 1024;
         const rhi::PicaFormat format = t.depth ? ToPicaDepthFormat(t.format) : ToPicaFormat(t.format);
-        // guest rows [first, last) are the image's rows [height - last, height - first) (at 1x; times the scale)
+        // guest rows [first, last) are the image's rows [height - last, height - first) (its 1x rows: the readback takes
+        // their host pixels at the target's scale)
         rhi::Result<void> r = backend_->ReadbackToGuest(
             *t.image, rhi::Rect{0, static_cast<s32>(t.height - last), t.width, last - first}, format,
             std::span<u8>(memory, bytes), t.scale);
@@ -2790,16 +2851,10 @@ private:
         return t.dirty_first < t.dirty_last && lo < end && begin < hi;
     }
 
-    // A draw into `t` covers `scissor` (image pixels at `scale`; image row r is guest row height - 1 - r): those guest
-    // rows, in whole rows of tiles, join its dirty rows.
-    static void MarkDirty(Target& t, const rhi::Rect& scissor, u32 scale) {
-        if (scissor.width == 0 || scissor.height == 0 || scale == 0) {
-            return;
-        }
-        const u32 top = static_cast<u32>(std::max(scissor.y, 0)) / scale;
-        const u32 bottom = (static_cast<u32>(std::max(scissor.y, 0)) + scissor.height + scale - 1) / scale;
-        const u32 first = t.height > bottom ? (t.height - bottom) / 8 * 8 : 0;
-        const u32 last = std::min(t.height, (t.height > top ? t.height - top + 7 : 0) / 8 * 8);
+    // A draw into `t` covers `scissor` (image pixels at `scale`; the image's 1x row r is guest row height - 1 - r): those
+    // guest rows, in whole rows of tiles, join its dirty rows.
+    static void MarkDirty(Target& t, const rhi::Rect& scissor, RenderScale scale) {
+        const auto [first, last] = RowsOf(t.height, scissor, scale);
         if (first >= last) {
             return;
         }
@@ -2870,13 +2925,15 @@ private:
 
     // The guest rows a draw rectangle (image pixels at `scale`) covers in a target of `height` rows, in whole rows of
     // tiles (MarkDirty's rows).
-    static std::pair<u32, u32> RowsOf(u32 height, const rhi::Rect& scissor, u32 scale) {
+    static std::pair<u32, u32> RowsOf(u32 height, const rhi::Rect& scissor, RenderScale scale) {
         // (render2: MarkDirty's rows worked out without a Target made and destroyed for it, 2 % of the Moto's renderer)
-        if (scissor.width == 0 || scissor.height == 0 || scale == 0) {
+        if (scissor.width == 0 || scissor.height == 0 || scale.y.n == 0) {
             return {0, 0};
         }
-        const u32 top = static_cast<u32>(std::max(scissor.y, 0)) / scale;
-        const u32 bottom = (static_cast<u32>(std::max(scissor.y, 0)) + scissor.height + scale - 1) / scale;
+        // the image's 1x rows [top, bottom) its host rows [y, y + height) lie in
+        const u32 y = static_cast<u32>(std::max(scissor.y, 0));
+        const u32 top = scale.y.Guest(y);
+        const u32 bottom = scale.y.GuestEnd(y + scissor.height);
         const u32 first = height > bottom ? (height - bottom) / 8 * 8 : 0;
         const u32 last = std::min(height, (height > top ? height - top + 7 : 0) / 8 * 8);
         if (first >= last) {
@@ -3059,6 +3116,117 @@ private:
         return true;
     }
 
+    // ---- a scaled image and a 1x image of it, one from the other (kResampleFragmentGlsl) ----
+    enum class ResampleKind : s32 { Enlarge = 0, Reduce = 1 };
+    bool EnsureResamplePipeline() {
+        if (resample_pipeline_ != nullptr) {
+            return true;
+        }
+        if (resample_pipeline_failed_ || !EnsureScreenPipeline()) {
+            return false;
+        }
+        resample_pipeline_failed_ = true;
+        std::string error;
+        if (!fragment::CompileFragmentGlslToSpirv(kResampleFragmentGlsl, resample_fs_, error)) {
+            MH4N_LOG(Error, kLog, "the resample pass's shader does not compile: {}", error);
+            return false;
+        }
+        rhi::GraphicsPipelineDesc desc;
+        desc.vertex.spirv = screen_vs_;  // (the full-screen triangle)
+        desc.fragment.spirv = resample_fs_;
+        desc.topology = rhi::Topology::TriangleList;
+        desc.color_format = backend_->ChooseFormat(rhi::Format::Rgba8Unorm, rhi::FormatUse::ColorTarget).format;
+        desc.sets = {ScreenSetDesc()};
+        desc.name = "resample";
+        rhi::Result<std::shared_ptr<rhi::Pipeline>> pipeline = backend_->CreateGraphicsPipeline(desc);
+        if (!pipeline.ok()) {
+            MH4N_LOG(Error, kLog, "the resample pass's pipeline: {}", pipeline.error());
+            return false;
+        }
+        resample_pipeline_ = *pipeline;
+        resample_pipeline_failed_ = false;
+        return true;
+    }
+
+    // Enlarge: the 1x `src` into the scaled `dst` at `scale` in the image's 1x rows [first, first + rows) (`src` holds them
+    // at the same rows), the whole width. Reduce: those rows of the scaled `src` into the 1x `dst` at 0, 0 (`dst`'s row
+    // y the image's 1x row first + y). No pass may be open. Where the pass cannot be made (logged once), the nearest blit
+    // between the same rectangles: the same pixels at a whole scale, the blit's own rounding at a fraction.
+    void Resample(ResampleKind kind, const rhi::Image& src, rhi::Image& dst, RenderScale scale, const ImageRows& rows) {
+        const rhi::Rect one{0, static_cast<s32>(kind == ResampleKind::Enlarge ? rows.first : 0), rows.width, rows.rows};
+        const rhi::Rect host{0, static_cast<s32>(kind == ResampleKind::Enlarge ? scale.y.Host(rows.first) : 0),
+                             scale.x.Host(rows.width), scale.y.Size(rows.first, rows.first + rows.rows)};
+        const rhi::Rect& dst_rect = kind == ResampleKind::Enlarge ? host : one;
+        if (Empty(dst_rect)) {
+            return;
+        }
+        if (ResamplePass(kind, src, dst, scale, dst_rect, rows.first)) {
+            return;
+        }
+        if (resample_blits_++ == 0) {
+            MH4N_LOG(Warning, kLog, "the resample pass cannot be made: nearest blits in its place ({}x)",
+                     RenderScaleText(scale));
+        }
+        rhi::ImageBlitRegion blit;
+        blit.src = kind == ResampleKind::Enlarge
+                       ? one
+                       : rhi::Rect{0, static_cast<s32>(scale.y.Host(rows.first)), host.width, host.height};
+        blit.dst = dst_rect;
+        rec_->Blit(src, dst, std::span<const rhi::ImageBlitRegion>(&blit, 1), /*linear=*/false);
+    }
+
+    // The pass of Resample over `dst_rect` of `dst`; `first`: the image's 1x row of Reduce's destination row 0. False when
+    // it cannot be recorded (nothing was).
+    bool ResamplePass(ResampleKind kind, const rhi::Image& src, rhi::Image& dst, RenderScale scale,
+                      const rhi::Rect& dst_rect, u32 first) {
+        if (!EnsureResamplePipeline()) {
+            return false;
+        }
+        ResampleParams params{};
+        params.map[0] = static_cast<s32>(scale.x.n);
+        params.map[1] = static_cast<s32>(scale.y.n);
+        params.map[2] = static_cast<s32>(kind);
+        params.at[1] = kind == ResampleKind::Reduce ? static_cast<s32>(first) : 0;  // (Enlarge: both images' own rows)
+        const u64 alignment = std::max<u64>(backend_->Caps().uniform_buffer_offset_alignment, 256);
+        rhi::Result<rhi::RingAllocation> alloc = vs_ring_->Map(sizeof(ResampleParams), alignment);
+        if (!alloc.ok()) {
+            return false;
+        }
+        std::memcpy(alloc->data.data(), &params, sizeof(params));
+        vs_ring_->GetBuffer()->Flush(alloc->offset, sizeof(params));
+        if (!vs_ring_->Commit(sizeof(params)).ok()) {
+            return false;
+        }
+        rhi::Result<rhi::BindingSet*> set = screen_arena_->Acquire(ScreenSetDesc());
+        if (!set.ok()) {
+            return false;
+        }
+        rhi::Result<void> bound = (*set)->SetSampledImage(0, src, rhi::ImageView::Sampled);
+        if (bound.ok()) {
+            bound = (*set)->SetUniformBuffer(1, *vs_ring_->GetBuffer(), alloc->offset, sizeof(ResampleParams));
+        }
+        if (!bound.ok()) {
+            return false;
+        }
+        rhi::TargetPassDesc pass;
+        pass.color = &dst;
+        pass.color_load = rhi::LoadOp::Load;
+        pass.area = dst_rect;
+        rec_->BeginTargetPass(pass);
+        rec_->SetPipeline(*resample_pipeline_);
+        rec_->Bind(**set, 0);
+        rhi::Viewport viewport;
+        viewport.width = static_cast<float>(dst.Width());
+        viewport.height = static_cast<float>(dst.Height());
+        viewport.max_depth = 1.0f;
+        rec_->SetViewport(viewport);
+        rec_->SetScissor(dst_rect);
+        rec_->Draw(3);
+        rec_->EndPass();
+        dynamic_applied_ = false;  // another pipeline was bound: the PICA draws' dynamic state is set again
+        return true;
+    }
+
     bool DrawTiles(const std::vector<const Target*>& from, const std::vector<std::vector<rhi::ImageCopyRegion>>& sets,
                    Target& dst) {
         static const bool on = [] {
@@ -3068,7 +3236,7 @@ private:
         if (!on || AbOffFor("tiledraw") || !EnsureTilePipeline()) {
             return false;
         }
-        const u32 n = dst.scale, width = dst.width * n, height = dst.height * n;
+        const u32 width = dst.ImageWidth(), height = dst.ImageHeight();
         const u64 alignment = std::max<u64>(backend_->Caps().uniform_buffer_offset_alignment, 256);
         struct Job {
             rhi::BindingSet* set;
@@ -3146,7 +3314,7 @@ private:
     static std::vector<rhi::ImageCopyRegion> TileRegions(const Target& src, const Target& dst) {
         const u32 tile = 64 * ColorBytesPerPixel(src.format);
         const s64 delta = static_cast<s64>(src.paddr) - static_cast<s64>(dst.paddr);
-        const u32 n = src.scale;
+        const AxisScale x = src.scale.x, y = src.scale.y;  // (dst's too: CanCopyTiles)
         const u32 src_cols = src.width / 8, dst_cols = dst.width / 8;
         const u32 dst_tiles = dst.bytes / tile;
         std::vector<rhi::ImageCopyRegion> regions;
@@ -3162,12 +3330,13 @@ private:
             const u32 sx = i % src_cols, sy = i / src_cols, dx = j % dst_cols, dy = j / dst_cols;
             const u32 run = std::min({src_cols - sx, dst_cols - dx, last_tile - i, dst_tiles - j});
             rhi::ImageCopyRegion region;
-            region.src_x = sx * 8 * n;
-            region.src_y = (src.height - (sy + 1) * 8) * n;  // a target's image holds guest row 0 last
-            region.dst_x = dx * 8 * n;
-            region.dst_y = (dst.height - (dy + 1) * 8) * n;
-            region.width = run * 8 * n;
-            region.height = 8 * n;
+            // (whole tiles: at every scale their edges are whole host pixels, 8 PICA pixels n of them)
+            region.src_x = x.Host(sx * 8);
+            region.src_y = y.Host(src.height - (sy + 1) * 8);  // a target's image holds guest row 0 last
+            region.dst_x = x.Host(dx * 8);
+            region.dst_y = y.Host(dst.height - (dy + 1) * 8);
+            region.width = x.Size(sx * 8, (sx + run) * 8);
+            region.height = y.Size(src.height - (sy + 1) * 8, src.height - sy * 8);
             regions.push_back(region);
             i += run;
         }
@@ -3344,11 +3513,13 @@ private:
     }
     static constexpr size_t kTargetBuffers = 6;  // a screen target's images, more made only for a twin (up to 8)
 
-    static rhi::Rect WholeImage(const Target& t) { return rhi::Rect{0, 0, t.width * t.scale, t.height * t.scale}; }
-    // Guest rows [first, last) of `t` as image pixels (the whole width; guest row 0 is the image's last row).
+    static rhi::Rect WholeImage(const Target& t) { return rhi::Rect{0, 0, t.ImageWidth(), t.ImageHeight()}; }
+    // Guest rows [first, last) of `t` as image pixels (the whole width; guest row 0 is the image's last row): the image's
+    // 1x rows [height - last, height - first), their host rows at its scale.
     static rhi::Rect RowsRect(const Target& t, u32 first, u32 last) {
-        const u32 n = t.scale, lo = std::min(first, t.height), hi = std::min(last, t.height);
-        return rhi::Rect{0, static_cast<s32>((t.height - hi) * n), t.width * n, (hi - std::min(lo, hi)) * n};
+        const u32 lo = std::min(first, t.height), hi = std::min(last, t.height);
+        return rhi::Rect{0, static_cast<s32>(t.scale.y.Host(t.height - hi)), t.ImageWidth(),
+                         t.scale.y.Size(t.height - hi, t.height - std::min(lo, hi))};
     }
     static bool Empty(const rhi::Rect& r) { return r.width == 0 || r.height == 0; }
     static u64 Pixels(const rhi::Rect& r) { return u64{r.width} * r.height; }
@@ -3454,7 +3625,7 @@ private:
 
     // A new shared image for `t`, joined to its images (null: it could not be made).
     TargetBuffer* MakeTargetBuffer(ScreenTarget& s, const Target& t) {
-        rhi::Result<std::shared_ptr<rhi::SharedImage>> made = shared_->Make(t.width * t.scale, t.height * t.scale);
+        rhi::Result<std::shared_ptr<rhi::SharedImage>> made = shared_->Make(t.ImageWidth(), t.ImageHeight());
         if (!made.ok()) {
             if (target_logs_++ < 8) {
                 MH4N_LOG(Warning, kLog, "a shared image for the screen target {:08x}: {}", t.paddr, made.error());
@@ -3631,7 +3802,7 @@ private:
             ++frame_.target_no_spare;
             return nullptr;
         }
-        s.picture_px = u64{width} * height * t.scale * t.scale;
+        s.picture_px = t.scale.Area(width, height);
         ++frame_.target_pictures;
         return s.image;
     }
@@ -3796,7 +3967,7 @@ private:
 
     // The rows the hidden touch screen's snapshot read of `t` the last time (the snapshot after the top screen's, right
     // after this hand-over), if they reach what `from` owes: taken now from `from` (about to be handed over, so still the
-    // renderer's) with the snapshot's own blit (nearest, to 1x), into the target's `pretaken`, which the snapshot adopts
+    // renderer's) with the snapshot's own reduction (to 1x, Resample), into the target's `pretaken`, which the snapshot adopts
     // instead of reading the published image (DrawScaledScreen). The A/B's "pretake" phase: not taken (the snapshot reads
     // the published image from the app's side, as before 4u-native #31; a measurement aid).
     void PretakeSnapshot(Target& t, const TargetBuffer& from, const std::vector<rhi::Rect>& owe) {
@@ -3820,11 +3991,9 @@ private:
             }
             s.pretaken = *made;
         }
-        const u32 n = t.scale;
-        rhi::ImageBlitRegion blit;
-        blit.src = rhi::Rect{0, static_cast<s32>((t.height - s.snap_first - s.snap_rows) * n), t.width * n, s.snap_rows * n};
-        blit.dst = rhi::Rect{0, 0, t.width, s.snap_rows};
-        rec_->Blit(*from.image, *s.pretaken, std::span<const rhi::ImageBlitRegion>(&blit, 1), /*linear=*/false);
+        // (guest rows [snap_first, snap_first + snap_rows): the image's 1x rows from height - snap_first - snap_rows up)
+        Resample(ResampleKind::Reduce, *from.image, *s.pretaken, t.scale,
+                 ImageRows{t.width, t.height - s.snap_first - s.snap_rows, s.snap_rows});
         s.pretaken_of = &from;
         s.pretaken_first = s.snap_first;
         s.pretaken_rows = s.snap_rows;
@@ -3895,9 +4064,9 @@ private:
         }();
         return on;
     }
-    // (the check's other side: `blit` of the published image, taken back from the app's side the old way)
-    void OwedCheckTake(const TargetBuffer& published, const rhi::ImageBlitRegion& blit, const ScaledScreen* entry) {
-        const u32 w = blit.dst.width, h = blit.dst.height;
+    // (the check's other side: `rows` of the published image at `scale`, taken back from the app's side the old way)
+    void OwedCheckTake(const TargetBuffer& published, RenderScale scale, const ImageRows& rows, const ScaledScreen* entry) {
+        const u32 w = rows.width, h = rows.rows;
         if (owed_check_ == nullptr || owed_check_->Width() != w || owed_check_->Height() != h) {
             rhi::ImageDesc desc;
             desc.format = rhi::Format::Rgba8Unorm;
@@ -3910,7 +4079,7 @@ private:
         }
         if (owed_check_ == nullptr) return;
         shared_->AcquireAll(*rec_, *published.shared);
-        rec_->Blit(*published.image, *owed_check_, std::span<const rhi::ImageBlitRegion>(&blit, 1), /*linear=*/false);
+        Resample(ResampleKind::Reduce, *published.image, *owed_check_, scale, rows);
         shared_->ReleaseAll(*rec_, *published.shared);
         owed_check_entry_ = entry;
     }
@@ -4350,7 +4519,8 @@ private:
             FlushRecording();
             const rhi::Result<void> r =
                 backend_->ReadbackToGuest(*s.snapshot, rhi::Rect{0, 0, regs.InputWidth(), s.snapshot_rows},
-                                          ToPicaFormat(s.source_format), std::span<u8>(input.data(), snapshot_bytes), 1);
+                                          ToPicaFormat(s.source_format), std::span<u8>(input.data(), snapshot_bytes),
+                                          RenderScale{});  // (the snapshot is 1x)
             if (!r.ok()) {
                 MH4N_LOG(Error, kLog, "an async screen's source rows: {}", r.error());
             }
@@ -4436,7 +4606,7 @@ private:
         const u32* w = command.words;
         for (const auto& [begin, end] : ranges->reads) {
             for (const auto& t : targets_) {
-                if (t->depth || t->shadow || t->scale <= 1 || t->stale || !t->Overlaps(begin, end)) {
+                if (t->depth || t->shadow || t->scale.IsOne() || t->stale || !t->Overlaps(begin, end)) {
                     continue;
                 }
                 const u32 tile_row = TileRowBytes(*t);
@@ -4470,7 +4640,7 @@ private:
         const u32 bytes = static_cast<u32>(texture::EncodedBytes(ref.format, ref.width, ref.height));
         const u32 begin = ref.paddr, end = static_cast<u32>(std::min<u64>(u64{ref.paddr} + bytes, 0xFFFFFFFFull));
         for (const auto& t : targets_) {
-            if (t->shadow || t->scale <= 1 || !t->Overlaps(begin, end)) {
+            if (t->shadow || t->scale.IsOne() || !t->Overlaps(begin, end)) {
                 continue;
             }
             std::string why;
@@ -4564,6 +4734,17 @@ private:
             return NoteUnscaledScreen(input, stale ? "its render target is older than guest memory" : "no render target holds it",
                                       stale_target);
         }
+        // The transfer's input rows [first_row, first_row + height) are the source image's 1x rows [top_row - height,
+        // top_row), top_row = source->height - first_row (guest row 0 last): its host rows [y.Host(top_row - height),
+        // y.Host(top_row)). The picture is those host rows across; at a fraction they may be one more or one fewer than
+        // the y.Host(height) of the screen's size (the display's, and the 1x picture enlarged): such a transfer is shown
+        // from memory. (Never at a whole scale, nor with MH4U's screens: their rows and first rows are whole tiles, whose
+        // edges are whole host pixels.)
+        const u32 top_row = source->height - first_row;
+        const u32 picture_rows = scale_.y.Size(top_row - height, top_row);
+        if (picture_rows != scale_.y.Host(height)) {
+            return NoteUnscaledScreen(input, "its rows' host pixels at the scale are not the screen's");
+        }
         // the rows a snapshot holds: those the blitter's window has in the source, in whole rows of tiles
         const u32 snapshot_rows = std::min<u32>((source->height - first_row) / 8 * 8, (regs.InputHeight() + 7) / 8 * 8);
         if (snapshot && snapshot_rows < height) {
@@ -4598,9 +4779,12 @@ private:
             }
             entry->address = output;
         }
-        const u32 n = scale_;
-        const u32 image_width = height * n;  // upright: the framebuffer's rows across
-        const u32 image_height = width * n;
+        const u32 image_width = picture_rows;  // upright: the framebuffer's rows across (y.Host(height))
+        const u32 image_height = scale_.x.Host(width);
+        // the mapping kScreenFragmentGlsl and present::TargetLayout take: the host pixels of the framebuffer's column 0
+        // (the display's one-pixel shift moves them), the top host row of the transfer's input row 0
+        const u32 first_column = scale_.x.Host(1);
+        const s32 first_host_row = static_cast<s32>(scale_.y.Host(top_row)) - 1;
         // Shared screens: the picture goes into a free buffer of the pool, and nothing is read back; else into the
         // entry's own image, copied for the host.
         // The hidden touch screen's picture is not drawn: nobody shows it (DisplayMemGpu does not build that screen while
@@ -4678,11 +4862,11 @@ private:
                                image_height, direct != nullptr ? " (the target's image itself)" : "");
         if (upright) {
             ScreenParams params{};
-            params.map[0] = static_cast<s32>(n);
-            params.map[1] = static_cast<s32>(width * n);
-            params.map[2] = static_cast<s32>(height * n);
+            params.map[0] = static_cast<s32>(first_column);
+            params.map[1] = static_cast<s32>(image_height);
+            params.map[2] = static_cast<s32>(image_width);
             params.map[3] = regs.FlipVertically() ? 1 : 0;
-            params.first[0] = static_cast<s32>(source->height * n) - 1 - static_cast<s32>(first_row * n);
+            params.first[0] = first_host_row;
             const std::array<u32, 3> bits_in = TransferBits(in_format);
             const std::array<u32, 3> bits_out = TransferBits(out_format);
             for (int c = 0; c < 3; ++c) {
@@ -4752,19 +4936,16 @@ private:
             }
         }
         if (snapshot) {
-            // The source rows the transfer reads, at 1x (a nearest blit: the sample a write-back takes), in a target's row
-            // order: guest rows [first_row, first_row + snapshot_rows) are the source image's rows
-            // [(height - first_row - snapshot_rows) N, (height - first_row) N).
-            rhi::ImageBlitRegion blit;
-            blit.src = rhi::Rect{0, static_cast<s32>((source->height - first_row - snapshot_rows) * n), source->width * n,
-                                 snapshot_rows * n};
-            blit.dst = rhi::Rect{0, 0, source->width, snapshot_rows};
+            // The source rows the transfer reads, at 1x (Resample's Reduce: the pixel a write-back takes), in a target's
+            // row order: guest rows [first_row, first_row + snapshot_rows) are the source image's 1x rows
+            // [height - first_row - snapshot_rows, height - first_row).
+            const ImageRows rows{source->width, source->height - first_row - snapshot_rows, snapshot_rows};
             ScreenTarget* const st = source->screen.get();
             const bool adopt = read_from != nullptr && st->pretaken != nullptr && st->pretaken_of == read_from &&
                                st->pretaken_first == first_row && st->pretaken_rows == snapshot_rows;
             if (adopt) {
-                // (taken at the hand-over, the same blit of the same image: the entry's image becomes the next one taken
-                // ahead)
+                // (taken at the hand-over, the same reduction of the same image: the entry's image becomes the next one
+                // taken ahead)
                 if (entry->snapshot != nullptr && entry->snapshot->Width() == source->width &&
                     entry->snapshot->Height() == snapshot_rows) {
                     std::swap(entry->snapshot, st->pretaken);
@@ -4777,7 +4958,7 @@ private:
                 st->pretaken_of = nullptr;
                 ++frame_.target_owed_pretaken;
                 if (OwedCheck() && read_from->released && owed_checks_++ % 30 == 0) {
-                    OwedCheckTake(*read_from, blit, entry);
+                    OwedCheckTake(*read_from, source->scale, rows, entry);
                 }
             } else {
                 if (entry->snapshot == nullptr || entry->snapshot->Width() != source->width ||
@@ -4800,22 +4981,22 @@ private:
                     entry->snapshot = *made;
                 }
                 // (the image is the renderer's: the target's own, or a published one not yet handed over; else the
-                // published image taken back from the app's side for the blit: rows not taken ahead, or the A/B's
+                // published image taken back from the app's side for the reduction: rows not taken ahead, or the A/B's
                 // "pretake" phase, as before 4u-native #31)
                 const bool back = read_from != nullptr && read_from->released;
                 if (back) {
                     shared_->AcquireAll(*rec_, *read_from->shared);
                     ++frame_.target_owed_taken_back;
                 }
-                rec_->Blit(read_from != nullptr ? *read_from->image : *source->image, *entry->snapshot,
-                           std::span<const rhi::ImageBlitRegion>(&blit, 1), /*linear=*/false);
+                Resample(ResampleKind::Reduce, read_from != nullptr ? *read_from->image : *source->image, *entry->snapshot,
+                         source->scale, rows);
                 if (back) shared_->ReleaseAll(*rec_, *read_from->shared);
                 // (MH4N_OWED_CHECK on a hand-over that copied the box instead of owing it: the snapshot of the target's
                 // own image against the published one it was copied from)
                 if (OwedCheck() && read_from == nullptr && !picture && st != nullptr && st->box_from != nullptr &&
                     st->box_from->released && st->box_from->holders->load(std::memory_order_acquire) > 0 &&
                     owed_checks_++ % 30 == 0) {
-                    OwedCheckTake(*st->box_from, blit, entry);
+                    OwedCheckTake(*st->box_from, source->scale, rows, entry);
                 }
             }
             entry->snapshot_rows = snapshot_rows;
@@ -4863,11 +5044,11 @@ private:
             // the target's image, as it is (handed to the app before it is written again: Detach), with the mapping the
             // upright copy's shader takes (kScreenFragmentGlsl)
             present::TargetLayout layout;
-            layout.scale = n;
-            layout.row_pixels = width * n;
-            layout.rows = height * n;
+            layout.scale = first_column;
+            layout.row_pixels = image_height;
+            layout.rows = image_width;
             layout.flip = regs.FlipVertically();
-            layout.first = static_cast<s32>(source->height * n) - 1 - static_cast<s32>(first_row * n);
+            layout.first = first_host_row;
             for (int c = 0; c < 3; ++c) {
                 layout.bits_in[c] = static_cast<u8>(TransferBits(in_format)[c]);
                 layout.bits_out[c] = static_cast<u8>(TransferBits(out_format)[c]);
@@ -5705,8 +5886,8 @@ private:
         if (found->twin == nullptr) {
             rhi::ImageDesc desc;
             desc.format = rhi::Format::Rgba8Unorm;
-            desc.width = found->width * found->scale;
-            desc.height = found->height * found->scale;
+            desc.width = found->ImageWidth();
+            desc.height = found->ImageHeight();
             desc.name = "pica colour buffer (twin)";
             rhi::Result<std::shared_ptr<rhi::Image>> twin = backend_->CreateImage(desc);
             if (!twin.ok()) {
@@ -5725,14 +5906,14 @@ private:
             return found->image.get();
         }
         if (!found->twin_rows.empty()) {
-            const u32 n = found->scale;
             std::vector<rhi::ImageCopyRegion> regions;
             std::string rows;
             for (const auto& [first, last] : found->twin_rows) {
+                const rhi::Rect r = RowsRect(*found, first, last);  // (guest row 0 last)
                 rhi::ImageCopyRegion region;
-                region.src_y = region.dst_y = (found->height - std::min(last, found->height)) * n;  // guest row 0 last
-                region.width = found->width * n;
-                region.height = (std::min(last, found->height) - first) * n;
+                region.src_y = region.dst_y = static_cast<u32>(r.y);
+                region.width = r.width;
+                region.height = r.height;
                 regions.push_back(region);
                 if (trace_.active) rows += fmt::format(" {}-{}", first, last);
             }
@@ -5760,7 +5941,7 @@ private:
         const fragment::Needs* needs = nullptr;
         const rhi::FixedFunctionState* ff = nullptr;
         const DrawGeometry* geometry = nullptr;
-        u32 scale = 1;
+        RenderScale scale{};
     };
     struct PingPong {
         Target* target = nullptr;  // the target whose twin the draw draws into
@@ -5807,8 +5988,8 @@ private:
             return std::nullopt;
         }
         const rhi::Rect box = s.geometry->scissor;
-        if (box.width == 0 || box.height == 0 || box.x < 0 || box.y < 0 || box.x + box.width > t.width * t.scale ||
-            box.y + box.height > t.height * t.scale) {
+        if (box.width == 0 || box.height == 0 || box.x < 0 || box.y < 0 || box.x + box.width > t.ImageWidth() ||
+            box.y + box.height > t.ImageHeight()) {
             return std::nullopt;
         }
         // the two triangles: a list of six vertices, or a strip or a fan of four
@@ -5930,11 +6111,12 @@ private:
         if (lo < 0.0f || hi > 1.0f) {
             return std::nullopt;
         }
-        const s64 n = t.scale, image_rows = s64{t.height} * n;
+        const s64 image_rows = t.ImageHeight();
         const s64 r0 = std::clamp<s64>(static_cast<s64>(std::floor(lo * static_cast<float>(image_rows))) - 2, 0, image_rows - 1);
         const s64 r1 = std::clamp<s64>(static_cast<s64>(std::ceil(hi * static_cast<float>(image_rows))) + 2, 0, image_rows - 1);
-        // image row r is guest row height - 1 - r / n (guest row 0 last)
-        const u32 g0 = static_cast<u32>(s64{t.height} - 1 - r1 / n), g1 = static_cast<u32>(s64{t.height} - 1 - r0 / n);
+        // host row r lies in the image's 1x row Guest(r), guest row height - 1 - Guest(r) (guest row 0 last)
+        const AxisScale y = t.scale.y;
+        const u32 g0 = t.height - 1 - y.Guest(static_cast<u32>(r1)), g1 = t.height - 1 - y.Guest(static_cast<u32>(r0));
         return std::pair<u32, u32>{g0 / 8 * 8, std::min(t.height, (g1 + 8) / 8 * 8)};
     }
 
@@ -6107,7 +6289,8 @@ private:
     void PreparePingPong() {
         Target& t = *pingpong_.target;
         const rhi::Rect& box = pingpong_.box;
-        const u32 n = t.scale, w = t.width * n;
+        const AxisScale y = t.scale.y;
+        const u32 w = t.ImageWidth();
         const s32 bx0 = box.x, bx1 = box.x + static_cast<s32>(box.width), by0 = box.y, by1 = box.y + static_cast<s32>(box.height);
         std::vector<rhi::ImageCopyRegion> regions;
         auto add = [&](s32 x0, s32 y0, s32 x1, s32 y1) {
@@ -6142,7 +6325,7 @@ private:
                 }
                 const u32 tile_row = TileRowBytes(t);
                 auto lazy_row = [&](u32 g) {  // the row of tiles that starts at guest row g
-                    const s32 y0 = static_cast<s32>((t.height - g - 8) * n), y1 = static_cast<s32>((t.height - g) * n);
+                    const s32 y0 = static_cast<s32>(y.Host(t.height - g - 8)), y1 = static_cast<s32>(y.Host(t.height - g));
                     if (y0 < by1 && by0 < y1) return false;  // (the box's rows)
                     if (t.gpu_dirty && t.dirty_first < g + 8 && g < t.dirty_last) return false;  // (its own drawing)
                     const u64 begin = u64{t.paddr} + u64{g / 8} * tile_row, end = begin + tile_row;
@@ -6177,8 +6360,8 @@ private:
         for (const auto& [range, right] : spans) {
             const auto [first, last] = range;
             const s32 xr = narrow ? right : static_cast<s32>(w);
-            const s32 ya = static_cast<s32>((t.height - std::min(last, t.height)) * n);  // guest row 0 last
-            const s32 yb = static_cast<s32>((t.height - std::min(first, t.height)) * n);
+            const s32 ya = static_cast<s32>(y.Host(t.height - std::min(last, t.height)));  // guest row 0 last
+            const s32 yb = static_cast<s32>(y.Host(t.height - std::min(first, t.height)));
             add(0, ya, xr, std::min(yb, by0));                                      // above the box
             add(0, std::max(ya, by1), xr, yb);                                      // below it
             add(0, std::max(ya, by0), std::min(bx0, xr), std::min(yb, by1));        // beside it
@@ -6186,7 +6369,7 @@ private:
         }
         u64 pixels = 0, lazy_px = 0;
         for (const rhi::ImageCopyRegion& r : regions) pixels += u64{r.width} * r.height;
-        for (const auto& [a, b] : pingpong_.lazy) lazy_px += u64{b - a} * n * w;
+        for (const auto& [a, b] : pingpong_.lazy) lazy_px += u64{y.Size(t.height - b, t.height - a)} * w;
         frame_.pingpong_lazy_px += lazy_px;
         TraceEventF("pingpong {:08x} {}x{} box {},{} {}x{} copied {} px{}", t.paddr, t.width, t.height, box.x, box.y,
                                box.width, box.height, pixels, lazy_px != 0 ? fmt::format(", left to other targets' tiles {} px", lazy_px) : "");
@@ -6489,7 +6672,7 @@ private:
                                                                           : nullptr;
         const bool game_texture = image == nullptr;  // (decoded from guest memory: the only kind PS1 style pixelates)
         if (image == nullptr) {
-            if (ScaleLogLimit() != 0 && scale_ > 1) {
+            if (ScaleLogLimit() != 0 && !scale_.IsOne()) {
                 for (const texture::TextureRef* f : faces) ScaleLogTexture(*f);
             }
             // (mipmaps, SetMipmaps) the levels the unit's lod word says, as many as are whole tiles: a 2D texture's or each
@@ -6722,7 +6905,7 @@ private:
             into_shadow_map |= t.shadow && !t.depth;
             into_known_shadow_map |= t.shadow && !t.depth && t.width == width && t.height == height;
         });
-        const u32 draw_scale = into_shadow_map ? 1 : scale_;
+        const RenderScale draw_scale = into_shadow_map ? RenderScale{} : scale_;
         const DrawGeometry geometry = MakeGeometry(state, width, height, flipped, draw_scale);
 
         bool runner_saw = false;
@@ -7269,7 +7452,7 @@ private:
             depth->clear_pending = false;
         }
         desc.target.area = PassArea(color != nullptr && !shadow_write ? color : nullptr, depth, geometry.scissor,
-                                    width * draw_scale, height * draw_scale);
+                                    draw_scale.x.Host(width), draw_scale.y.Host(height));
         if (LearnedPassAreas() && !shadow_write && desc.target.depth_load != rhi::LoadOp::Clear) {
             // (a pass that clears the depth it owes keeps the whole box drawn so far: its clear must reach every pixel)
             desc.target.area = PassAreaLearned(color, depth, desc, geometry.scissor, desc.target.area);
@@ -7467,8 +7650,9 @@ private:
                 told = true;
                 MH4N_LOG(Warning, kLog, "pass area {},{} {}x{} outside the {}x{} image (colour box {}x{} at {}x, depth box {}x{} at {}x)",
                          area.x, area.y, area.width, area.height, image_width, image_height,
-                         color ? color->area.width : 0u, color ? color->area.height : 0u, color ? color->scale : 0u,
-                         depth ? depth->area.width : 0u, depth ? depth->area.height : 0u, depth ? depth->scale : 0u);
+                         color ? color->area.width : 0u, color ? color->area.height : 0u,
+                         color ? RenderScaleText(color->scale) : std::string("0"), depth ? depth->area.width : 0u,
+                         depth ? depth->area.height : 0u, depth ? RenderScaleText(depth->scale) : std::string("0"));
             }
             const s32 x0 = std::clamp<s32>(area.x, 0, static_cast<s32>(image_width));
             const s32 y0 = std::clamp<s32>(area.y, 0, static_cast<s32>(image_height));
@@ -8820,7 +9004,7 @@ private:
         front_->Recycle(std::move(o));
     }
     const fragment::FeatureRegistry* registry_;
-    const u32 scale_;  // the internal resolution, 1 to kMaxScale
+    const RenderScale scale_;  // the internal resolution (render_scale.h), each axis 1x to 10x
     const bool async_;  // --async-screens
     bool skip_blit_ = false;  // the next display transfer the engine runs is not blitted (TryAsyncTransfer)
     WritebackCause writeback_cause_ = WritebackCause::Other;
@@ -9014,6 +9198,10 @@ private:
     std::shared_ptr<rhi::Pipeline> tile_pipeline_;  // DrawTiles (gpu4)
     std::vector<u32> tile_vs_, tile_fs_;
     bool tile_pipeline_failed_ = false;
+    std::shared_ptr<rhi::Pipeline> resample_pipeline_;  // Resample
+    std::vector<u32> resample_fs_;
+    bool resample_pipeline_failed_ = false;
+    u32 resample_blits_ = 0;  // (Resample's blits in its place, logged once)
     u32 screen_fallback_logs_ = 0;
     u32 stale_screen_logs_ = 0;  // (NoteUnscaledScreen: a stale target's, apart)
     // MH4N_SCALE_LOG: what marks targets stale now (StaleWhy), each event's last game frame, the lines written
@@ -9279,13 +9467,13 @@ private:
     // pass (a quad: 6 vertices at most) or a large mesh (300 or more: the sky, the ground, a wall, a monster). Left out,
     // such a draw was a black flash or a hole in the picture; a small one (a spark, a particle, a small prop) missing for a
     // frame shows less than the picture held for one: at 30 FPS one held picture is a 66 ms gap, two are 100 ms.
-    static bool BigDraw(const pica::DrawCall& draw, const DrawGeometry& g, u32 width, u32 height, u32 scale) {
+    static bool BigDraw(const pica::DrawCall& draw, const DrawGeometry& g, u32 width, u32 height, RenderScale scale) {
         const s64 x0 = std::max<s64>(static_cast<s64>(g.viewport.x), g.scissor.x);
         const s64 y0 = std::max<s64>(static_cast<s64>(g.viewport.y), g.scissor.y);
         const s64 x1 = std::min<s64>(static_cast<s64>(g.viewport.x + g.viewport.width), s64{g.scissor.x} + g.scissor.width);
         const s64 y1 = std::min<s64>(static_cast<s64>(g.viewport.y + g.viewport.height), s64{g.scissor.y} + g.scissor.height);
         const s64 area = std::max<s64>(0, x1 - x0) * std::max<s64>(0, y1 - y0);
-        const s64 whole = s64{width} * height * scale * scale;
+        const s64 whole = static_cast<s64>(scale.Area(width, height));
         if (whole <= 0 || area * 4 < whole) {
             return false;
         }
@@ -9412,12 +9600,12 @@ std::unique_ptr<NativeGpu> MakeNativeGpu(Host& host, const NativeOptions& option
 
 MH4N_OPTION("capture-player", "--force-ubershader", "",
             "--gpu native: every draw takes the ubershader (with the GPU time per frame, the forced-ubershader timing of D5)");
-MH4N_OPTION("runner", "--scale", "N",
-            "--gpu native-display: the internal resolution, 1 (the 3DS's, the default) to 10 times it; the screens are published "
-            "at N times their size");
-MH4N_OPTION("capture-player", "--scale", "N",
-            "--gpu native: render at N times the PICA's resolution (1 to 10, default 1); guest memory, and so what is judged, "
-            "stays 1x (downscaled)");
+MH4N_OPTION("runner", "--scale", "N|ACROSSxDOWN",
+            "--gpu native-display: the internal resolution, 1 (the 3DS's, the default) to 10 times it on each axis, in "
+            "eighths (4.5; 6x4.5: 6 across, 4.5 down); the screens are published at that size");
+MH4N_OPTION("capture-player", "--scale", "N|ACROSSxDOWN",
+            "--gpu native: render at that scale of the PICA's resolution (1 to 10 on each axis, in eighths: 4.5, 6x4.5; "
+            "default 1); guest memory, and so what is judged, stays 1x (downscaled)");
 MH4N_OPTION("runner", "--target-textures", "on|off",
             "--gpu native-display: a texture that is exactly a render target samples the target's image (on, the default), "
             "or is written back and decoded from guest memory (off)");
@@ -9495,17 +9683,24 @@ MH4N_REGISTER(GpuFactory, "native", [](Host& host, const Options& options) -> st
     } else if (target_textures != "on" && target_textures != "1" && target_textures != "true" && target_textures != "yes") {
         MH4N_LOG(Error, kLog, "--target-textures {}: on or off; on is used", target_textures);
     }
-    u64 scale = 1;
-    try {
-        scale = options.GetUInt("--scale", 1);
-    } catch (const OptionError& e) {
-        MH4N_LOG(Error, kLog, "--scale: {}", e.what());
+    const std::string scale_text = options.GetString("--scale", "1");
+    if (const std::optional<RenderScale> scale = ParseRenderScale(scale_text)) {
+        native.scale = *scale;
+    } else {
+        // (a whole number outside the range is kept to it, as before the fractions; anything else is 1x)
+        u64 times = 1;
+        try {
+            times = options.GetUInt("--scale", 1);
+        } catch (const OptionError&) {
+            MH4N_LOG(Error, kLog, "--scale {}: not a scale (N, 4.5, 6x4.5): 1 is used", scale_text);
+        }
+        const u64 kept = std::clamp<u64>(times, kScaleEighthsMin / 8, kScaleEighthsMax / 8);
+        if (kept != 1 || times == 0) {
+            MH4N_LOG(Error, kLog, "--scale {} is outside {} to {}: {} is used", scale_text, kScaleEighthsMin / 8,
+                     kScaleEighthsMax / 8, kept);
+        }
+        native.scale = RenderScale::Whole(static_cast<u32>(kept));
     }
-    if (scale < 1 || scale > kMaxScale) {
-        MH4N_LOG(Error, kLog, "--scale {} is outside 1 to {}: {} is used", scale, kMaxScale, std::clamp<u64>(scale, 1, kMaxScale));
-        scale = std::clamp<u64>(scale, 1, kMaxScale);
-    }
-    native.scale = static_cast<u32>(scale);
     native.lighting_fixup = options.GetString("--lighting-fixup", "auto");
     return MakeNativeGpu(host, native);
 });
