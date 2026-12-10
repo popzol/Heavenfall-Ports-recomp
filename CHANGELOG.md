@@ -11,7 +11,7 @@
 - Heavenfall Beta Installer sets it up: your game and its update, your HD texture pack and, if you want, your save.
 - At each start it updates itself and Heavenfall, then builds the game's code by itself; offline, it plays what it has.
 - With NVIDIA cards the picture reaches the window without a copy: No limit and high limits run fast.
-- 3D resolution at 100 % now matches your screen's pixels in any shape: less work for your graphics card.
+- Exact 3D resolution, in Graphics & Audio, can match the 3D picture to your screen's pixels: less work for your graphics card.
 - After an update, or a new HUD size or Single Screen, the game's code builds again only for what changed.
 - Heavenfall's own HD pictures follow each update: the item wheel, damage numbers and marks stay sharp with your pack.
 - Settings has Heavenfall's page as on Android: HUD size (down to 50 %), Single Screen, cheats and Mod Settings.
@@ -34,7 +34,7 @@
 - The European game with its 1.1 update plays too; a folder of the other region takes your save along.
 - HUD size goes down to 50 %, and Heavenfall's Mod Settings has Autotarget again.
 - With an HD texture pack, Heavenfall's item wheel, damage numbers and marks are sharp too.
-- 3D resolution at 100 % now matches your phone's screen in any shape, with no pixels to spare.
+- Exact 3D resolution, in Graphics & Audio, can match the 3D picture to your phone's screen in any shape.
 - A new install's first session already follows Heavenfall's page, such as Skip the prologue.
 - Hubs: the American and the European game play together in one list.
 - Import save offers the save the other region's game kept; Import DLC quests takes back its own copies.
@@ -907,7 +907,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Heavenfall Beta Installer lo prepara: tu juego y su actualización, tu pack de texturas HD y, si quieres, tu partida.
 - En cada inicio se actualiza a sí mismo y a Heavenfall, y construye el código del juego solo; sin internet, juega lo que tiene.
 - Con tarjetas NVIDIA la imagen llega a la ventana sin copias: Sin límite y los límites altos van rápidos.
-- La resolución 3D al 100 % ahora iguala los píxeles de tu pantalla en cualquier proporción: menos trabajo para la gráfica.
+- Resolución 3D exacta, en Gráficos y audio, puede igualar la imagen 3D a los píxeles de tu pantalla: menos trabajo para la gráfica.
 - Tras una actualización, o un nuevo tamaño del HUD o la pantalla única, el código del juego se construye solo para lo que cambió.
 - Las imágenes HD propias de Heavenfall siguen cada actualización: la rueda, los números de daño y las marcas, nítidos con tu pack.
 - Los ajustes tienen la página de Heavenfall como en Android: tamaño del HUD (hasta el 50 %), pantalla única, trucos y Mod Settings.
@@ -930,7 +930,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - También se juega el juego europeo con su actualización 1.1; una carpeta de la otra región se lleva tu partida.
 - El tamaño del HUD baja hasta el 50 %, y los Mod Settings de Heavenfall vuelven a tener Autotarget.
 - Con un pack de texturas HD, la rueda, los números de daño y las marcas de Heavenfall también se ven nítidos.
-- La resolución 3D al 100 % ahora iguala la pantalla de tu teléfono en cualquier proporción, sin píxeles de más.
+- Resolución 3D exacta, en Gráficos y audio, puede igualar la imagen 3D a la pantalla de tu teléfono en cualquier proporción.
 - La primera sesión de una instalación nueva ya sigue la página de Heavenfall, como Saltar el prólogo.
 - Hubs: el juego americano y el europeo juegan juntos en una sola lista.
 - Importar partida ofrece la partida que guardó el juego de la otra región; Importar misiones DLC recupera sus propias copias.

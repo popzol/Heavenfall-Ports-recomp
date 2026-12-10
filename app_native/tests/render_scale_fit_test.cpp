@@ -1,4 +1,5 @@
-// Host tests of render_scale_fit.h (the 3D resolution fitted to the top screen as it is shown, on every screen shape):
+// Host tests of render_scale_fit.h (the 3D resolution fitted to the top screen as it is shown, on every screen shape, and
+// the whole multiples as the app comes):
 // plain C++17, no framework. Build and run: app_native/tests/run_tests.sh
 #include <cstdio>
 
@@ -140,6 +141,25 @@ static void picture_widths() {
     CHECK(render_picture_width(6.0f, true) == 1024);
 }
 
+// Exact 3D resolution off (as the app comes): the whole multiples of the app before it, from the screen's lines (5:3
+// at most), either way round: a 1080-line screen stays at 5x, not 4.5x.
+static void whole_multiples_when_not_exact() {
+    CHECK(render_scale_whole(1920, 1080, 100) == RenderScale::Whole(5));
+    CHECK(render_scale_whole(1080, 1920, 100) == RenderScale::Whole(5));
+    CHECK(render_scale_whole(1280, 720, 100) == RenderScale::Whole(3));
+    CHECK(render_scale_whole(2560, 1440, 100) == RenderScale::Whole(6));
+    CHECK(render_scale_whole(3840, 2160, 100) == RenderScale::Whole(9));
+    CHECK(render_scale_whole(2400, 1080, 100) == RenderScale::Whole(5));  // (a stretched phone: one scale, 5x)
+    CHECK(render_scale_whole(1024, 768, 100) == RenderScale::Whole(3));   // (4:3: 614 lines of 5:3 shown, 2.56x up)
+    CHECK(render_scale_whole(1920, 1080, 75) == RenderScale::Whole(3));
+    CHECK(render_scale_whole(1920, 1080, 50) == RenderScale::Whole(2));
+    CHECK(render_scale_whole(1920, 1080, 0).IsOne());
+    CHECK(render_scale_whole(0, 0, 100).IsOne());
+    CHECK(render_scale_whole(7680, 4320, 100) == RenderScale::Whole(10));  // (the renderer's 10x at most)
+    for (int h = 240; h <= 4320; h += 7)  // (always whole, the same on both axes)
+        for (int p : {100, 75, 50, 33}) CHECK(render_scale_whole(h * 2, h, p).IsWhole());
+}
+
 int main() {
     a_1080_screen_is_drawn_at_4_5();
     a_stretched_phone_gets_each_axis_its_own();
@@ -148,6 +168,7 @@ int main() {
     percents_at_1080();
     bounds_per_axis();
     picture_widths();
+    whole_multiples_when_not_exact();
     std::printf("render_scale_fit_test: %d failure(s)\n", failures);
     return failures;
 }

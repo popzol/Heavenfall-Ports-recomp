@@ -291,6 +291,12 @@ unsigned app_settings_version() {
 namespace {
 std::atomic<float> g_shown_w{0}, g_shown_h{0};
 std::atomic<int> g_picture_w{400};
+std::atomic<int> g_window_w{0}, g_window_h{0};
+}
+
+void app_set_window_size(int w, int h) {
+    g_window_w = w;
+    g_window_h = h;
 }
 
 void app_set_top_shown(float shown_w, float shown_h, int picture_w) {
@@ -299,13 +305,17 @@ void app_set_top_shown(float shown_w, float shown_h, int picture_w) {
     g_picture_w = picture_w > 0 ? picture_w : 400;
 }
 
-mh4n::RenderScale render_scale_times(int percent) {
+bool app_render_scale_fit() { return app_setting_bool("Graphics", "RenderScaleFit", false); }
+
+mh4n::RenderScale render_scale_times(int percent, bool fit) {
+    if (!fit) return render_scale_whole(g_window_w.load(), g_window_h.load(), percent);
     return render_scale_fit(g_shown_w.load(), g_shown_h.load(), g_picture_w.load(), percent);
 }
 
-mh4n::RenderScale render_scale_used(int percent, bool adreno_fix) {
+mh4n::RenderScale render_scale_used(int percent, bool fit, bool adreno_fix) {
     // (no more than this GPU can draw at: first_run.h gpu_scale_limit)
-    return render_scale_bound(adreno_fix_scale(render_scale_times(percent), adreno_fix), mh4n::kScaleEighthsMin, gpu_scale_limit());
+    return render_scale_bound(adreno_fix_scale(render_scale_times(percent, fit), adreno_fix), mh4n::kScaleEighthsMin,
+                              gpu_scale_limit());
 }
 
 bool app_adreno_fix() { return !same(app_setting("Graphics", "AdrenoFix", "auto"), "off"); }

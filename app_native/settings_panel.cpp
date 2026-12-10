@@ -260,6 +260,7 @@ struct Draft {
     bool text_outline = false;  // (1.0.2, GU#243) [Graphics] TextOutline: a dark outline round the game's letters (app_live)
     bool fast_top = false;    // (1.0.2) [Graphics] FastTopScreen: the top screen scaled by the GPU's filter (shared_screens.h)
     bool adreno_fix = true;  // [Graphics] AdrenoFix: auto (first_run.h adreno_fix_applies; its row shows only there)
+    bool scale_fit = false;  // [Graphics] RenderScaleFit: Exact 3D resolution (app_settings.h render_scale_times), off as it comes
     bool screen_shown = true;
     int layout = 0, corner = 0, size = 42, opacity = 100;
     int layout_before = 0;  // (1.0.2) with layout 3 (on the second display): the layout before it, while there is none
@@ -380,7 +381,7 @@ Draft defaults() {
     d.fps = "60", d.widescreen = "match", d.hud_edges = "1", d.hud_size = "100";
     d.single_screen = kSingleScreenDefault;
     d.bloom = d.motion_blur = d.depth_of_field = d.radial_blur = d.haze = "on";
-    d.dither = !render_scale_used(d.scale, d.adreno_fix).IsOne() ? "off" : "on";  // (a grid above 1x)
+    d.dither = !render_scale_used(d.scale, d.scale_fit, d.adreno_fix).IsOne() ? "off" : "on";  // (a grid above 1x)
 #ifndef __ANDROID__  // heavenfall: the PC with Heavenfall's mod starts sharp, as its emulator build: no glow, no far blur, no dither
     if (Port::Yield::On()) d.bloom = d.depth_of_field = d.dither = "off";  // (first_run.cpp writes the same keys; Reset puts them back)
 #endif
@@ -1090,7 +1091,8 @@ Draft load() {
     d.bow_aim = game_option_get("bow_aim", f.bow_aim);
     d.scale = std::clamp(app_setting_int("Graphics", "RenderScale", kRenderScaleDefault), 0, 100);
     d.adreno_fix = app_adreno_fix();
-    d.dither = game_option_get("dither", !render_scale_used(d.scale, d.adreno_fix).IsOne() ? "off" : "on");  // (android_main.cpp)
+    d.scale_fit = app_render_scale_fit();
+    d.dither = game_option_get("dither", !render_scale_used(d.scale, d.scale_fit, d.adreno_fix).IsOne() ? "off" : "on");  // (android_main.cpp)
     d.low_end = app_low_end_level(app_setting("Graphics", "LowEnd", "off"));
     d.stats = app_setting_bool("Graphics", "FpsCounter", false);
     d.shadows = app_setting_bool("Graphics", "Shadows", true);
@@ -1245,7 +1247,7 @@ bool dirty() { return !(s.draft == s.saved); }
 bool hf_run_time_differs(const hfopt::Options& a, const hfopt::Options& b) { return hfopt::run_time_differs(a, b); }
 // What needs the game to start again: the widescreen, the 3D resolution, the GPU driver, the mods
 bool cold_differs(const Draft& a, const Draft& b) {
-    return a.widescreen != b.widescreen || a.scale != b.scale || a.driver != b.driver || a.mods != b.mods ||
+    return a.widescreen != b.widescreen || a.scale != b.scale || a.scale_fit != b.scale_fit || a.driver != b.driver || a.mods != b.mods ||
            hf_run_time_differs(a.hf, b.hf);  // heavenfall (A16)
 }
 
@@ -1342,6 +1344,7 @@ bool save() {
     static const char* const LOW_END_KEYS[] = {"off", "on", "toaster", "brick"};
     app_setting_set_int("Graphics", "RenderScale", d.scale);
     if (d.adreno_fix != o.adreno_fix) app_setting_set("Graphics", "AdrenoFix", d.adreno_fix ? "auto" : "off");
+    if (d.scale_fit != o.scale_fit) app_setting_set("Graphics", "RenderScaleFit", d.scale_fit ? "on" : "off");
     app_setting_set("Graphics", "LowEnd", LOW_END_KEYS[std::clamp(d.low_end, 0, 3)]);
     app_setting_set("Graphics", "FpsCounter", d.stats ? "on" : "off");
     app_setting_set("Graphics", "Shadows", d.shadows ? "on" : "off");
@@ -4009,20 +4012,25 @@ void rows_graphics_30(std::vector<Row>& r) {
         if (kPercents[i] == c.scale) pick = i;
     std::vector<std::string> names;
     for (int p : kPercents)
-        names.push_back(p == 0 ? tr("3DS (1x)") : std::to_string(p) + "% (" + render_scale_label(render_scale_times(p), spanish()) + ")");
+        names.push_back(p == 0 ? tr("3DS (1x)") : std::to_string(p) + "% (" + render_scale_label(render_scale_times(p, c.scale_fit), spanish()) + ")");
     add_choice(r, "scale", "3D resolution", pick, names, [](int v) { s.draft.scale = kPercents[v]; }, "RenderScale");
-    if (pick < 0) r.back().value = std::to_string(c.scale) + "% (" + render_scale_label(render_scale_times(c.scale), spanish()) + ")";
+    if (pick < 0) r.back().value = std::to_string(c.scale) + "% (" + render_scale_label(render_scale_times(c.scale, c.scale_fit), spanish()) + ")";
     r.back().cold = true;
     // the Adreno fix (first_run.h; its row in Advanced): while it raises the choice, the row says what is drawn
-    const mh4n::RenderScale used = render_scale_used(c.scale, c.adreno_fix);
-    if (used != render_scale_times(c.scale)) {
+    const mh4n::RenderScale used = render_scale_used(c.scale, c.scale_fit, c.adreno_fix);
+    if (used != render_scale_times(c.scale, c.scale_fit)) {
         // ("3DS (1x) · 3x": the help says why)
         r.back().value += " \xC2\xB7 " + render_scale_label(used, spanish());
         // (a GPU that can't draw the choice, first_run.h gpu_scale_limit: "100% (5x) · 4x")
         r.back().help = help_of("RenderScale") + " " + help_of(adreno_fix_applies() ? "RenderScale.adreno" : "RenderScale.limit");
     }
+    // Exact 3D resolution (app_settings.h render_scale_times): the 3D resolution in eighths of the 3DS's, fitted to the
+    // size the top screen is shown at, instead of its whole multiples; off as the app comes
+    add_bool(r, "scale.fit", en_es("Exact 3D resolution", "Resolución 3D exacta"), &c.scale_fit, "RenderScaleFit");
+    r.back().cold = true;
+    r.back().help = help_of("RenderScaleFit");
 }
-void reset_graphics_30() { s.draft.scale = defaults().scale; }
+void reset_graphics_30() { s.draft.scale = defaults().scale, s.draft.scale_fit = defaults().scale_fit; }
 MENU_ENTRY("graphics", 30, rows_graphics_30, reset_graphics_30);
 // (1.0.2, S6: Delta's thread and abelhk96's 4u-native #68) Upscale filter, beside the 3D resolution, as the MHGU port's:
 // Smooth (the screens' own blend, as always) or FSR 1 (fsr1.h), with its sharpness; it shows at once
@@ -6000,10 +6008,13 @@ const Help HELP[] = {
      "Las sombras de los cazadores, los monstruos y el escenario. Apagado: no se dibujan, más rápido en un teléfono débil. Se aplica al momento."},
     {"Mipmaps", "The smaller copies of each texture that the game keeps for what is far away, as the console's GPU draws them: far ground, walls and grass no longer shimmer or flicker when the camera moves. Off: every texture at its full size, as before (it shimmers far away). It uses a little more memory. It applies at once.",
      "Las copias más pequeñas de cada textura que el juego trae para lo que está lejos, como las dibuja la GPU de la consola: el suelo, las paredes y el pasto lejanos ya no titilan ni tiemblan al mover la cámara. Apagado: cada textura a su tamaño completo, como antes (titila a lo lejos). Usa un poco más de memoria. Se aplica al momento."},
-    // (1.0's S22: why the HUD softens with it: the game draws the HUD into the 3D picture. The renderer scales each axis of
-    // the 3DS's screen by eighths, so 100 % is the size the screen shows it at, within an eighth: render_scale_fit.h)
-    {"RenderScale", "The resolution the 3D picture is drawn at: 100 % is as many pixels as your phone's screen shows it with, as sharp as it can look there; less is lighter on the phone. In brackets, the times the 3DS's (400x240) it comes to (across \xC3\x97 down when the picture is stretched wider than the game draws it). 3DS: the console's own, for the weakest phones. The game draws its HUD and text into the same picture, so they are as sharp as this resolution.",
-     "La resolución con que se dibuja la imagen 3D: 100 % son tantos píxeles como los que muestra la pantalla del teléfono, tan nítida como puede verse en ella; menos le exige menos al teléfono. Entre paréntesis, cuántas veces la de la 3DS (400x240) resulta (ancho \xC3\x97 alto cuando la imagen se estira más ancha de lo que la dibuja el juego). 3DS: la de la consola, para los teléfonos más débiles. El juego dibuja su HUD y sus textos en la misma imagen, así que son tan nítidos como esta resolución."},
+    // (1.0's S22 and S28: why the HUD softens with it, the game drawing the HUD into the 3D picture; whole times of the
+    // 3DS's screen as the app comes, eighths fitted to the size the screen shows it at with Exact 3D resolution:
+    // app_settings.h render_scale_times)
+    {"RenderScale", "The resolution the 3D picture is drawn at: 100 % is your phone's own, as sharp as its screen shows; less is lighter on the phone. In brackets, the times the 3DS's (400x240) it comes to. 3DS: the console's own, for the weakest phones. It is a whole number of times the 3DS's screen (1x, 2x, 3x...), the nearest to each percent, unless Exact 3D resolution is on. The game draws its HUD and text into the same picture, so they are as sharp as this resolution.",
+     "La resolución con que se dibuja la imagen 3D: 100 % es la del teléfono, tan nítida como la muestra su pantalla; menos le exige menos al teléfono. Entre paréntesis, cuántas veces la de la 3DS (400x240) resulta. 3DS: la de la consola, para los teléfonos más débiles. Es un número entero de veces la pantalla de la 3DS (1x, 2x, 3x...), el más cercano a cada porcentaje, salvo con Resolución 3D exacta encendida. El juego dibuja su HUD y sus textos en la misma imagen, así que son tan nítidos como esta resolución."},
+    {"RenderScaleFit", "On: the 3D picture is drawn with as many pixels as your screen shows it with, not a whole number of times the 3DS's (1080 lines: 4.5x instead of 5x): less work for the GPU, as sharp. In brackets, across \xC3\x97 down when the picture is stretched wider than the game draws it. Off as it comes.",
+     "Encendida: la imagen 3D se dibuja con tantos píxeles como los que muestra tu pantalla, no con un número entero de veces la de la 3DS (1080 líneas: 4,5x en vez de 5x): menos trabajo para la GPU, igual de nítida. Entre paréntesis, ancho \xC3\x97 alto cuando la imagen se estira más ancha de lo que la dibuja el juego. Apagada de fábrica."},
     {"RenderScale.adreno", "With this phone's Adreno driver it is drawn at 3x at least while the Adreno fix is on Auto.",
      "Con el driver Adreno de este teléfono se dibuja al menos a 3x mientras la corrección de Adreno está en Automático."},
     {"RenderScale.limit", "This phone's GPU can't make pictures that large: it is drawn at the most it can, after the dot.",

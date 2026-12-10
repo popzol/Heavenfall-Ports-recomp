@@ -2,7 +2,8 @@
 // to the renderer's internal scale (mh4n/render_scale.h: each axis in eighths of the 3DS's pixels), and its label.
 // Pure functions, so that the app's host tests check them (tests/render_scale_fit_test.cpp).
 //
-// The picture is `picture_w` x 240 of the game's pixels: wide_render's width (the shape's, in whole 8-pixel tiles), or
+// Exact 3D resolution on ([Graphics] RenderScaleFit; off as the app comes, render_scale_whole's whole multiples then):
+// the picture is `picture_w` x 240 of the game's pixels: wide_render's width (the shape's, in whole 8-pixel tiles), or
 // the console's 400 stretched to the shape. Each axis gets the eighths that make it as many pixels as it is shown with:
 // at 100 % at least that many (an eighth up, but within 1 % of the shown size: wide_render's width is whole 8-pixel
 // tiles, a few pixels off the screen's shape, and that picture keeps one scale on both axes, the window stretching it by
@@ -35,6 +36,19 @@ inline mh4n::AxisScale render_axis_fit(double shown, double pixels, int percent)
 // The scale of a picture `picture_w` x 240 shown `shown_w` x `shown_h` at `percent` (0: the 3DS's own, 1x).
 inline mh4n::RenderScale render_scale_fit(double shown_w, double shown_h, int picture_w, int percent) {
     return mh4n::RenderScale::FromScreen(render_axis_fit(shown_w, picture_w, percent), render_axis_fit(shown_h, 240, percent));
+}
+
+// The whole multiples (Exact 3D resolution off, [Graphics] RenderScaleFit, as the app comes): the same times on both axes,
+// from a `screen_w` x `screen_h` screen (either way round) whose top screen is taken as tall as it and, narrower than 5:3,
+// as wide: at 100 % the multiple that is at least that many lines (720 lines: 3x; 1080: 5x; 1440: 6x), below it the
+// nearest one, never below 1x or above 10x; `percent` 0 is the 3DS's (1x).
+inline mh4n::RenderScale render_scale_whole(int screen_w, int screen_h, int percent) {
+    const int w = std::max(screen_w, screen_h), h = std::min(screen_w, screen_h);
+    if (percent <= 0 || w <= 0 || h <= 0) return mh4n::RenderScale::Whole(1);
+    const double lines = std::min<double>(h, w * 3.0 / 5.0);
+    const double times = lines / 240.0;
+    const double want = percent >= 100 ? std::ceil(times * percent / 100.0 - 0.05) : std::round(times * percent / 100.0);
+    return mh4n::RenderScale::Whole(static_cast<mh4n::u32>(std::clamp(want, 1.0, double{mh4n::kScaleEighthsMax / 8})));
 }
 
 // Each axis at least `floor` eighths and, when `limit` is above 0, at most `limit` (the Adreno fix's 3x, a GPU's largest

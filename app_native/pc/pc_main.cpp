@@ -1686,6 +1686,7 @@ int main(int argc, char* argv[]) {
         const int picture_w = render_picture_width(g_top_aspect, WideRenderOn(user + "/mh4u.ini"));
         const Layout room = ComputeLayout(screen_w, screen_h, static_cast<u32>(picture_w), 240, 320, 240, false, ReadDisplayOptions());
         app_set_top_shown(room.top_full.w, room.top_full.h, picture_w);
+        app_set_window_size(screen_w, screen_h);  // (Exact 3D resolution off: whole times of the screen's lines)
         if (const std::string volume = app_setting("Audio", "Volume"); !volume.empty()) {
             args.push_back("--volume");
             args.push_back(std::to_string(std::clamp(std::atoi(volume.c_str()), 0, 100)));
@@ -1693,11 +1694,16 @@ int main(int argc, char* argv[]) {
         if (const std::string scale = app_setting("Graphics", "RenderScale"); !scale.empty())
             render_percent = std::clamp(std::atoi(scale.c_str()), 0, 100);
         if (app_setting("Graphics", "RenderThread", "on") == "off") render_thread = "off";
-        const mh4n::RenderScale scale = render_scale_used(render_percent, false);
-        std::fprintf(stderr, "[Info] App: 3D resolution %d %% of the top screen shown %.0fx%.0f on a %dx%d screen (%d pixels "
-                     "wide): %s the 3DS's, %ux%u\n", render_percent, room.top_full.w, room.top_full.h, screen_w, screen_h,
-                     picture_w, mh4n::RenderScaleText(scale).c_str(), scale.Across().Host(static_cast<u32>(picture_w)),
-                     scale.Down().Host(240));
+        const bool scale_fit = app_render_scale_fit();
+        const mh4n::RenderScale scale = render_scale_used(render_percent, scale_fit, false);
+        if (scale_fit)
+            std::fprintf(stderr, "[Info] App: 3D resolution %d %% of the top screen shown %.0fx%.0f on a %dx%d screen (%d "
+                         "pixels wide, exact): %s the 3DS's, %ux%u\n", render_percent, room.top_full.w, room.top_full.h,
+                         screen_w, screen_h, picture_w, mh4n::RenderScaleText(scale).c_str(),
+                         scale.Across().Host(static_cast<u32>(picture_w)), scale.Down().Host(240));
+        else
+            std::fprintf(stderr, "[Info] App: 3D resolution %d %% of %dx%d (whole times): %s the 3DS's\n", render_percent,
+                         screen_w, screen_h, mh4n::RenderScaleText(scale).c_str());
         args.push_back("--scale");
         args.push_back(mh4n::RenderScaleText(scale));
         if (!scale.IsOne() && !ReadKeyValues(user + "/mh4u.ini").count("dither")) SetEnv("MH4U_DITHER", "0");

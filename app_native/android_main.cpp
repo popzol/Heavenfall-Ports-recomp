@@ -1019,6 +1019,7 @@ int main(int argc, char* argv[]) {
         const Layout room = ComputeLayout(screen_w, screen_h, static_cast<u32>(picture_w), 240, 320, 240, false,
                                           ReadDisplayOptions(app_settings_path()));
         app_set_top_shown(room.top.w, room.top.h, picture_w);
+        app_set_window_size(screen_w, screen_h);  // (Exact 3D resolution off: whole times of the screen's lines)
         {
             std::ifstream app_ini(app_settings_path());
             std::string line, section;
@@ -1044,14 +1045,19 @@ int main(int argc, char* argv[]) {
         }
         // the 3D resolution, and the Adreno fix's floor (first_run.h: an Adreno on a system driver older than 1.1.128
         // misdraws below 720 lines, 4u-native #7), both told in log.txt: what a shared log has to show
-        const mh4n::RenderScale asked = render_scale_times(render_percent);
-        const mh4n::RenderScale scale = render_scale_used(render_percent, app_adreno_fix());
+        const bool scale_fit = app_render_scale_fit();  // (Exact 3D resolution, off as the app comes)
+        const mh4n::RenderScale asked = render_scale_times(render_percent, scale_fit);
+        const mh4n::RenderScale scale = render_scale_used(render_percent, scale_fit, app_adreno_fix());
         {
             const uint32_t api = first_run_gpu_api();
-            std::fprintf(stderr, "[Info] App: 3D resolution %d %% of the top screen shown %.0fx%.0f on a %dx%d screen (%d pixels "
-                         "wide): %s the 3DS's, %ux%u\n", render_percent, room.top.w, room.top.h, screen_w, screen_h, picture_w,
-                         mh4n::RenderScaleText(asked).c_str(), asked.Across().Host(static_cast<u32>(picture_w)),
-                         asked.Down().Host(240));
+            if (scale_fit)
+                std::fprintf(stderr, "[Info] App: 3D resolution %d %% of the top screen shown %.0fx%.0f on a %dx%d screen (%d "
+                             "pixels wide, exact): %s the 3DS's, %ux%u\n", render_percent, room.top.w, room.top.h, screen_w,
+                             screen_h, picture_w, mh4n::RenderScaleText(asked).c_str(),
+                             asked.Across().Host(static_cast<u32>(picture_w)), asked.Down().Host(240));
+            else
+                std::fprintf(stderr, "[Info] App: 3D resolution %d %% of %dx%d (whole times): %s the 3DS's\n", render_percent,
+                             screen_w, screen_h, mh4n::RenderScaleText(asked).c_str());
             if (adreno_fix_applies()) {
                 std::fprintf(stderr, "[Info] App: Adreno fix %s: %s on a Vulkan %u.%u.%u driver%s\n",
                              app_adreno_fix() ? "auto" : "off", first_run_gpu_name().c_str(), (api >> 22) & 0x7Fu,
