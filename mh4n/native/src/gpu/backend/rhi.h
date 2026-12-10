@@ -39,6 +39,7 @@
 #include <variant>
 #include <vector>
 
+#include "mh4n/render_scale.h"
 #include "mh4n/types.h"
 
 namespace mh4n::gpu::rhi {
@@ -1105,9 +1106,11 @@ public:
 
     // ---- readback (N2-28) ----
     // Writes `rect` of a render target into guest memory in the PICA's Morton-tiled layout and `format`.
-    // `scale` > 1: the image is the target drawn at that scale and `rect` is in 1x pixels; each pixel is
-    // the middle sample of its scale x scale block (a nearest downscale).
-    Result<void> ReadbackToGuest(const Image& image, Rect rect, PicaFormat format, std::span<u8> dest, u32 scale = 1);
+    // `scale` other than 1x: the image is the target drawn at that scale (mh4n/render_scale.h) and `rect` is in its 1x
+    // pixels, measured from the image's origin; each pixel is the host pixel at the middle of its run on each axis
+    // (AxisScale::Middle: at a whole scale N, g * N + N / 2, the sample a nearest downscale takes).
+    Result<void> ReadbackToGuest(const Image& image, Rect rect, PicaFormat format, std::span<u8> dest,
+                                 RenderScale scale = {});
     // The compute pipeline of a colour readback made now (and kept for ReadbackToGuest) rather than at the first one: a
     // check right after the device is made that the driver takes the renderer's SPIR-V (the error names the driver's
     // result code).
