@@ -59,14 +59,14 @@ namespace {
 
 // ---- the scales -----------------------------------------------------------------------------------------------------------------
 
-// The scales each case checks besides 1x (every case's reference). Whole scales only: NativeOptions::scale is an integer (the
-// fractions come with the RenderScale interface).
-const RenderScale kScales[] = {RenderScale::Whole(3)};
+// The scales each case checks besides 1x (every case's reference): 3x, 4.5x, 39/8 x 36/8 (a fraction per axis) and "6x4.5" (6x
+// across a screen, its target's height, and 4.5x down it, its width).
+const RenderScale kScales[] = {RenderScale::Whole(3), RenderScale::Eighths(36), RenderScale{{39}, {36}},
+                               RenderScale::FromScreen({48}, {36})};
 
 native::NativeOptions OptionsAt(RenderScale scale) {
-    REQUIRE(scale.IsWhole());
     native::NativeOptions options;
-    options.scale = scale.x.Times();
+    options.scale = scale;
     // N2-08's provider: every pipeline built on a miss, so that no draw is left out while a worker builds it (the caching
     // provider's default)
     options.options = mh4n::ParseOptions("capture-player", {"--pipeline-provider", "default"});
@@ -75,8 +75,8 @@ native::NativeOptions OptionsAt(RenderScale scale) {
 }
 
 // What ScaledScreens::ScreenScale says at that scale.
-bool SameScale(mh4n::u32 screen_scale, RenderScale scale) {
-    return screen_scale == scale.x.Times();
+bool SameScale(RenderScale screen_scale, RenderScale scale) {
+    return screen_scale == scale;
 }
 
 std::string Name(RenderScale s) {

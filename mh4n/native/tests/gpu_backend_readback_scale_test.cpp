@@ -36,15 +36,12 @@ namespace {
 
 // ---- the scales ---------------------------------------------------------------------------------------------------------
 
-// Whole scales only: the interface takes an integer (the fractions come with the RenderScale interface).
-const RenderScale kScales[] = {RenderScale::Whole(1), RenderScale::Whole(2), RenderScale::Whole(3), RenderScale::Whole(5),
-                               RenderScale::Eighths(80)};
-
-// The scale as ReadbackToGuest takes it.
-u32 ApiScale(RenderScale scale) {
-    REQUIRE(scale.IsWhole());
-    return scale.x.Times();
-}
+// Whole scales (1x, the even and odd ones, the largest), and fractions: 4.5x (PICA pixels 4 or 5 host pixels wide), 39/8 x 36/8
+// and the same swapped (one scale per axis: a mix-up of x and y shows), 9/8 (runs of 1 or 2 host pixels: the middle of a run of
+// 2 is its second pixel).
+const RenderScale kScales[] = {RenderScale::Whole(1),   RenderScale::Whole(2),     RenderScale::Whole(3),
+                               RenderScale::Whole(5),   RenderScale::Eighths(80),  RenderScale::Eighths(36),
+                               RenderScale{{39}, {36}}, RenderScale{{36}, {39}},   RenderScale::Eighths(9)};
 
 std::string Name(RenderScale s) {
     return "scale x " + mh4n::AxisScaleText(s.x) + " (" + std::to_string(s.x.n) + "/8), y " + mh4n::AxisScaleText(s.y) + " (" +
@@ -121,7 +118,7 @@ std::vector<u8> ExpectedBytes(RenderScale s, const Rect& rect, u32 bpp, F pixel)
 
 std::vector<u8> Readback(Backend& backend, const Image& image, const Rect& rect, PicaFormat format, u32 bpp, RenderScale s) {
     std::vector<u8> bytes(size_t(rect.width) * rect.height * bpp, 0xCC);
-    Result<void> result = backend.ReadbackToGuest(image, rect, format, bytes, ApiScale(s));
+    Result<void> result = backend.ReadbackToGuest(image, rect, format, bytes, s);
     REQUIRE_MESSAGE(result.ok(), result.error());
     return bytes;
 }
@@ -363,10 +360,10 @@ TEST_CASE("scaled_readback/a_rect_is_read_when_the_scaled_image_holds_it_exactly
                 rec.ClearImage(*image, clear);
             }
             backend->WaitIdle(backend->Submit(std::move(rec)));
-            const Result<void> fits = backend->ReadbackToGuest(*exact, rect, PicaFormat::Rgba8, bytes, ApiScale(s));
+            const Result<void> fits = backend->ReadbackToGuest(*exact, rect, PicaFormat::Rgba8, bytes, s);
             CHECK_MESSAGE(fits.ok(), fits.error());
-            CHECK_FALSE(backend->ReadbackToGuest(*narrow, rect, PicaFormat::Rgba8, bytes, ApiScale(s)).ok());
-            CHECK_FALSE(backend->ReadbackToGuest(*short_, rect, PicaFormat::Rgba8, bytes, ApiScale(s)).ok());
+            CHECK_FALSE(backend->ReadbackToGuest(*narrow, rect, PicaFormat::Rgba8, bytes, s).ok());
+            CHECK_FALSE(backend->ReadbackToGuest(*short_, rect, PicaFormat::Rgba8, bytes, s).ok());
         }
     }
 }
