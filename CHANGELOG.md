@@ -27,6 +27,7 @@
 - Your save: Import, Export and now Undo the import, in System, Your game; a European save imports too.
 - Its saves are its own, in %APPDATA%\MH4UHeavenfallPC, apart from 4u-native's.
 - In the game folder, other copies never hide the right game or update; a wrong one is named, with what to do.
+- The log lists the game folder's dumps, what each one is and which ones the program took.
 
 ## Heavenfall for Android
 
@@ -41,6 +42,7 @@
 - Import save offers the save the other region's game kept; Import DLC quests takes back its own copies.
 - Other copies in the game folder no longer hide the right update or game: another version or a cut copy never wins.
 - When a game file can't be used, the setup names that file, and says so when a copy was cut short.
+- Share log lists the game folder's files, what each one is and which ones the app took.
 - Texture packs made for the game's update now sharpen Heavenfall's letters too.
 - Heavenfall's page has a new switch: Skip scenes (on).
 - Mipmaps, in Graphics (on): far textures are drawn from the game's own smaller copies.
@@ -926,6 +928,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Tu partida: Importar, Exportar y ahora Deshacer la importación, en Sistema, Tu juego; una partida europea también se importa.
 - Sus partidas son suyas, en %APPDATA%\MH4UHeavenfallPC, aparte de las de 4u-native.
 - En la carpeta del juego, otras copias nunca tapan el juego o la actualización correctos; uno equivocado se nombra, con qué hacer.
+- El registro lista los volcados de la carpeta del juego, qué es cada uno y cuáles tomó el programa.
 
 ## Heavenfall para Android
 
@@ -940,6 +943,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Importar partida ofrece la partida que guardó el juego de la otra región; Importar misiones DLC recupera sus propias copias.
 - Otras copias en la carpeta del juego ya no tapan la actualización o el juego correctos: otra versión o una copia cortada nunca gana.
 - Cuando un archivo del juego no sirve, la configuración nombra ese archivo, y avisa si la copia se cortó.
+- Compartir registro lista los archivos de la carpeta del juego, qué es cada uno y cuáles tomó la app.
 - Los packs de texturas hechos para la actualización del juego ahora también afinan las letras de Heavenfall.
 - La página de Heavenfall tiene un interruptor nuevo: Saltar escenas (activado).
 - Mipmaps, en Gráficos (activado): las texturas lejanas se dibujan con las copias más pequeñas del propio juego.

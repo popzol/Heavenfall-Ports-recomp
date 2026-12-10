@@ -51,6 +51,10 @@ public final class DumpScan {
          * known (nothing found, or a file of no region the app plays). Use {@link #regionOrUsa}.
          */
         public final String region;
+        /** (B563) Every file of the folder's top level as the scan saw it, by name, for the game folder's log. */
+        public final List<Seen> seen;
+        /** (B563) The folder's subfolders that hold files with a dump's extension (never read): "name/ (n)". */
+        public final List<String> subfolders;
 
         public Found(HomeModel.Source game, File gameFile, HomeModel.Source update, File updateFile,
                      HomeModel.Source xx, File xxFile) {
@@ -59,6 +63,13 @@ public final class DumpScan {
 
         public Found(HomeModel.Source game, File gameFile, HomeModel.Source update, File updateFile,
                      HomeModel.Source xx, File xxFile, String region) {
+            this(game, gameFile, update, updateFile, xx, xxFile, region, new ArrayList<>(), new ArrayList<>());
+        }
+
+        Found(HomeModel.Source game, File gameFile, HomeModel.Source update, File updateFile,
+              HomeModel.Source xx, File xxFile, String region, List<Seen> seen, List<String> subfolders) {
+            this.seen = java.util.Collections.unmodifiableList(seen);
+            this.subfolders = java.util.Collections.unmodifiableList(subfolders);
             this.region = region;
             this.game = game;
             this.gameFile = gameFile;
@@ -71,6 +82,20 @@ public final class DumpScan {
         /** The region of the files; the American one when none is known (what the app played before the European game). */
         public String regionOrUsa() {
             return Regions.orUsa(region);
+        }
+    }
+
+    /** (B563) A file of the folder as the scan saw it: its name, its size and, for a dump's extension, its identity. */
+    public static final class Seen {
+        public final String name;
+        public final long size;
+        /** Null for a file without a dump's extension (never read). */
+        public final DumpIdentifier.Identity id;
+
+        public Seen(String name, long size, DumpIdentifier.Identity id) {
+            this.name = name;
+            this.size = size;
+            this.id = id;
         }
     }
 
@@ -143,10 +168,26 @@ public final class DumpScan {
         Arrays.sort(files, (a, b) -> a.getName().compareTo(b.getName()));
         List<File> dumps = new ArrayList<>();
         List<DumpIdentifier.Identity> ids = new ArrayList<>();
+        List<Seen> seen = new ArrayList<>();
         for (File f : files) {
-            if (!hasDumpExtension(f.getName())) continue;
+            if (!hasDumpExtension(f.getName())) {
+                seen.add(new Seen(f.getName(), f.length(), null));
+                continue;
+            }
+            DumpIdentifier.Identity id = identifier.identify(f);
             dumps.add(f);
-            ids.add(identifier.identify(f));
+            ids.add(id);
+            seen.add(new Seen(f.getName(), f.length(), id));
+        }
+        // (the subfolders are never read; the ones with dumps in them are named in the log: a zip unpacked one level down)
+        List<String> subfolders = new ArrayList<>();
+        File[] dirs = folder.listFiles(File::isDirectory);
+        if (dirs != null) {
+            Arrays.sort(dirs, (a, b) -> a.getName().compareTo(b.getName()));
+            for (File d : dirs) {
+                File[] inside = d.listFiles(f -> f.isFile() && hasDumpExtension(f.getName()));
+                if (inside != null && inside.length > 0) subfolders.add(d.getName() + "/ (" + inside.length + ")");
+            }
         }
         // the game first: its region is the one the update must be of
         int game = -1;
@@ -187,7 +228,7 @@ public final class DumpScan {
         String region = gameRegion;
         if (region == null && update >= 0 && playsRegion(ids.get(update))) region = regionOf(ids.get(update));
         return new Found(gameSource, game < 0 ? null : dumps.get(game), updateSource, update < 0 ? null : dumps.get(update),
-                xxSource, xx < 0 ? null : dumps.get(xx), region);
+                xxSource, xx < 0 ? null : dumps.get(xx), region, seen, subfolders);
     }
 
     /** The file is of a region the app plays (the American or the European one). */

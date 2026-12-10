@@ -44,7 +44,10 @@ public final class PhoneReader {
         Context c = context.getApplicationContext();
         Wiring.install(c);
         io.github.popzol.heavenfall.Installed installed = UpdateCheck.readInstalled(Locations.installedFile(c));
-        return DumpScan.scan(folder, identifier, installed == null ? null : installed.region);
+        String prefer = installed == null ? null : installed.region;
+        DumpScan.Found found = DumpScan.scan(folder, identifier, prefer);
+        FolderLogs.look(c, "the game folder screen's look", HeavenfallScreens.hasAccess(c), folder, found, prefer);
+        return found;
     }
 
     /** Called on the main thread; {@code done} runs on the main thread with the facts. */
@@ -77,6 +80,9 @@ public final class PhoneReader {
         f.installed = UpdateCheck.readInstalled(Locations.installedFile(c));
         // (E3) a folder with both regions' files keeps the region of the installed mod
         if (folder != null) f.found = DumpScan.scan(folder, identifier, f.installed == null ? null : f.installed.region);
+        // (B563) the game folder's log: at the app's start, then each time what Home finds there changes
+        FolderLogs.look(c, "Home's look at the game folder", f.permission, saved, folder == null ? null : f.found,
+                f.installed == null ? null : f.installed.region);
         // (about 25 MB hashed, a fraction of a second: the mod's code, against installed.json)
         if (f.installed != null) f.modCodeOnDisk = ModCode.digestOrNull(LauncherMod.modDir(Locations.home(c)));
         f.wantedId = HeavenfallBridge.wantedId(c);

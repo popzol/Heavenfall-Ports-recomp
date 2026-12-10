@@ -89,6 +89,17 @@ int main() {
         CHECK(pc_folder_pick::At(d, "b.cia") == &d[1]);
         CHECK(pc_folder_pick::At(d, "c.cia") == nullptr);
     }
+    // the log's line says what a copy is and what is wrong with it (catches a log that hides why a copy was not taken)
+    {
+        const std::string cut = pc_folder_pick::LogLine(update("update (1).cia", 0, USA, false), 1234);
+        CHECK(cut.find("update (1).cia (1234 bytes): update usa decrypted cut") == 0);
+        CHECK(cut.find("code 12441523058b231b") != std::string::npos);
+        CHECK(cut.find("CUT SHORT") != std::string::npos);
+        CHECK(pc_folder_pick::LogLine(update("old.cia", 0, OTHER), 1).find("ANOTHER VERSION") != std::string::npos);
+        CHECK(pc_folder_pick::LogLine(game("g.3ds", 1, true, false), 1).find("game eur encrypted whole -> ENCRYPTED") !=
+              std::string::npos);
+        CHECK(pc_folder_pick::LogLine(game("g.3ds", 0), 1).find("-> usable") != std::string::npos);
+    }
     if (failures == 0) std::printf("pc_folder_pick_test: all passed\n");
     return failures;
 }

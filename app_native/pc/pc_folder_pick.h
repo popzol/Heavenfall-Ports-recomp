@@ -58,6 +58,16 @@ inline int Best(const std::vector<Dump>& dumps, Kind kind, int region) {
     return best;
 }
 
+// A copy in a line of the log (log.txt): its name, size and what it is, and what is wrong with it
+inline std::string LogLine(const Dump& d, unsigned long long size) {
+    static const char* const kProblems[] = {"usable", "CUT SHORT", "ENCRYPTED", "ANOTHER VERSION"};
+    std::string s = d.name + " (" + std::to_string(size) + " bytes): " + (d.kind == Kind::Game ? "game" : "update") +
+                    (d.region == 1 ? " eur" : " usa") + (d.decrypted ? " decrypted" : " encrypted") +
+                    (d.whole ? " whole" : " cut");
+    if (d.kind == Kind::Update) s += ", code " + (d.exefs.empty() ? std::string("unknown") : d.exefs.substr(0, 16));
+    return s + " -> " + kProblems[Rank(d)];
+}
+
 // The copy found at `path`, or null
 inline const Dump* At(const std::vector<Dump>& dumps, const std::string& path) {
     for (const Dump& d : dumps)

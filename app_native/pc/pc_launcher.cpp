@@ -182,8 +182,14 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
             unsigned long long unique = 0;
             pc_folder_pick::Dump d;
             const std::string kind = Describe(path, &unique, &d);
-            if (kind.empty()) continue;
+            if (kind.empty()) {
+                std::fprintf(stderr, "[app] game folder: %s: no game or update of MH4U (another title, or unreadable)\n",
+                             mh4n::utf8::PathToUtf8(entry.filename()).c_str());
+                continue;
+            }
             if (unique == kMh4g) {
+                std::fprintf(stderr, "[app] game folder: %s: Monster Hunter 4G (not played)\n",
+                             mh4n::utf8::PathToUtf8(entry.filename()).c_str());
                 mh4g = true;
                 continue;
             }
@@ -193,13 +199,20 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
             d.region = unique == kEur ? 1 : 0;
             if (d.kind == pc_folder_pick::Kind::Game) d.exefs.clear();
             dumps.push_back(d);
+            std::error_code size_ec;
+            const auto size = fs::file_size(entry, size_ec);
+            std::fprintf(stderr, "[app] game folder: %s\n", pc_folder_pick::LogLine(d, size_ec ? 0 : size).c_str());
         }
     }
+    std::fprintf(stderr, "[app] game folder: %zu files, %zu of them dumps of MH4U\n", entries.size(), dumps.size());
     for (int r = 0; r < 2; ++r) {
         const int g = pc_folder_pick::Best(dumps, pc_folder_pick::Kind::Game, r);
         const int u = pc_folder_pick::Best(dumps, pc_folder_pick::Kind::Update, r);
         if (g >= 0) bases[r] = dumps[g].path;
         if (u >= 0) updates[r] = dumps[u].path;
+        if (g >= 0 || u >= 0)
+            std::fprintf(stderr, "[app] game folder: the best %s copies: game %s, update %s\n", r == 1 ? "European" : "American",
+                         g >= 0 ? dumps[g].name.c_str() : "none", u >= 0 ? dumps[u].name.c_str() : "none");
     }
     const bool pair[2] = {!bases[0].empty() && !updates[0].empty(), !bases[1].empty() && !updates[1].empty()};
     // (both regions' pairs: the one Heavenfall is installed for, so that nothing changes by itself; else the American)
@@ -285,21 +298,29 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
                                     "Copy it again whole and wait for the copy to finish.",
                                     " está cortado: termina antes que el juego que contiene (una copia o una descarga que se "
                                     "detuvo). Cópialo otra vez entero y espera a que termine la copia.");
-                return f;
+                break;
             case pc_folder_pick::Problem::Encrypted:
                 f.problem = n + say(" is encrypted. Use a decrypted copy, made from your own game with GodMode9.",
                                     " está cifrado. Usa una copia descifrada, hecha de tu propio juego con GodMode9.");
-                return f;
+                break;
             case pc_folder_pick::Problem::OtherVersion:
                 f.problem = n + (eur ? say(" is not the European game's 1.1.0 update. Use version 1.1.0, decrypted.",
                                            " no es la actualización 1.1.0 del juego europeo. Usa la versión 1.1.0, descifrada.")
                                      : say(" is not the American game's 1.3.0 update. Use version 1.3.0, decrypted.",
                                            " no es la actualización 1.3.0 del juego americano. Usa la versión 1.3.0, descifrada."));
-                return f;
+                break;
             default:
                 break;
         }
+        if (!f.problem.empty()) {
+            std::fprintf(stderr, "[app] game folder: refused: %s\n", f.problem.c_str());
+            return f;
+        }
     }
+    std::fprintf(stderr, "[app] game folder: taken: game %s, update %s (%s)\n",
+                 f.base.empty() ? "none" : mh4n::utf8::PathToUtf8(fs::path(mh4n::utf8::PathFromUtf8(f.base)).filename()).c_str(),
+                 f.update.empty() ? "none" : mh4n::utf8::PathToUtf8(fs::path(mh4n::utf8::PathFromUtf8(f.update)).filename()).c_str(),
+                 f.region.c_str());
     const std::string how = say(" Build the game code on this PC makes it from your own copy.",
                                 " Crear el código del juego en esta PC la hace con tu propia copia.");
     if (f.library.empty()) {

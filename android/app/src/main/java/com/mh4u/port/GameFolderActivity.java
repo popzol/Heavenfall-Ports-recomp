@@ -676,6 +676,12 @@ public class GameFolderActivity extends Activity {
                 }
             }
             final String problem = wrong;
+            // BEGIN heavenfall (B563): the game folder's log: what this screen took and what it said
+            io.github.popzol.heavenfall.app.FolderLogs.note(this, "the game folder screen's check", java.util.Arrays.asList(
+                    "game " + (c[0] == null ? "none" : c[0].getName()) + ", update " + (c[1] == null ? "none" : c[1].getName())
+                            + ", code library " + (c[2] == null ? "none" : "there"),
+                    problem == null ? "the game's files were prepared: the game can start" : "said: " + problem.replace('\n', ' ')));
+            // END heavenfall
             runOnUiThread(() -> {
                 pick.setEnabled(true);
                 buildFolder = buildable;

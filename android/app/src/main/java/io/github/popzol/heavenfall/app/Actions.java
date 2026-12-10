@@ -204,6 +204,12 @@ final class Actions {
             Locations.recoverMod(a);   // the game reads the mod: a swap cut short is put right first
             String problem = found.gameFile != null && found.updateFile != null
                     ? HeavenfallScreens.prepareGame(a, found.gameFile, found.updateFile) : null;
+            // (B563) the game folder's log: which files the game was made from, and how it went
+            FolderLogs.note(a, "Play", java.util.Arrays.asList(
+                    "game " + found.game + (found.gameFile == null ? "" : " (" + found.gameFile.getName() + ")")
+                            + ", update " + found.update + (found.updateFile == null ? "" : " (" + found.updateFile.getName() + ")"),
+                    found.gameFile == null || found.updateFile == null ? "the game's files were not prepared: one is missing"
+                            : problem == null ? "the game's files were prepared from them" : "preparing them failed: " + problem));
             a.runOnUiThread(() -> {
                 if (a.isFinishing() || a.isDestroyed()) return;
                 if (problem != null) Toast.makeText(a, problem, Toast.LENGTH_LONG).show();
