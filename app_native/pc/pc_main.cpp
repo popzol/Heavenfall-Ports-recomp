@@ -1598,6 +1598,10 @@ int main(int argc, char* argv[]) {
     if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window))) {
         if (mode->w > 0 && mode->h > 0) screen_w = std::max(mode->w, mode->h), screen_h = std::min(mode->w, mode->h);
     }
+    // (a test run: MH4U_TEST_SCREEN=WxH stands in for the screen, the shape and the 3D resolution of another display's)
+    if (int tw = 0, th = 0; std::sscanf(Env("MH4U_TEST_SCREEN").c_str(), "%dx%d", &tw, &th) == 2 && tw > 0 && th > 0) {
+        screen_w = std::max(tw, th), screen_h = std::min(tw, th);
+    }
     Logf("screen %dx%d", screen_w, screen_h);
     // (the top screen's shape for widescreen = match: the widest it may take, the display's or the window's if wider: a
     // narrower window shows the middle of that picture, ComputeLayout; its 3D resolution: the screen's)
