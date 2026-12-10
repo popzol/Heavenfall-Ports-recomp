@@ -26,6 +26,7 @@
 - Start messages, in System, hides the start's hints and notices; the credits always show.
 - Your save: Import, Export and now Undo the import, in System, Your game; a European save imports too.
 - Its saves are its own, in %APPDATA%\MH4UHeavenfallPC, apart from 4u-native's.
+- In the game folder, other copies never hide the right game or update; a wrong one is named, with what to do.
 
 ## Heavenfall for Android
 
@@ -924,6 +925,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Hubs: el juego americano y el europeo juegan juntos en una sola lista.
 - Tu partida: Importar, Exportar y ahora Deshacer la importación, en Sistema, Tu juego; una partida europea también se importa.
 - Sus partidas son suyas, en %APPDATA%\MH4UHeavenfallPC, aparte de las de 4u-native.
+- En la carpeta del juego, otras copias nunca tapan el juego o la actualización correctos; uno equivocado se nombra, con qué hacer.
 
 ## Heavenfall para Android
 
