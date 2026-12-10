@@ -1,14 +1,21 @@
 package io.github.popzol.heavenfall;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 /**
- * Reads a game folder into the three {@link HomeModel.Source} values (the game, its 1.3.0 update, MH XX): every
+ * Reads a game folder into the three {@link HomeModel.Source} values (the game, its update, MH XX): every
  * file with a dump's extension in the folder is identified, and for each of the three the best candidate decides
  * (a usable one over an encrypted one over one of another version or region). Nothing is read below the folder's
  * top level, as the app's own game folder check does.
+ *
+ * <p>The game may be the American one with its 1.3.0 update or the European one with its 1.1.0 update (E3). The
+ * region is the game's; an update of the other region is {@link HomeModel.Source#WRONG_REGION} (a mixed pair is never
+ * used), and a folder with both regions' files keeps the region the player had ({@code preferRegion}) when the files
+ * of both are as good.
  */
 public final class DumpScan {
     /** The title version of MH4U's 1.3.0 update (major 1, minor 3, micro 0 as the 3DS packs it: 1 &lt;&lt; 10 | 3 &lt;&lt; 4). */
@@ -18,6 +25,9 @@ public final class DumpScan {
      * NCCH, encrypted or not: the hash is of the plain ExeFS; app_native/verify_files.cpp's KNOWN has it too).
      */
     public static final String UPDATE_EXEFS_SHA256 = "12441523058b231b6dcd7d79945966f8f11df068319bf8b836ce31163d32cb06";
+    /** (E3) The title version of the European update, 1.1.0 (1 &lt;&lt; 10 | 1 &lt;&lt; 4), and its ExeFS hash (the same kind of hash). */
+    public static final int EUR_UPDATE_TITLE_VERSION = (1 << 10) | (1 << 4);
+    public static final String EUR_UPDATE_EXEFS_SHA256 = "d979af9d39ccdb69ca064e6cd833620a8d1dcd1883e00dc6bbd27248ecbe2712";
 
     private static final String[] EXTENSIONS = {".3ds", ".cci", ".cxi", ".cia"};
 
@@ -35,15 +45,31 @@ public final class DumpScan {
         public final File updateFile;
         public final HomeModel.Source xx;
         public final File xxFile;
+        /**
+         * (E3) The region the files are of ({@link Regions}): the game's, else the update's; null when none is
+         * known (nothing found, or a file of no region the app plays). Use {@link #regionOrUsa}.
+         */
+        public final String region;
 
         public Found(HomeModel.Source game, File gameFile, HomeModel.Source update, File updateFile,
                      HomeModel.Source xx, File xxFile) {
+            this(game, gameFile, update, updateFile, xx, xxFile, Regions.USA);
+        }
+
+        public Found(HomeModel.Source game, File gameFile, HomeModel.Source update, File updateFile,
+                     HomeModel.Source xx, File xxFile, String region) {
+            this.region = region;
             this.game = game;
             this.gameFile = gameFile;
             this.update = update;
             this.updateFile = updateFile;
             this.xx = xx;
             this.xxFile = xxFile;
+        }
+
+        /** The region of the files; the American one when none is known (what the app played before the European game). */
+        public String regionOrUsa() {
+            return Regions.orUsa(region);
         }
     }
 
@@ -52,17 +78,22 @@ public final class DumpScan {
         if (id == null || id.kind != kind) return HomeModel.Source.MISSING;
         switch (kind) {
             case GAME:
-                if (id.region == DumpIdentifier.Identity.Region.EUR) return HomeModel.Source.WRONG_REGION;
                 if (id.region == DumpIdentifier.Identity.Region.JPN) return HomeModel.Source.MH4G;   // emulator only
-                if (id.region != DumpIdentifier.Identity.Region.USA) return HomeModel.Source.WRONG_VERSION;
+                if (id.region != DumpIdentifier.Identity.Region.USA && id.region != DumpIdentifier.Identity.Region.EUR) {
+                    return HomeModel.Source.WRONG_VERSION;
+                }
                 return id.encrypted ? HomeModel.Source.ENCRYPTED : HomeModel.Source.GOOD;
             case UPDATE:
-                if (id.region != DumpIdentifier.Identity.Region.USA) return HomeModel.Source.WRONG_REGION;
+                boolean usa = id.region == DumpIdentifier.Identity.Region.USA;
+                if (!usa && id.region != DumpIdentifier.Identity.Region.EUR) return HomeModel.Source.WRONG_REGION;
                 if (id.encrypted) return HomeModel.Source.ENCRYPTED;
                 // the code decides over the TMD's number: a decryptor that rebuilds the CIA often writes 0 or 1.0.0
                 // there (B191)
-                if (UPDATE_EXEFS_SHA256.equalsIgnoreCase(id.exefsSha256)) return HomeModel.Source.GOOD;
-                if (id.titleVersion >= 0 && id.titleVersion != UPDATE_TITLE_VERSION) return HomeModel.Source.WRONG_VERSION;
+                if ((usa ? UPDATE_EXEFS_SHA256 : EUR_UPDATE_EXEFS_SHA256).equalsIgnoreCase(id.exefsSha256)) {
+                    return HomeModel.Source.GOOD;
+                }
+                int wanted = usa ? UPDATE_TITLE_VERSION : EUR_UPDATE_TITLE_VERSION;
+                if (id.titleVersion >= 0 && id.titleVersion != wanted) return HomeModel.Source.WRONG_VERSION;
                 return HomeModel.Source.GOOD;
             case XX:
                 return id.encrypted ? HomeModel.Source.ENCRYPTED : HomeModel.Source.GOOD;
@@ -85,25 +116,79 @@ public final class DumpScan {
 
     /** The three sources of {@code folder} (a null or missing folder holds nothing). */
     public static Found scan(File folder, DumpIdentifier identifier) {
+        return scan(folder, identifier, null);
+    }
+
+    /**
+     * The same; when the folder holds the files of both regions and they are as good, {@code preferRegion} (the region
+     * the installed mod was made for; null: none) decides which pair is the one used.
+     */
+    public static Found scan(File folder, DumpIdentifier identifier, String preferRegion) {
         File[] files = folder == null ? null : folder.listFiles(File::isFile);
         if (files == null) return Found.NONE;
         Arrays.sort(files, (a, b) -> a.getName().compareTo(b.getName()));
-        HomeModel.Source[] best = {HomeModel.Source.MISSING, HomeModel.Source.MISSING, HomeModel.Source.MISSING};
-        File[] from = new File[3];
-        DumpIdentifier.Identity.Kind[] kinds = {DumpIdentifier.Identity.Kind.GAME, DumpIdentifier.Identity.Kind.UPDATE,
-                DumpIdentifier.Identity.Kind.XX};
+        List<File> dumps = new ArrayList<>();
+        List<DumpIdentifier.Identity> ids = new ArrayList<>();
         for (File f : files) {
             if (!hasDumpExtension(f.getName())) continue;
-            DumpIdentifier.Identity id = identifier.identify(f);
-            for (int i = 0; i < kinds.length; i++) {
-                HomeModel.Source s = sourceOf(id, kinds[i]);
-                if (s != HomeModel.Source.MISSING && rank(s) < rank(best[i])) {
-                    best[i] = s;
-                    from[i] = f;
-                }
+            dumps.add(f);
+            ids.add(identifier.identify(f));
+        }
+        // the game first: its region is the one the update must be of
+        int game = -1;
+        HomeModel.Source gameSource = HomeModel.Source.MISSING;
+        for (int i = 0; i < dumps.size(); i++) {
+            HomeModel.Source s = sourceOf(ids.get(i), DumpIdentifier.Identity.Kind.GAME);
+            if (s == HomeModel.Source.MISSING) continue;
+            if (rank(s) < rank(gameSource) || (rank(s) == rank(gameSource) && prefers(preferRegion, ids.get(i), ids.get(game)))) {
+                gameSource = s;
+                game = i;
             }
         }
-        return new Found(best[0], from[0], best[1], from[1], best[2], from[2]);
+        String gameRegion = game >= 0 && playsRegion(ids.get(game)) ? regionOf(ids.get(game)) : null;
+        String wantedRegion = gameRegion != null ? gameRegion : preferRegion;
+        int update = -1;
+        HomeModel.Source updateSource = HomeModel.Source.MISSING;
+        for (int i = 0; i < dumps.size(); i++) {
+            DumpIdentifier.Identity id = ids.get(i);
+            HomeModel.Source s = sourceOf(id, DumpIdentifier.Identity.Kind.UPDATE);
+            if (s == HomeModel.Source.MISSING) continue;
+            // a mixed pair is never used: an update of the other region than the game's is the wrong one
+            if (gameRegion != null && playsRegion(id) && !regionOf(id).equals(gameRegion)) s = HomeModel.Source.WRONG_REGION;
+            if (rank(s) < rank(updateSource) || (rank(s) == rank(updateSource) && update >= 0
+                    && wantedRegion != null && prefers(wantedRegion, id, ids.get(update)))) {
+                updateSource = s;
+                update = i;
+            }
+        }
+        HomeModel.Source xxSource = HomeModel.Source.MISSING;
+        int xx = -1;
+        for (int i = 0; i < dumps.size(); i++) {
+            HomeModel.Source s = sourceOf(ids.get(i), DumpIdentifier.Identity.Kind.XX);
+            if (s != HomeModel.Source.MISSING && rank(s) < rank(xxSource)) {
+                xxSource = s;
+                xx = i;
+            }
+        }
+        String region = gameRegion;
+        if (region == null && update >= 0 && playsRegion(ids.get(update))) region = regionOf(ids.get(update));
+        return new Found(gameSource, game < 0 ? null : dumps.get(game), updateSource, update < 0 ? null : dumps.get(update),
+                xxSource, xx < 0 ? null : dumps.get(xx), region);
+    }
+
+    /** The file is of a region the app plays (the American or the European one). */
+    private static boolean playsRegion(DumpIdentifier.Identity id) {
+        return id.region == DumpIdentifier.Identity.Region.USA || id.region == DumpIdentifier.Identity.Region.EUR;
+    }
+
+    private static String regionOf(DumpIdentifier.Identity id) {
+        return id.region == DumpIdentifier.Identity.Region.EUR ? Regions.EUR : Regions.USA;
+    }
+
+    /** {@code candidate} is of the preferred region and {@code best} (null: none yet) is not. */
+    private static boolean prefers(String preferred, DumpIdentifier.Identity candidate, DumpIdentifier.Identity best) {
+        if (preferred == null || !playsRegion(candidate) || !regionOf(candidate).equals(preferred)) return false;
+        return best == null || !playsRegion(best) || !regionOf(best).equals(preferred);
     }
 
     static boolean hasDumpExtension(String name) {

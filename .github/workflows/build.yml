@@ -1,10 +1,12 @@
-name: Build APK
+name: Build
 
-# Pushes and pull requests: the debug APK and the unit tests.
+# Pushes and pull requests: the debug APK, the unit tests and the PC program (MH4UHeavenfallPC-windows.zip, an artifact).
 # A tag v<version> (the version in heavenfall/VERSION): the build job also builds the release APK, unsigned; it never
-# sees the signing key. The release job then runs in the environment "release" (its required reviewers approve it):
-# only for a tag whose commit is on main, it signs that APK with the key from the environment's secrets, checks it and
-# creates the release on the tagged commit. A missing secret fails it: it never signs with the debug key.
+# sees the signing key. The pc job builds the PC program on Windows; it never sees the key either. The release job then
+# runs in the environment "release" (its required reviewers approve it): only for a tag whose commit is on main, it
+# signs the APK with the key from the environment's secrets, checks it and creates ONE release on the tagged commit
+# with the signed APK, the build file, the PC zip (each with its .sha256) and both release files. A missing secret
+# fails it: it never signs with the debug key.
 on:
   push:
     branches: ['**']
@@ -96,8 +98,93 @@ jobs:
             Heavenfall-android-build.json
           if-no-files-found: error
 
+  pc:
+    # The PC program (MH4UHeavenfallPC.exe): scripts/build_pc.sh with llvm-mingw, the zip and its checksum as the artifact "pc".
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      PC_ZIP: MH4UHeavenfallPC-windows.zip
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Tag matches heavenfall/VERSION
+        if: env.IS_RELEASE == 'true'
+        shell: bash
+        run: |
+          V=$(tr -d '\r\n ' < heavenfall/VERSION)
+          if [ "$GITHUB_REF_NAME" != "v$V" ]; then
+            echo "The tag is $GITHUB_REF_NAME but heavenfall/VERSION says $V." >&2
+            exit 1
+          fi
+      - name: Tools (CMake and Ninja, pinned with hashes)
+        shell: bash
+        run: |
+          pip install --require-hashes --only-binary :all: -r .github/ci-requirements.txt
+      - name: Toolchain (llvm-mingw 20241217, UCRT, x86_64; its SHA-256 is pinned)
+        shell: pwsh
+        run: |
+          $expected = 'f4f3ad8616c4183ce7b0d72df634400945b41ea9816145fc2430df6003455db7'
+          $zip = Join-Path $env:RUNNER_TEMP 'llvm-mingw.zip'
+          Invoke-WebRequest -Uri 'https://github.com/mstorsjo/llvm-mingw/releases/download/20241217/llvm-mingw-20241217-ucrt-x86_64.zip' -OutFile $zip
+          $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLower()
+          if ($got -ne $expected) { throw "llvm-mingw: SHA-256 $got, expected $expected" }
+          $dir = Join-Path $env:RUNNER_TEMP 'llvm'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $dir
+          if ($LASTEXITCODE -ne 0) { throw 'llvm-mingw: unpacking failed' }
+          Remove-Item $zip
+          "LLVM_MINGW=$dir\llvm-mingw-20241217-ucrt-x86_64" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/sdl3-win
+          key: sdl3-win-3.4.18-llvm-mingw-20241217-${{ hashFiles('scripts/build_pc.sh') }}
+      - name: Build the PC program, the folder and the zip
+        shell: bash
+        run: PACK=1 bash scripts/build_pc.sh
+      - name: PC host tests (llvm-mingw's clang and the SDL 3 the build made; no window, no game)
+        shell: bash
+        run: |
+          LLVM="$(cygpath -m "$LLVM_MINGW")"
+          export PATH="$LLVM/bin:$PATH"
+          export CC="$LLVM/bin/x86_64-w64-mingw32-clang.exe" CXX="$LLVM/bin/x86_64-w64-mingw32-clang++.exe"
+          export TMPDIR="$(cygpath -m "$RUNNER_TEMP")"
+          export SDL3="$PWD/build/sdl3-win/out"
+          sh app_native/pc/tests/run_tests.sh "$TMPDIR/pc_native_test"
+          sh app_native/pc/tests/run_selfupdate_tests.sh "$TMPDIR/pc_selfupdate_test"
+      - name: The release program holds no test hook and answers its command-line modes
+        shell: bash
+        run: |
+          python app_native/pc/tests/release_bytes_test.py build/pc/MH4UHeavenfallPC/MH4UHeavenfallPC.exe
+          python app_native/pc/tests/cli_test.py build/pc/MH4UHeavenfallPC/MH4UHeavenfallPC.exe "$RUNNER_TEMP/pc_cli_test"
+      - name: The zip is the program of this version
+        shell: bash
+        run: |
+          cd build/pc
+          test -f "$PC_ZIP" && test -f "$PC_ZIP.sha256"
+          sha256sum -c "$PC_ZIP.sha256"
+          V=$(tr -d '\r\n ' < ../../heavenfall/VERSION)
+          GOT=$(MH4UHeavenfallPC/MH4UHeavenfallPC.exe --version | tr -d '\r\n ')
+          if [ "$GOT" != "$V" ]; then
+            echo "The program says version '$GOT' but heavenfall/VERSION says $V." >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pc
+          path: |
+            build/pc/MH4UHeavenfallPC-windows.zip
+            build/pc/MH4UHeavenfallPC-windows.zip.sha256
+          if-no-files-found: error
+
   release:
-    needs: build
+    needs: [build, pc]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -119,6 +206,9 @@ jobs:
       - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
           name: apk
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: pc
       - name: Sign and check (the release key, never the debug one)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -152,17 +242,26 @@ jobs:
       - name: Checksum and release file
         run: |
           sha256sum Heavenfall-android.apk > Heavenfall-android.apk.sha256
-          # the file the app reads when GitHub's API gives no usable answer: GitHub's "latest release" shape
+          # the PC zip is what the pc job built and checked (it has no secret): its checksum must still match
+          sha256sum -c MH4UHeavenfallPC-windows.zip.sha256
+          # the files the apps read when GitHub's API gives no usable answer: GitHub's "latest release" shape, listing
+          # every asset. Heavenfall-release.json has the URLs under this repository's name (the new app and the PC
+          # program). Heavenfall-android-release.json keeps them under the repository's OLD name, forever: the installed
+          # APKs 1.1.x accept only that name (ReleaseRules.java) and GitHub redirects it to this repository.
           python3 heavenfall/tools/make_release_json.py --repository "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME" \
-            --out Heavenfall-android-release.json Heavenfall-android.apk Heavenfall-android.apk.sha256 \
-            Heavenfall-android-build.json
+            --out Heavenfall-release.json \
+            --legacy-repository popzol/heavenfall-recomp-android --legacy-out Heavenfall-android-release.json \
+            Heavenfall-android.apk Heavenfall-android.apk.sha256 \
+            Heavenfall-android-build.json \
+            MH4UHeavenfallPC-windows.zip MH4UHeavenfallPC-windows.zip.sha256
       - name: Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "$TAG" Heavenfall-android.apk Heavenfall-android.apk.sha256 Heavenfall-android-build.json \
-            Heavenfall-android-release.json \
+            MH4UHeavenfallPC-windows.zip MH4UHeavenfallPC-windows.zip.sha256 \
+            Heavenfall-release.json Heavenfall-android-release.json \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Heavenfall ${TAG#v}" --generate-notes \
             --notes "Heavenfall is a modified version of 4u-native by khorne-hub (https://github.com/khorne-hub/4u-native). It is not the original and is not made or endorsed by khorne-hub. It holds no game data."
       - name: Remove the signing key

@@ -88,7 +88,10 @@ struct ImageRegion {
 
 // A screen's picture as the render target its display transfer read holds it (SharedPicture::Target): the reader
 // turns it upright itself, as the transfer and the display would (gpu/native's upright copy, kScreenFragmentGlsl).
-// Upright pixel (x, y) of the screen at N x (x across, 0 <= x < rows; y down, 0 <= y < row_pixels), k = (y < N ? 1 : 0):
+// Every value is in the buffer's own pixels (host pixels at the renderer's scale, mh4n/render_scale.h, whole or a
+// fraction): the upright picture is those pixels turned, one for one. With N = `scale` (the host pixels of the
+// framebuffer's column 0: N at a whole scale N), upright pixel (x, y) of the screen (x across, 0 <= x < rows; y down,
+// 0 <= y < row_pixels), k = (y < N ? 1 : 0):
 //   framebuffer row fy = x + k, column fx = row_pixels + N - 1 - y - k * row_pixels (the display's one-pixel shift);
 //   fy >= rows: black (past the framebuffer); else the transfer's input row r = (flip ? rows - 1 - fy : fy), which is
 //   the buffer's pixel (fx, first - r): column fx, row first - r (row 0 first in memory).
@@ -96,11 +99,11 @@ struct ImageRegion {
 // (v >> (8 - b), then (q << (8 - b)) | (q >> (2b - 8)): the target's format, then the framebuffer's), alpha 1; the
 // reader filters those values, as it would filter the upright picture's texels.
 struct TargetLayout {
-    u32 scale = 1;       // N
-    u32 row_pixels = 0;  // the framebuffer's pixels a row (the transfer's output width) times N
-    u32 rows = 0;        // the framebuffer's rows (the transfer's output height) times N
+    u32 scale = 1;       // N: the host pixels of the framebuffer's column 0 (the display's one-pixel shift moves them)
+    u32 row_pixels = 0;  // the host pixels of a framebuffer row (the transfer's output width)
+    u32 rows = 0;        // the host rows of the framebuffer (the transfer's output height)
     bool flip = false;   // the transfer turned its input upside down
-    s32 first = 0;       // the buffer row of the transfer's input row 0
+    s32 first = 0;       // the buffer row of the transfer's input row 0 (its top host row)
     u8 bits_in[3] = {8, 8, 8};   // R, G, B bits of the target's format (8, 6, 5 or 4)
     u8 bits_out[3] = {8, 8, 8};  // ... of the framebuffer's
     u32 UprightWidth() const { return rows; }
@@ -115,7 +118,7 @@ struct TargetLayout {
 struct Win32SharedMemory {
     void* handle = nullptr;     // a HANDLE
     u64 size = 0;               // the allocation's size in bytes
-    u32 width = 0, height = 0;  // the image: R8G8B8A8, optimal tiling, one level
+    u32 width = 0, height = 0;  // the image: R8G8B8A8, one level, in the tiling `linear` says
     bool dedicated = true;      // a dedicated allocation (GL_DEDICATED_MEMORY_OBJECT_EXT)
     bool linear = false;        // linear tiling (GL_TEXTURE_TILING_EXT GL_LINEAR_TILING_EXT), else optimal
     u8 device_uuid[16] = {};
@@ -315,6 +318,7 @@ namespace detail {
 struct ShowFlags {
     std::atomic<bool> shared_refused{false};
     std::atomic<bool> cannot_draw{false};
+    std::atomic<bool> optimal_tiling{false};
 };
 inline ShowFlags& Flags() {
     static ShowFlags* flags = new ShowFlags;  // (never destroyed, as the backend's slot below)
@@ -331,6 +335,17 @@ inline void SetSharedPicturesRefused(bool refused) {
 }
 inline bool SharedPicturesRefused() {
     return detail::Flags().shared_refused.load(std::memory_order_relaxed);
+}
+
+// The app's side refused a shared picture in linear tiling (Win32SharedMemory::linear; its OpenGL would not import it):
+// the renderer makes its shared buffers again in optimal tiling from its next screen on, before the app gives up on
+// shared pictures (B521). Set by the app (any thread; false again when a run starts), read by the renderer on its own
+// thread.
+inline void SetSharedOptimalTiling(bool optimal) {
+    detail::Flags().optimal_tiling.store(optimal, std::memory_order_relaxed);
+}
+inline bool SharedOptimalTiling() {
+    return detail::Flags().optimal_tiling.load(std::memory_order_relaxed);
 }
 
 // The renderer's check right after it made its device failed: the driver refused the pipelines it built through the

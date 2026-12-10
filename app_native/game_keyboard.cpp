@@ -383,6 +383,8 @@ void draw_panel(ImDrawList* dl, float u) {
 
 }  // namespace
 
+bool game_keyboard_showing() { return showing(); }
+
 bool game_keyboard_event(const SDL_Event& e) {
     if (!g.active || g.decided_at) return false;
     switch (e.type) {

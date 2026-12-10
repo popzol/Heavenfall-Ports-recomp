@@ -34,6 +34,11 @@ public final class UpdateRequest {
      */
     public final String variant;
     // END heavenfall
+    /**
+     * (E3) The region of the player's game ({@link Regions}), as the folder scan found it: the job asks the release for
+     * this region's sets. A job saved before the European game was supported has none: it is the American one.
+     */
+    public final String region;
 
     public UpdateRequest(String editionId, JobPaths paths, String appVersion, boolean xx, boolean forceMod,
                          boolean forceBuild, int basePermille) {
@@ -42,6 +47,13 @@ public final class UpdateRequest {
 
     public UpdateRequest(String editionId, JobPaths paths, String appVersion, boolean xx, boolean forceMod,
                          boolean forceBuild, int basePermille, String variant) {
+        this(editionId, paths, appVersion, xx, forceMod, forceBuild, basePermille, variant, Regions.USA);
+    }
+
+    public UpdateRequest(String editionId, JobPaths paths, String appVersion, boolean xx, boolean forceMod,
+                         boolean forceBuild, int basePermille, String variant, String region) {
+        if (!Regions.isKnown(region)) throw new IllegalArgumentException("update request: region " + region);
+        this.region = region;
         this.variant = variant == null ? "" : variant;
         if (editionId == null || editionId.isEmpty()) throw new IllegalArgumentException("update request: no edition");
         if (paths == null) throw new IllegalArgumentException("update request: no paths");
@@ -63,7 +75,7 @@ public final class UpdateRequest {
      */
     public UpdateRequest resumed(Resume note, String runningApp) {
         return new UpdateRequest(editionId, paths, runningApp, note != null ? note.withXx : xx, false, false,
-                note != null ? note.basePermille : 0, variant);
+                note != null ? note.basePermille : 0, variant, region);
     }
 
     /** Saves the request in {@link JobPaths#jobFile}: a job that was interrupted can be started again from it. */
@@ -81,6 +93,7 @@ public final class UpdateRequest {
         Json.put(o, "force_build", forceBuild);
         Json.put(o, "base_permille", basePermille);
         if (!variant.isEmpty()) Json.put(o, "variant", variant);   // heavenfall (A16)
+        if (!Regions.USA.equals(region)) Json.put(o, "region", region);   // heavenfall (E3): absent = the American game's job
         Json.put(o, "dumps", paths.dumpsJson());
         return o.toString();
     }
@@ -102,9 +115,10 @@ public final class UpdateRequest {
         }
         JobPaths paths = JobPaths.fromJson(Json.child(o, "dumps"), places, gameFolder);
         if (paths == null) return null;
+        String region = o.has("region") ? Json.string(o, "region") : Regions.USA;
         try {
             return new UpdateRequest(Json.string(o, "edition"), paths, Json.string(o, "app_version"), xx, forceMod,
-                    forceBuild, base.intValue(), Json.string(o, "variant"));
+                    forceBuild, base.intValue(), Json.string(o, "variant"), region);
         } catch (IllegalArgumentException e) {
             return null;
         }

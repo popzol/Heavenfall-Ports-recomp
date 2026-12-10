@@ -52,20 +52,28 @@ constexpr u32 kFbStride = 0x24;
 constexpr u32 kLcdColorFillTop = 0x81;
 constexpr u32 kLcdColorFillBottom = 0x281;
 
-// The RGBA8 `pixels` (width x height) enlarged `scale` times, nearest.
-std::shared_ptr<std::vector<u8>> Enlarge(const std::vector<u8>& pixels, u32 width, u32 height, u32 scale) {
-    const std::size_t out_width = static_cast<std::size_t>(width) * scale;
-    auto out = std::make_shared<std::vector<u8>>(out_width * height * scale * 4);
-    for (u32 y = 0; y < height; ++y) {
-        u8* row = out->data() + static_cast<std::size_t>(y) * scale * out_width * 4;
-        const u8* in = pixels.data() + static_cast<std::size_t>(y) * width * 4;
-        for (u32 x = 0; x < width; ++x) {
-            for (u32 i = 0; i < scale; ++i) {
-                std::memcpy(row + (static_cast<std::size_t>(x) * scale + i) * 4, in + static_cast<std::size_t>(x) * 4, 4);
-            }
+// The upright RGBA8 `pixels` of a screen (width x height: across, down) at `scale`: Across().Host(width) x
+// Down().Host(height) pixels, each host pixel the 1x pixel the renderer's picture shows there (scaled_screens.h
+// ScreenColumnOf, ScreenRowOf): the size and the places ReadScaledScreen's pictures have.
+std::shared_ptr<std::vector<u8>> Enlarge(const std::vector<u8>& pixels, u32 width, u32 height, RenderScale scale) {
+    const AxisScale across = scale.Across(), down = scale.Down();
+    const u32 out_width = across.Host(width), out_height = down.Host(height);
+    auto out = std::make_shared<std::vector<u8>>(static_cast<std::size_t>(out_width) * out_height * 4);
+    std::vector<u32> column(out_width);  // the 1x column of each host column (below `width`: x < Host(width))
+    for (u32 x = 0; x < out_width; ++x) {
+        column[x] = gpu::ScreenColumnOf(across, width, x);
+    }
+    const std::size_t row_bytes = static_cast<std::size_t>(out_width) * 4;
+    for (u32 y = 0; y < out_height; ++y) {
+        u8* row = out->data() + y * row_bytes;
+        const u32 in_y = gpu::ScreenRowOf(down, height, y);
+        if (y > 0 && gpu::ScreenRowOf(down, height, y - 1) == in_y) {
+            std::memcpy(row, row - row_bytes, row_bytes);  // (the same 1x row as the host row above)
+            continue;
         }
-        for (u32 i = 1; i < scale; ++i) {
-            std::memcpy(row + i * out_width * 4, row, out_width * 4);
+        const u8* in = pixels.data() + static_cast<std::size_t>(in_y) * width * 4;
+        for (u32 x = 0; x < out_width; ++x) {
+            std::memcpy(row + static_cast<std::size_t>(x) * 4, in + static_cast<std::size_t>(column[x]) * 4, 4);
         }
     }
     return out;
@@ -95,7 +103,7 @@ DisplayMemGpu::DisplayMemGpu(gpu::Host& host, std::unique_ptr<gpu::Gpu> inner)
     }
     shadow_.Load(gpu_regs.data(), lcd_regs.data());
     scaled_ = dynamic_cast<gpu::ScaledScreens*>(inner_.get());
-    scale_ = scaled_ != nullptr ? std::max<u32>(scaled_->ScreenScale(), 1) : 1;
+    scale_ = scaled_ != nullptr ? scaled_->ScreenScale().Clamped() : RenderScale{};
     if (scaled_ != nullptr && !scaled_->HasScreens()) {
         scaled_ = nullptr;  // (a scale of 1 without asynchronous screens: the screens come from guest memory)
     }
@@ -332,7 +340,7 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildScreen(u32 screen) {
         }
         last_scaled_[screen] = LastScaled{};
         PrepareScreenMemory(screen);  // a framebuffer the renderer still owes (asynchronous screens) is written first
-        if (scale_ > 1) {
+        if (!scale_.IsOne()) {
             LogMemoryScreen(screen);
         }
     }
@@ -368,11 +376,11 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildScreen(u32 screen) {
         (*pixels)[4 * i + 2] = image.rgb[3 * i + 2];
         (*pixels)[4 * i + 3] = 0xFF;
     }
-    if (scale_ > 1) {
+    if (!scale_.IsOne()) {
         // The renderer has no picture of this framebuffer at its scale: the 1x one, as large.
         pixels = Enlarge(*pixels, result.width, result.height, scale_);
-        result.width *= scale_;
-        result.height *= scale_;
+        result.width = scale_.Across().Host(result.width);
+        result.height = scale_.Down().Host(result.height);
     }
     result.pixels = std::move(pixels);
     result.region = {0, 0, result.width, result.height};
@@ -458,7 +466,7 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildMemoryScreen(u32 screen)
     const u8* extra = host_.PhysicalPointer(address + static_cast<u32>(stored), bpp);
     // what the picture is made of: the registers and the bytes (the extra pixel too)
     u64 key = XXH3_64bits(data, static_cast<size_t>(stored));
-    const u32 params[6] = {address, format, stride, columns, scale_, extra != nullptr ? 1u : 0u};
+    const u32 params[7] = {address, format, stride, columns, scale_.x.n, scale_.y.n, extra != nullptr ? 1u : 0u};
     key = XXH3_64bits_withSeed(params, sizeof(params), key);
     if (extra != nullptr) {
         key = XXH3_64bits_withSeed(extra, bpp, key);
@@ -473,7 +481,7 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildMemoryScreen(u32 screen)
     const size_t bytes = static_cast<size_t>(columns) * stride * 4;
     std::shared_ptr<std::vector<u8>> pixels;
     last.image.pixels.reset();
-    if (last.storage != nullptr && last.storage.use_count() == 1 && scale_ == 1 && last.storage->size() == bytes) {
+    if (last.storage != nullptr && last.storage.use_count() == 1 && scale_.IsOne() && last.storage->size() == bytes) {
         pixels = std::move(last.storage);  // nobody holds the old picture any more: its storage again
     } else {
         pixels = std::make_shared<std::vector<u8>>(bytes);
@@ -486,10 +494,10 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildMemoryScreen(u32 screen)
     case 3: DecodeFramebuffer<3, 2>(data, extra, stride, columns, pixels->data()); break;
     default: DecodeFramebuffer<4, 2>(data, extra, stride, columns, pixels->data()); break;
     }
-    if (scale_ > 1) {
+    if (!scale_.IsOne()) {
         pixels = Enlarge(*pixels, result.width, result.height, scale_);
-        result.width *= scale_;
-        result.height *= scale_;
+        result.width = scale_.Across().Host(result.width);
+        result.height = scale_.Down().Host(result.height);
     }
     last.storage = pixels;
     result.pixels = std::move(pixels);
@@ -518,11 +526,25 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildScaledScreen(u32 screen)
         return std::nullopt;
     }
     present::ScreenImage result;
-    result.width = rows * scale_;
-    result.height = stride / bpp * scale_;
+    result.width = scale_.Across().Host(rows);  // (ReadScaledScreen's size)
+    result.height = scale_.Down().Host(stride / bpp);
     LastScaled& last = last_scaled_[screen];
     const bool last_fits = last.image && last.image->width == result.width && last.image->height == result.height;
-    auto pixels = std::make_shared<std::vector<u8>>();
+    // B521: each read is the whole picture through the CPU (10 MB at 5x), and the window shows a picture a vsync of the
+    // display at most: a picture already published is not read again, and while the display's vsync is known a new one
+    // waits for the next vsync's time (the VBlank runs at up to 1000 Hz: a read at every VBlank held the renderer's
+    // thread, and the game behind it, to a few frames a second)
+    if (last_fits) {
+        const u64 known = scaled_->ScaledScreenSequence(address, format, stride, rows);
+        if (known != 0 && known == last.sequence) {
+            return last.image;
+        }
+        const u64 period = pacing::g_display_period_ns.load(std::memory_order_relaxed);
+        if (period != 0 && pacing::NowNs() - last.read_ns < period - period / 8) {
+            return last.image;
+        }
+    }
+    std::shared_ptr<std::vector<u8>> pixels = SparePixels(last);
     u64 sequence = 0;
     using Read = gpu::ScaledScreens::ScreenRead;
     Read read = scaled_->ReadScaledScreen(address, format, stride, rows, *pixels, /*wait=*/false, &sequence);
@@ -551,7 +573,23 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildScaledScreen(u32 screen)
     last.image = result;
     last.sequence = sequence;
     last.made = next_sequence_;
+    last.read_ns = pacing::NowNs();
     return result;
+}
+
+std::shared_ptr<std::vector<u8>> DisplayMemGpu::SparePixels(LastScaled& last) {
+    // (a buffer of the screen's own that nobody else holds any more: the last picture's, the window's, the one in flight
+    // keep theirs; a read into it changes no size, so nothing is allocated or cleared)
+    for (std::shared_ptr<std::vector<u8>>& spare : last.spares) {
+        if (spare != nullptr && spare.use_count() == 1) {
+            return spare;
+        }
+    }
+    auto made = std::make_shared<std::vector<u8>>();
+    if (last.spares.size() < kSparePixels) {
+        last.spares.push_back(made);
+    }
+    return made;
 }
 
 std::optional<present::ScreenImage> DisplayMemGpu::BuildSharedScreen(u32 screen) {

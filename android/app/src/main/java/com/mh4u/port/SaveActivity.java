@@ -569,6 +569,13 @@ public class SaveActivity extends Activity {
                 if (cut > 0 && !new File(p.substring(0, cut)).equals(root)) starts.add(new File(p.substring(0, cut)));
             }
         for (File s : starts) scan(s, 0, found);
+        File other = otherRegionSave();  // (B507: the app's own folder is not searched; the save left there is offered first)
+        if (other != null) {
+            boolean listed = false;
+            for (Source s : found) listed |= s.data.getAbsoluteFile().equals(other.getAbsoluteFile());
+            Source s = listed ? null : candidate(other);
+            if (s != null) found.add(0, s);
+        }
         runOnUiThread(() -> show(found));
     }
 
@@ -605,14 +612,30 @@ public class SaveActivity extends Activity {
     /** A save the game itself uses (its own folder, or the save folder chosen): not something to import. */
     private boolean inUse(File dir) {
         String p = dir.getAbsolutePath();
-        return p.startsWith(userDir(this).getAbsolutePath() + "/") || p.startsWith(SaveFolder.active(this).getAbsolutePath() + "/");
+        return (p.startsWith(userDir(this).getAbsolutePath() + "/") || p.startsWith(SaveFolder.active(this).getAbsolutePath() + "/"))
+                && !isOtherRegionSave(dir);
     }
+
+    // BEGIN heavenfall (B507): the other MH4U region's save in the save folder the game uses, which a change of the game's
+    // region leaves there when both games had hunters (its notice sends the player here); null when there is none
+    private File otherRegionSave() {
+        String region = USA.equals(game) ? io.github.popzol.heavenfall.Regions.USA
+                      : EUR.equals(game) ? io.github.popzol.heavenfall.Regions.EUR : null;
+        return new io.github.popzol.heavenfall.RegionSave(SaveFolder.active(this), SaveFolder.backups(this)).otherSave(region);
+    }
+
+    private boolean isOtherRegionSave(File dir) {
+        File other = otherRegionSave();
+        return other != null && other.getAbsoluteFile().equals(dir.getAbsoluteFile());
+    }
+    // END heavenfall
 
     /** "Azahar · European game · 1 hunter · 2026-11-06 14:45": where it is, as the player would know it. */
     private String describe(Source s, Map<String, File> files) {
         String p = s.data.getAbsolutePath(), low = p.toLowerCase(Locale.ROOT);
         String where = low.contains("citra") ? "Citra" : low.contains("azahar") ? "Azahar" : low.contains("lime3ds") ? "Lime3DS"
                      : low.contains("/checkpoint/") ? "Checkpoint" : low.contains("/jksm/") ? "JKSM" : null;
+        if (where == null && isOtherRegionSave(s.data)) where = "Heavenfall";  // (B507: the app's own save folder)
         if (where == null) {  // (the folder the player would know it by: the one that holds sdmc, else the save's own)
             String root = Environment.getExternalStorageDirectory().getAbsolutePath();
             int cut = p.indexOf("/sdmc/");

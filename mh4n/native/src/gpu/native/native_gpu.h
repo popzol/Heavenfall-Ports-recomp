@@ -65,9 +65,12 @@
 // an image of fewer levels (a plain counter, not `stubbed:*`: mipmaps off, a render target's image, an HD pack's): a minified
 // draw of such a texture samples level 0 and is not the game's picture.
 //
-// RESOLUTION SCALING (`--scale N`, the shortest path to N2-15; scaled_screens.h has the whole of it): the targets are images
-// of N times the size, the viewport, the draw rectangle and the scissor are N times larger; a write-back downscales
-// (ReadbackToGuest at scale N) and a load upscales (nearest), so guest memory keeps the 1x picture.
+// RESOLUTION SCALING (`--scale`, the shortest path to N2-15; scaled_screens.h has the whole of it): a rational scale on
+// each axis of a target, in eighths (mh4n/render_scale.h: 4.5x, or 6 across x 4.5 down). The targets' images are
+// Host(width) x Host(height) pixels, PICA pixel g the host pixels [Host(g), Host(g + 1)); the viewport is scaled exactly,
+// the draw rectangle and the scissor through Host; a write-back downscales (ReadbackToGuest at the scale: the host pixel
+// in the middle of each run) and a load upscales (each host pixel its PICA pixel), so guest memory keeps the 1x picture.
+// At a whole scale every size and position is the old N times the 1x one.
 //
 // LIGHTING FIX-UP (`--lighting-fixup`, NativeOptions::lighting_fixup): the quaternion flip of lit draws in the fixed
 // geometry stage (fragment/lighting/fixup.h) or without one (shader/vertex_shader.h, `pull_fixup`): the draw's triangles
@@ -88,6 +91,7 @@
 #include "mh4n/gpu.h"
 #include "mh4n/gpu_debug.h"
 #include "mh4n/options.h"
+#include "mh4n/render_scale.h"
 
 namespace mh4n::gpu::native {
 
@@ -96,9 +100,10 @@ struct NativeOptions {
     Options options;
     // Every draw takes the ubershader (`--force-ubershader`).
     bool force_ubershader = false;
-    // The internal resolution (`--scale N`, 1 to kMaxScale): render targets at N times the PICA's size (see
-    // scaled_screens.h). 1 is the PICA's own resolution, exactly as without the option.
-    u32 scale = 1;
+    // The internal resolution (`--scale`: "N", "4.5" or across x down, "6x4.5"; each axis 1x to 10x, render_scale.h):
+    // render targets at that scale of the PICA's size (see scaled_screens.h). 1x is the PICA's own resolution, exactly
+    // as without the option.
+    RenderScale scale{};
     // A texture that is exactly a colour target samples the target's image (`--target-textures on|off`, default on).
     bool target_textures = true;
     // Display transfers of a target the GPU is still drawing go to the GPU, with no wait (`--async-screens on|off`,
@@ -114,7 +119,6 @@ struct NativeOptions {
     // start, a write at a time on its thread)
     bool register_write_log = true;
 };
-inline constexpr u32 kMaxScale = 10;
 
 // The `--gpu native` Gpu. Constructed with the host and the options; it touches no device until its first draw.
 class NativeGpu : public Gpu, public GpuDebug {

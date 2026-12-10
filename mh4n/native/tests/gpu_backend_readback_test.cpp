@@ -37,6 +37,7 @@
 #include "gpu/backend/sync/sync.h"
 #include "gpu/backend/targets/impl.h"
 #include "gpu/backend/targets/upload.h"
+#include "mh4n/render_scale.h"
 #include "support/vulkan_device.h"
 
 #include "gpu_backend_sync_shaders.inc"
@@ -575,6 +576,71 @@ TEST_CASE("read_image/a_region_comes_row_by_row_without_padding_and_a_bad_region
 }
 
 // ---- errors and the owner rule -------------------------------------------------------------------------------------------
+
+// ---- a target drawn at the internal scale (mh4n/render_scale.h) ----------------------------------------------------
+
+namespace {
+
+// The host pixel a scaled readback takes on an axis of `n` eighths for the 1x position g: the middle of the host pixels
+// [floor(g n / 8), floor((g + 1) n / 8)) that PICA pixel covers, rounded down. Written out here from that definition.
+u32 MiddleOf(u32 g, u32 n) {
+    const u32 lo = g * n / 8, hi = (g + 1) * n / 8;
+    return (lo + hi) / 2;
+}
+
+}  // namespace
+
+// Catches a readback at a fractional scale (4.5x: pixels 4 and 5 host pixels wide; a phone's 6 across and 4.5 down) that
+// reads the old p = g * N + N / 2, or the same N on both axes, or a pixel outside the PICA pixel's own run, so that the
+// write-back would not be the pixel a snapshot of the same target takes; and, at the whole scales, any change from the
+// old sample.
+TEST_CASE("scale/each_pixel_is_read_at_the_middle_of_its_host_run_on_each_axis_at_whole_and_fractional_scales") {
+    std::shared_ptr<Backend> backend = MakeBackend();
+    if (!backend) return;
+    // the old samples, literally: 2x is 2 g + 1, 3x 3 g + 1; 4.5x's runs start at 0, 4, 9, 13, 18
+    CHECK(MiddleOf(5, 16) == 11);
+    CHECK(MiddleOf(5, 24) == 16);
+    CHECK(MiddleOf(0, 36) == 2);
+    CHECK(MiddleOf(1, 36) == 6);
+    CHECK(MiddleOf(2, 36) == 11);
+    CHECK(MiddleOf(3, 36) == 15);
+    // A 32 x 24 target; the rect (8, 8) 16 x 8 inside it, in the image's 1x pixels. Host pixel (hx, hy) holds R = hx,
+    // G = hy, B 0x55, A 0xFF (every host size here is below 256).
+    struct Case {
+        u32 nx, ny;  // eighths on the image's width and height
+    };
+    for (const Case c : {Case{8, 8}, Case{16, 16}, Case{24, 24}, Case{36, 36}, Case{36, 48}, Case{48, 36}, Case{9, 9}}) {
+        INFO("scale " << c.nx << "/8 x " << c.ny << "/8");
+        const u32 width = 32 * c.nx / 8, height = 24 * c.ny / 8;
+        std::shared_ptr<Image> image = MakeImage(*backend, Format::Rgba8Unorm, width, height);
+        std::vector<u8> pixels;
+        for (u32 hy = 0; hy < height; ++hy) {
+            for (u32 hx = 0; hx < width; ++hx) {
+                pixels.insert(pixels.end(), {static_cast<u8>(hx), static_cast<u8>(hy), 0x55, 0xFF});
+            }
+        }
+        Fill(*backend, *image, width, height, pixels);
+        const Rect rect{8, 8, 16, 8};
+        std::vector<u8> bytes(16 * 8 * 4, 0xCC);
+        const mh4n::RenderScale scale{{c.nx}, {c.ny}};
+        Result<void> read = backend->ReadbackToGuest(*image, rect, PicaFormat::Rgba8, bytes, scale);
+        REQUIRE_MESSAGE(read.ok(), read.error());
+        // guest row gy of the rect is image row rect.y + rect.height - 1 - gy; RGBA8 is A, B, G, R in memory
+        const std::vector<u8> expected = Tiled(16, 8, 4, [&](u32 gx, u32 iy) {
+            return std::vector<u8>{0xFF, 0x55, static_cast<u8>(MiddleOf(8 + iy, c.ny)),
+                                   static_cast<u8>(MiddleOf(8 + gx, c.nx))};
+        });
+        CHECK(bytes == expected);
+    }
+    // a rect whose host pixels lie outside the image at that scale is an error
+    std::shared_ptr<Image> image = MakeImage(*backend, Format::Rgba8Unorm, 36, 36);  // 8 x 8 PICA pixels at 4.5x
+    std::vector<u8> bytes(16 * 8 * 4);
+    const mh4n::RenderScale at45 = mh4n::RenderScale::Eighths(36);
+    CHECK(backend->ReadbackToGuest(*image, Rect{0, 0, 8, 8}, PicaFormat::Rgba8, bytes, at45).ok());
+    CHECK_FALSE(backend->ReadbackToGuest(*image, Rect{0, 0, 16, 8}, PicaFormat::Rgba8, bytes, at45).ok());
+    CHECK_FALSE(backend->ReadbackToGuest(*image, Rect{0, 0, 8, 8}, PicaFormat::Rgba8, bytes, mh4n::RenderScale{{36}, {37}}).ok());
+    CHECK_FALSE(backend->ReadbackToGuest(*image, Rect{0, 0, 8, 8}, PicaFormat::Rgba8, bytes, mh4n::RenderScale{{0}, {36}}).ok());
+}
 
 TEST_CASE("errors/a_bad_rect_destination_or_format_is_an_error_not_a_crash") {
     std::shared_ptr<Backend> backend = MakeBackend();

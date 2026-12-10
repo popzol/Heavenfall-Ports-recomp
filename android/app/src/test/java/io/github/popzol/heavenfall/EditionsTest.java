@@ -14,10 +14,10 @@ public class EditionsTest {
     @Test
     public void sampleFileHasTheContractsValues() {
         Editions t = Support.editions();
-        assertEquals("popzol/heavenfall-recomp-android", t.app().repository);
+        assertEquals("popzol/Heavenfall-Ports-recomp", t.app().repository);
         assertEquals("Heavenfall-android.apk", t.app().apk);
-        assertEquals("Heavenfall-android-release.json", t.app().releaseFile);
-        assertEquals("https://github.com/popzol/heavenfall-recomp-android/releases/latest/download/Heavenfall-android-release.json",
+        assertEquals("Heavenfall-release.json", t.app().releaseFile);
+        assertEquals("https://github.com/popzol/Heavenfall-Ports-recomp/releases/latest/download/Heavenfall-release.json",
                 t.app().releaseFileUrl());
         assertEquals(1, t.list().size());
         Editions.Edition e = t.byId("heavenfall_beta");
@@ -28,22 +28,26 @@ public class EditionsTest {
         assertEquals("0004000E00126300", e.updateTitle);
         assertEquals("HeavenfallBeta-android-USA.hfpatch", e.setName("usa", false));
         assertEquals("HeavenfallBeta-android-USA-XX.hfpatch", e.setName("usa", true));
-        assertNull(e.setName("eur", false));
+        // (E3) the European sets are there when the table lists them: each listed region has its default sets and variants
+        for (String region : e.regions()) {
+            assertTrue(region, e.setName(region, false) != null && e.setName(region, true) != null);
+        }
         assertEquals("HeavenfallBeta-3ds-shared.hfpack", e.sharedFile);
         assertEquals("HeavenfallBeta-android-release.json", e.releaseFile);
         // (A16) the release can also carry each variant's set (plain and with MH XX) beside the two default sets
         java.util.List<String> wanted = e.wantedNames();
         assertTrue(wanted.containsAll(Arrays.asList("HeavenfallBeta-android-USA.hfpatch", "HeavenfallBeta-android-USA-XX.hfpatch")));
         assertEquals("HeavenfallBeta-3ds-shared.hfpack", wanted.get(wanted.size() - 1));
-        assertEquals(2 + 2 * Variants.others().size() + 1, wanted.size());
-        for (String v : Variants.others()) {
-            assertTrue(v, wanted.contains(e.setName("usa", false, v)) && wanted.contains(e.setName("usa", true, v)));
+        for (String region : e.regions()) {
+            for (String v : Variants.others()) {
+                assertTrue(region + " " + v, wanted.contains(e.setName(region, false, v)) && wanted.contains(e.setName(region, true, v)));
+            }
         }
         assertNull(t.byId("full"));
     }
 
     /** A table of the shipped file's shape, in a fixed text the broken variants below are cut from. */
-    private static final String SAMPLE = "{\"format\": 1, \"app\": {\"repository\": \"popzol/heavenfall-recomp-android\", "
+    private static final String SAMPLE = "{\"format\": 1, \"app\": {\"repository\": \"popzol/Heavenfall-Ports-recomp\", "
             + "\"apk\": \"Heavenfall-android.apk\", \"release_file\": \"Heavenfall-android-release.json\"}, "
             + "\"editions\": [{\"id\": \"heavenfall_beta\", \"name\": \"Heavenfall Beta\", "
             + "\"repository\": \"popzol/4u-heavenfall-mod-beta\", \"title\": \"0004000000126300\", "
@@ -74,8 +78,8 @@ public class EditionsTest {
         refused("[]");
         refused(with("\"format\": 1", "\"format\": 2"));
         refused(with("\"format\": 1,", ""));
-        refused(with("popzol/heavenfall-recomp-android", "popzol"));
-        refused(with("popzol/heavenfall-recomp-android", "https://github.com/popzol/x"));
+        refused(with("popzol/Heavenfall-Ports-recomp", "popzol"));
+        refused(with("popzol/Heavenfall-Ports-recomp", "https://github.com/popzol/x"));
         refused(with("Heavenfall-android.apk", "../Heavenfall-android.apk"));
         refused(with("0004000000126300", "00040000001263"));
         refused(with("\"editions\": [", "\"editions\": [] , \"x\": ["));

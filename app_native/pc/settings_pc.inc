@@ -42,8 +42,8 @@ void pc_settings_test_page(const std::string& at) {
     const size_t hash = at.find('#');
     const std::string id = at.substr(0, hash);
     const size_t slash = id.find('/');
-    const int at = section_at(id.substr(0, slash));  // (heavenfall: the section by its id)
-    if (at >= 0) first_page(at);
+    const int sec = section_at(id.substr(0, slash));  // (heavenfall: the section by its id)
+    if (sec >= 0) first_page(sec);
     if (slash != std::string::npos) open_page(id);
     if (hash != std::string::npos) focus(at.substr(hash + 1));
 }

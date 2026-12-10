@@ -5,7 +5,7 @@
 // (sharpness 0..1, RCAS's stops = 2 - 2 x sharpness, as FSR 3.1's Sharpness in the MHGU port).
 //
 // Where: the top screen, when it is shown larger than its picture (a 3D resolution below 100 %, the 3DS's 1x: the
-// renderer draws whole multiples of 400x240), in the draw that would put it into the window: its picture upright into a
+// renderer draws eighths of 400x240 on each axis), in the draw that would put it into the window: its picture upright into a
 // render target of its own size (shared_screens_draw_upright, as frame generation does), EASU into one of the size it is
 // shown at, RCAS into another, which is then drawn as a screen SDL would draw (shared_screens_draw: the colour filter goes
 // on it as on the game's own). The game draws its HUD and its text into the same picture, so they are scaled with it.

@@ -5,17 +5,24 @@
 // at VBlank(0). Synthetic data only; no game files.
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "display_mem/display_mem.h"
+#include "gpu/native/scaled_screens.h"
+#include "gpu_null/null_gpu.h"
 #include "mh4n/clock.h"
+#include "mh4n/gpu.h"
+#include "mh4n/pacing_trace.h"
 #include "mh4n/log.h"
 #include "mh4n/memory.h"
 #include "mh4n/options.h"
 #include "mh4n/present.h"
+#include "mh4n/render_scale.h"
 #include "mh4n/runtime.h"
 #if MH4N_DISPLAY_MEM_PLATFORM
 #include "platform/platform_native.h"
@@ -287,3 +294,225 @@ TEST_CASE("display_mem: the top screen is as wide as the hooks' rows say") {
     CHECK(frame.bottom->width == 320);
 }
 #endif
+
+// ---- B521: the screens read back through the CPU (a renderer above 1x whose pictures the app cannot share) ----
+
+namespace {
+
+// A host with VRAM only (the null GPU's framebuffers are there).
+struct VramHost final : gpu::Host {
+    std::vector<u8> vram = std::vector<u8>(kVramSize);
+    u8* PhysicalPointer(u32 paddr, u32 size) override {
+        return paddr >= kVramPaddr && paddr - kVramPaddr + u64{size} <= kVramSize ? vram.data() + (paddr - kVramPaddr)
+                                                                                 : nullptr;
+    }
+    std::optional<u32> VirtualToPhysical(u32 vaddr) override { return vaddr; }
+    void SignalInterrupt(gpu::Interrupt, u64) override {}
+    void Post(std::function<void()> work) override { work(); }
+};
+
+// The null GPU with a renderer's pictures at `scale` (2x unless the fixture says otherwise) of the top screen's
+// framebuffer: each picture a number (`sequence`), each read counted (the whole picture copied, as the native renderer's
+// ReadScaledScreen does). `address` 0: it has no picture, and the display builds the screen from guest memory.
+struct ScaledNullGpu final : gpu::Gpu, gpu::ScaledScreens {
+    ScaledNullGpu(gpu::Host& host, RenderScale scale) : inner(host), scale(scale) {}
+    gpu::null::NullGpu inner;
+    RenderScale scale;
+    u32 address = kTopDefault;
+    u64 sequence = 1;
+    int reads = 0;
+
+    void Execute(const gpu::GxCommand& command) override { inner.Execute(command); }
+    void WriteReg(u32 addr, u32 value) override { inner.WriteReg(addr, value); }
+    u32 ReadReg(u32 addr) override { return inner.ReadReg(addr); }
+    void SetBufferSwap(u32 screen, const gpu::FrameBufferInfo& info) override { inner.SetBufferSwap(screen, info); }
+    void SetColorFill(u32 fill) override { inner.SetColorFill(fill); }
+    void FlushRegion(u32 vaddr, u32 size) override { inner.FlushRegion(vaddr, size); }
+    void InvalidateRegion(u32 vaddr, u32 size) override { inner.InvalidateRegion(vaddr, size); }
+    void VBlank(u32 screen) override { inner.VBlank(screen); }
+
+    RenderScale ScreenScale() const override { return scale; }
+    bool HasScreens() const override { return true; }
+    ScreenRead ReadScaledScreen(u32 paddr, u32 format, u32 stride, u32 rows, std::vector<u8>& rgba, bool,
+                                u64* seq) override {
+        if (paddr != address) return ScreenRead::None;
+        ++reads;
+        const u32 bpp = format == 0 ? 4 : format == 1 ? 3 : 2;
+        // (the size scaled_screens.h gives: rows across at y, a row's pixels down at x)
+        rgba.resize(static_cast<std::size_t>(scale.y.Host(rows)) * scale.x.Host(stride / bpp) * 4);
+        std::fill(rgba.begin(), rgba.end(), static_cast<u8>(sequence));
+        if (seq != nullptr) *seq = sequence;
+        return ScreenRead::Ready;
+    }
+    u64 ScaledScreenSequence(u32 paddr, u32, u32, u32) override { return paddr == address ? sequence : 0; }
+    void PrepareMemory(u32, u32) override {}
+};
+
+struct ScaledFixture {
+    VramHost host;
+    ScaledNullGpu* gpu = nullptr;
+    std::unique_ptr<display_mem::DisplayMemGpu> display;
+    Collector sink;
+    explicit ScaledFixture(RenderScale scale = RenderScale::Whole(2)) {
+        SetLogFilter(LogFilter(LogLevel::Error));
+        auto inner = std::make_unique<ScaledNullGpu>(host, scale);
+        gpu = inner.get();
+        display = std::make_unique<display_mem::DisplayMemGpu>(host, std::move(inner));
+        display->AddScreenSink(&sink);
+    }
+    ~ScaledFixture() {
+        display->RemoveScreenSink(&sink);
+        pacing::g_display_period_ns.store(0);
+        SetLogFilter(LogFilter(LogLevel::Info));
+    }
+    const present::ScreenImage& Top() {
+        display->VBlank(0);
+        REQUIRE(!sink.frames.empty());
+        REQUIRE(sink.frames.back().top.has_value());
+        return *sink.frames.back().top;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("display_mem: a picture read back is read once, the VBlanks that show it again publish it unread") {
+    // (B521: "No limit"'s VBlank runs at 1000 Hz, and a 10 MB read at every one held the renderer's thread, and the game
+    // behind it, to a few frames a second)
+    ScaledFixture f;
+    const present::ScreenImage first = f.Top();
+    CHECK(first.width == 800);
+    CHECK(first.height == 480);
+    CHECK(f.gpu->reads == 1);
+    for (int i = 0; i < 59; ++i) {
+        CHECK(f.Top().pixels == first.pixels);
+    }
+    CHECK(f.gpu->reads == 1);
+    f.gpu->sequence = 2;  // the next picture
+    const present::ScreenImage second = f.Top();
+    CHECK(f.gpu->reads == 2);
+    CHECK((*second.pixels)[0] == 2);
+}
+
+TEST_CASE("display_mem: a new picture read back waits for the display's next vsync, and reuses a buffer nobody holds") {
+    ScaledFixture f;
+    f.Top();
+    REQUIRE(f.gpu->reads == 1);
+    pacing::g_display_period_ns.store(1'000'000'000);  // (a vsync a second: the next one is far)
+    f.gpu->sequence = 2;
+    CHECK((*f.Top().pixels)[0] == 1);  // the last picture again, unread
+    CHECK(f.gpu->reads == 1);
+    pacing::g_display_period_ns.store(0);  // (no vsync known: every new picture is read)
+    CHECK((*f.Top().pixels)[0] == 2);
+    CHECK(f.gpu->reads == 2);
+    // Once neither the sink nor the display holds a picture's buffer, a read goes into it: no allocation a read.
+    std::vector<const u8*> seen;
+    for (u64 n = 3; n < 9; ++n) {
+        f.gpu->sequence = n;
+        seen.push_back(f.Top().pixels->data());
+        f.sink.frames.clear();
+    }
+    CHECK(f.gpu->reads == 8);
+    std::sort(seen.begin(), seen.end());
+    CHECK(std::unique(seen.begin(), seen.end()) - seen.begin() <= 3);
+}
+
+// ---- fractional scales (mh4n/render_scale.h): 4.5x (1080 rows), a 20:9 phone's 6 across x 4.5 down ----
+
+namespace {
+
+// The 1x position of each host pixel of an axis of `n` eighths, from the runs [g n / 8, (g + 1) n / 8) (rounded down)
+// laid end to end: written out here, not with render_scale.h.
+// The 1x pixels the renderer's upright picture shows on each host column and row (kScreenFragmentGlsl, a transfer of a
+// whole target from its top), worked out run by run from the target's image: host column x is the framebuffer's host
+// row x, the image's host row Host(width) - 1 - x (stored bottom up), in the run of its 1x row g: 1x column width - 1 - g.
+std::vector<u32> AcrossOfPicture(u32 width, u32 n) {
+    std::vector<u32> image_row_of;
+    for (u32 g = 0; g < width; ++g) {
+        for (u32 p = g * n / 8; p < (g + 1) * n / 8; ++p) image_row_of.push_back(g);
+    }
+    const std::size_t total = image_row_of.size();
+    std::vector<u32> of(total);
+    for (std::size_t x = 0; x < total; ++x) of[x] = width - 1 - image_row_of[total - 1 - x];
+    return of;
+}
+// Host row q shows the framebuffer's host column (total + S - 1 - q) mod total (S: the run of its column 0, which the
+// display's one-pixel shift puts on top), in the run of its 1x column c: displayed row (height - c) mod height.
+std::vector<u32> DownOfPicture(u32 height, u32 n) {
+    std::vector<u32> column_of;
+    for (u32 g = 0; g < height; ++g) {
+        for (u32 p = g * n / 8; p < (g + 1) * n / 8; ++p) column_of.push_back(g);
+    }
+    const std::size_t total = column_of.size();
+    const std::size_t shift = static_cast<std::size_t>(std::count(column_of.begin(), column_of.end(), 0u));
+    std::vector<u32> of(total);
+    for (std::size_t q = 0; q < total; ++q) of[q] = (height - column_of[(total + shift - 1 - q) % total]) % height;
+    return of;
+}
+
+}  // namespace
+
+// Catches a size worked out as rows * N (a fraction cut to an integer, or the same scale on both axes): the display
+// would take every picture the renderer reads back for the wrong size and drop it, frame after frame.
+TEST_CASE("display_mem: at 4.5x and at 6 x 4.5 a picture read back has the renderer's size on each axis") {
+    {
+        ScaledFixture f(RenderScale::Eighths(36));
+        const present::ScreenImage top = f.Top();
+        CHECK(top.width == 1800);
+        CHECK(top.height == 1080);
+        CHECK(f.gpu->reads == 1);
+        CHECK(f.Top().pixels == top.pixels);  // (the same picture again: not read again, so the size fit)
+        CHECK(f.gpu->reads == 1);
+    }
+    {
+        ScaledFixture f(RenderScale::FromScreen(AxisScale{48}, AxisScale{36}));
+        const present::ScreenImage top = f.Top();
+        CHECK(top.width == 2400);
+        CHECK(top.height == 1080);
+        CHECK(f.Top().pixels == top.pixels);
+        CHECK(f.gpu->reads == 1);
+    }
+}
+
+// Catches an enlargement of the 1x picture (a framebuffer the renderer has no picture of) that replicates each pixel
+// N times with N rounded, or the same on both axes, or on the wrong axis: its size would differ from the renderer's
+// pictures. Each host pixel must show the 1x pixel the renderer's own picture shows there (its runs mirrored across, the
+// display's shift down), or a screen that goes from one to the other moves a host pixel on alternate columns.
+TEST_CASE("display_mem: a screen from guest memory at 4.5x, 6 x 4.5 and 3.375x is enlarged to the renderer picture's size and places") {
+    struct Case {
+        RenderScale scale;
+        u32 width, height;
+    };
+    for (const Case c : {Case{RenderScale::Eighths(36), 1800, 1080},
+                         Case{RenderScale::FromScreen(AxisScale{48}, AxisScale{36}), 2400, 1080},
+                         Case{RenderScale::Eighths(27), 1350, 810},  // (75 % at 1080 lines: the rows' runs differ too)
+                         Case{RenderScale::Whole(3), 1200, 720}}) {
+        INFO("scale " << RenderScaleText(c.scale));
+        ScaledFixture f(c.scale);
+        f.gpu->address = 0;  // (no picture of it: the 1x one from memory)
+        // the top screen's 1x picture: displayed column x, row y is (R = x & 0xFF, G = y, B = x >> 8), stored RGB8 (B, G,
+        // R) at x * 240 + 240 - y of the default framebuffer
+        for (u32 x = 0; x < 400; ++x) {
+            for (u32 y = 0; y < 240; ++y) {
+                u8* at = f.host.vram.data() + (kTopDefault - kVramPaddr) + 3 * (x * 240 + 240 - y);
+                at[0] = static_cast<u8>(x >> 8), at[1] = static_cast<u8>(y), at[2] = static_cast<u8>(x & 0xFF);
+            }
+        }
+        const present::ScreenImage top = f.Top();
+        CHECK(top.IsCpu());
+        CHECK(top.width == c.width);
+        CHECK(top.height == c.height);
+        REQUIRE(top.pixels->size() == std::size_t{c.width} * c.height * 4);
+        const std::vector<u32> across = AcrossOfPicture(400, c.scale.y.n), down = DownOfPicture(240, c.scale.x.n);
+        REQUIRE(across.size() == c.width);
+        REQUIRE(down.size() == c.height);
+        u64 wrong = 0;
+        for (u32 py = 0; py < c.height; ++py) {
+            for (u32 px = 0; px < c.width; ++px) {
+                const u8* p = top.pixels->data() + (std::size_t{py} * c.width + px) * 4;
+                const u32 x = across[px], y = down[py];
+                wrong += p[0] != (x & 0xFF) || p[1] != y || p[2] != (x >> 8) || p[3] != 0xFF;
+            }
+        }
+        CHECK_MESSAGE(wrong == 0, wrong << " host pixels are not their 1x pixel");
+    }
+}

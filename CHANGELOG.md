@@ -2,10 +2,42 @@
 
 [Español más abajo](#español)
 
+## Heavenfall for PC
+
+### Unreleased
+
+- MH4UHeavenfallPC.exe plays Heavenfall Beta on Windows 10 and 11, from its own zip.
+- It plays the European or the American game with its 1.1 update; a folder of the other region takes your save along.
+- Heavenfall Beta Installer sets it up: your game and its update, your HD texture pack and, if you want, your save.
+- At each start it updates itself and Heavenfall, then builds the game's code by itself; offline, it plays what it has.
+- With NVIDIA cards the picture reaches the window without a copy: No limit and high limits run fast.
+- Exact 3D resolution, in Graphics & Audio, can match the 3D picture to your screen's pixels: less work for your graphics card.
+- After an update, or a new HUD size or Single Screen, the game's code builds again only for what changed.
+- Heavenfall's own HD pictures follow each update: the item wheel, damage numbers and marks stay sharp with your pack.
+- Settings has Heavenfall's page as on Android: HUD size (down to 50 %), Single Screen, cheats and Mod Settings.
+- A sharper picture from the start: glow, far blur and dithering are off until you turn them on.
+- The first session already follows the installer's choices, such as skipping the prologue.
+- Esc or F1 opens the settings and lets the mouse go; one click on the game takes it back.
+- Space alone is the game's B now.
+- The settings wear Heavenfall's dark purple and gold.
+- Online, the settings and the controls' list never pause the game.
+- The controls' list shows only the keys that work with Heavenfall.
+- Hubs: the American and the European game play together in one list.
+- Start messages, in System, hides the start's hints and notices; the credits always show.
+- Your save: Import, Export and now Undo the import, in System, Your game; a European save imports too.
+- Its saves are its own, in %APPDATA%\MH4UHeavenfallPC, apart from 4u-native's.
+
 ## Heavenfall for Android
 
 ### Unreleased
 
+- The European game with its 1.1 update plays too; a folder of the other region takes your save along.
+- HUD size goes down to 50 %, and Heavenfall's Mod Settings has Autotarget again.
+- With an HD texture pack, Heavenfall's item wheel, damage numbers and marks are sharp too.
+- Exact 3D resolution, in Graphics & Audio, can match the 3D picture to your phone's screen in any shape.
+- A new install's first session already follows Heavenfall's page, such as Skip the prologue.
+- Hubs: the American and the European game play together in one list.
+- Import save offers the save the other region's game kept; Import DLC quests takes back its own copies.
 - Texture packs made for the game's update now sharpen Heavenfall's letters too.
 - Heavenfall's page has a new switch: Skip scenes (on).
 - Mipmaps, in Graphics (on): far textures are drawn from the game's own smaller copies.
@@ -866,10 +898,42 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ## Español
 
+## Heavenfall para PC
+
+### Sin publicar
+
+- MH4UHeavenfallPC.exe juega Heavenfall Beta en Windows 10 y 11, desde su propio zip.
+- Juega el juego europeo o el americano con su actualización 1.1; una carpeta de la otra región se lleva tu partida.
+- Heavenfall Beta Installer lo prepara: tu juego y su actualización, tu pack de texturas HD y, si quieres, tu partida.
+- En cada inicio se actualiza a sí mismo y a Heavenfall, y construye el código del juego solo; sin internet, juega lo que tiene.
+- Con tarjetas NVIDIA la imagen llega a la ventana sin copias: Sin límite y los límites altos van rápidos.
+- Resolución 3D exacta, en Gráficos y audio, puede igualar la imagen 3D a los píxeles de tu pantalla: menos trabajo para la gráfica.
+- Tras una actualización, o un nuevo tamaño del HUD o la pantalla única, el código del juego se construye solo para lo que cambió.
+- Las imágenes HD propias de Heavenfall siguen cada actualización: la rueda, los números de daño y las marcas, nítidos con tu pack.
+- Los ajustes tienen la página de Heavenfall como en Android: tamaño del HUD (hasta el 50 %), pantalla única, trucos y Mod Settings.
+- Una imagen más nítida desde el principio: resplandor, desenfoque lejano y tramado apagados hasta que los actives.
+- La primera sesión ya sigue lo elegido en el instalador, como saltar el prólogo.
+- Esc o F1 abren los ajustes y sueltan el ratón; un clic en el juego lo vuelve a coger.
+- Espacio solo es ahora el B del juego.
+- Los ajustes visten el morado oscuro y el dorado de Heavenfall.
+- En línea, los ajustes y la lista de controles nunca pausan el juego.
+- La lista de controles muestra solo las teclas que funcionan con Heavenfall.
+- Mensajes al empezar, en Sistema, oculta las pistas y avisos del inicio; los créditos siempre salen.
+- Hubs: el juego americano y el europeo juegan juntos en una sola lista.
+- Tu partida: Importar, Exportar y ahora Deshacer la importación, en Sistema, Tu juego; una partida europea también se importa.
+- Sus partidas son suyas, en %APPDATA%\MH4UHeavenfallPC, aparte de las de 4u-native.
+
 ## Heavenfall para Android
 
 ### Sin publicar
 
+- También se juega el juego europeo con su actualización 1.1; una carpeta de la otra región se lleva tu partida.
+- El tamaño del HUD baja hasta el 50 %, y los Mod Settings de Heavenfall vuelven a tener Autotarget.
+- Con un pack de texturas HD, la rueda, los números de daño y las marcas de Heavenfall también se ven nítidos.
+- Resolución 3D exacta, en Gráficos y audio, puede igualar la imagen 3D a la pantalla de tu teléfono en cualquier proporción.
+- La primera sesión de una instalación nueva ya sigue la página de Heavenfall, como Saltar el prólogo.
+- Hubs: el juego americano y el europeo juegan juntos en una sola lista.
+- Importar partida ofrece la partida que guardó el juego de la otra región; Importar misiones DLC recupera sus propias copias.
 - Los packs de texturas hechos para la actualización del juego ahora también afinan las letras de Heavenfall.
 - La página de Heavenfall tiene un interruptor nuevo: Saltar escenas (activado).
 - Mipmaps, en Gráficos (activado): las texturas lejanas se dibujan con las copias más pequeñas del propio juego.

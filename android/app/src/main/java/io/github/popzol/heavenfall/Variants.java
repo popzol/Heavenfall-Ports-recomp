@@ -18,7 +18,7 @@ public final class Variants {
     public static final String TWO_SCREENS = "TwoScreens";
     public static final int HUD_DEFAULT = 100;
     /** The HUD sizes the page offers, in percent, the default first. */
-    public static final List<Integer> HUD_SIZES = Collections.unmodifiableList(Arrays.asList(100, 90, 80, 70, 60));
+    public static final List<Integer> HUD_SIZES = Collections.unmodifiableList(Arrays.asList(100, 90, 80, 70, 60, 50));
 
     private Variants() {
     }
@@ -29,7 +29,7 @@ public final class Variants {
 
     /**
      * The variant these options need: TwoScreens with Single Screen off (the HUD size has no say there), "HUD90" ...
-     * "HUD60" for a smaller HUD, the default otherwise.
+     * "HUD50" for a smaller HUD, the default otherwise.
      */
     public static String of(HeavenfallOptions o) {
         if (!o.singleScreen) return TWO_SCREENS;
@@ -38,7 +38,7 @@ public final class Variants {
 
     /** Every variant but the default, in the release's order. */
     public static List<String> others() {
-        return Arrays.asList("HUD90", "HUD80", "HUD70", "HUD60", TWO_SCREENS);
+        return Arrays.asList("HUD90", "HUD80", "HUD70", "HUD60", "HUD50", TWO_SCREENS);
     }
 
     /** A name the app knows (the default included). */

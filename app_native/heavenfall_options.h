@@ -32,8 +32,8 @@ namespace hfopt {
 inline constexpr const char* kFile = "heavenfall_options.json";
 inline constexpr int kFormat = 1;
 inline constexpr int kHudDefault = 100;
-inline constexpr int kHudSizes[] = {100, 90, 80, 70, 60};
-inline constexpr int kHudCount = 5;
+inline constexpr int kHudSizes[] = {100, 90, 80, 70, 60, 50};
+inline constexpr int kHudCount = 6;
 // the variant a mod needs when Single Screen is off (HUD 100 there), and the prefix of a HUD size's
 inline constexpr const char* kTwoScreens = "TwoScreens";
 inline constexpr const char* kHudPrefix = "HUD";
@@ -83,7 +83,7 @@ inline bool valid_hud(int percent) {
     return false;
 }
 
-// The variant of the mod these options need: "" (the default set), "HUD90".."HUD60" or "TwoScreens"
+// The variant of the mod these options need: "" (the default set), "HUD90".."HUD50" or "TwoScreens"
 inline std::string variant(const Options& o) {
     if (!o.single_screen) return kTwoScreens;
     return o.hud_size == kHudDefault ? std::string() : kHudPrefix + std::to_string(o.hud_size);
@@ -144,8 +144,16 @@ inline std::string& files_dir() {
     static std::string dir;
     return dir;
 }
+// The folder installed.json is in: "" its files folder's heavenfall/ (Android's); the PC's is the options file's own
+// folder, <home>/heavenfall (pc_home.h), set once by pc_main.cpp
+inline std::string& installed_dir() {
+    static std::string dir;
+    return dir;
+}
 inline std::string options_path() { return files_dir() + "/" + kFile; }
-inline std::string installed_path() { return files_dir() + "/heavenfall/installed.json"; }
+inline std::string installed_path() {
+    return (installed_dir().empty() ? files_dir() + "/heavenfall" : installed_dir()) + "/installed.json";
+}
 
 inline const char* json_bool(bool on) { return on ? "true" : "false"; }
 

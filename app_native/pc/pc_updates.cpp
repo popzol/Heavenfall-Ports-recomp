@@ -1,211 +1,111 @@
-// MH4U for PC: the update notice, as Android's (android/.../Notices.java): at most once a day, on a thread of its own, one
-// plain GET of GitHub's latest release of the repository (no other data is sent: the request names itself by the
-// repository's name, the same for every PC), its tag kept in the home's notices.txt; a newer tag than this version is
-// shown before the game starts, at most once a day: View opens the release page, Later goes on. F1, System, Check for
-// updates ([Interface] Updates = off) turns both off. Offline, or any error: nothing is said.
+// Heavenfall for PC: the program's own update at the start (pc_app.h pc_self_update), the glue of pc_selfupdate.h with the
+// window's start: the folder and the version, the Check for updates switch ([Interface] Updates), the log, and the program
+// started again once its files are the new version's. This replaces upstream's notice, which only opened its page.
 //
-// Tests: MH4U_TEST_LATEST=<tag> keeps that tag as GitHub's answer, without asking it; MH4U_TEST_SHOT_DIR saves the notice
-// to update_notice.png (unanswered); MH4U_TEST_ANSWER=<n> answers it with button n, unshown; MH4U_TEST_NO_EXPLORER only
-// logs the page View would open.
+// Never during a game: it is called once, at the start, before the mod's update and before anything of the game.
+// Offline, or any failure: it goes on with the program as it is, and the log says why.
+//
+// Tests (test builds, CMake's MH4UHF_TEST_HOOKS): MH4UHF_TEST_API=<http://127.0.0.1:port> is a local test release
+// (pc_release.h); MH4UHF_NO_SELF_UPDATE=1 skips the update; MH4U_TEST_PIDS=<file> gets the started program's process id.
+// Release builds read none of the three.
 
-#include <chrono>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
-#include <filesystem>
 #include <fstream>
-#include <map>
-#include <mutex>
-#include <regex>
-#include <sstream>
 #include <string>
-#include <thread>
-#include <vector>
 
 #include "app_settings.h"
 #include "app_version.h"
-#include "common/utf8.h"
 #include "pc_app.h"
+#include "pc_selfupdate.h"
 
 #include <windows.h>  // (last: its macros)
-#include <shellapi.h>
-#include <winhttp.h>
-
-namespace fs = std::filesystem;
 
 namespace {
 
-constexpr const char* kRepo = "4u-native";
-constexpr const wchar_t* kHost = L"api.github.com";
-constexpr const wchar_t* kPath = L"/repos/khorne-hub/4u-native/releases/latest";
-constexpr const char* kPage = "https://github.com/khorne-hub/4u-native/releases/latest";
-constexpr long long kDay = 24LL * 60 * 60;
-
-std::mutex g_lock;  // (notices.txt: the check's thread and the start's notice)
-std::string g_file;
-
 void Log(const std::string& line) { std::fprintf(stderr, "[updates] %s\n", line.c_str()); }
-std::string TestEnv(const char* name) {
-    char v[512];
+
+#ifdef MH4UHF_TEST_HOOKS
+std::string Env(const char* name) {
+    char v[1024];
     const DWORD n = GetEnvironmentVariableA(name, v, sizeof v);
     return n > 0 && n < sizeof v ? std::string(v, n) : std::string();
 }
-long long Now() {
-    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
+#endif
 
-// notices.txt: key=value lines (checked_at, shown_at: seconds since 1970; latest: GitHub's tag)
-std::map<std::string, std::string> Read() {
-    std::map<std::string, std::string> kv;
-    std::ifstream in(mh4n::utf8::PathFromUtf8(g_file));
-    for (std::string line; std::getline(in, line);) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (const size_t eq = line.find('='); eq != std::string::npos) kv[line.substr(0, eq)] = line.substr(eq + 1);
-    }
-    return kv;
-}
-void Write(const std::map<std::string, std::string>& kv) {
-    const fs::path to = mh4n::utf8::PathFromUtf8(g_file), tmp = mh4n::utf8::PathFromUtf8(g_file + ".tmp");
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        for (const auto& [k, v] : kv) out << k << '=' << v << '\n';
-        if (!out) return;
-    }
-    std::error_code ec;
-    fs::rename(tmp, to, ec);
-}
-void Set(const std::string& key, const std::string& value) {
-    std::lock_guard<std::mutex> hold(g_lock);
-    auto kv = Read();
-    kv[key] = value;
-    Write(kv);
-}
-long long Number(const std::map<std::string, std::string>& kv, const char* key) {
-    auto it = kv.find(key);
-    return it == kv.end() ? 0 : std::atoll(it->second.c_str());
-}
-// (now - then < a day, and the clock didn't go back)
-bool WithinADay(long long then) {
-    const long long now = Now();
-    return now >= then && now - then < kDay;
-}
-
-// "v1.0.2" / "1.0.2" against "1.0.1.1": the first is newer. Anything that isn't numbers and dots: not newer (Notices.java)
-bool Parts(std::string v, std::vector<int>* out) {
-    while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) v.erase(v.begin());
-    if (!v.empty() && (v[0] == 'v' || v[0] == 'V')) v.erase(v.begin());
-    size_t cut = 0;
-    while (cut < v.size() && ((v[cut] >= '0' && v[cut] <= '9') || v[cut] == '.')) cut++;
-    v.resize(cut);
-    if (v.empty()) return false;
-    std::stringstream ss(v);
-    for (std::string part; std::getline(ss, part, '.');) {
-        if (part.empty() || part.size() > 9) return false;
-        out->push_back(std::atoi(part.c_str()));
-    }
-    return !out->empty();
-}
-bool Newer(const std::string& tag, const std::string& mine) {
-    std::vector<int> a, b;
-    if (!Parts(tag, &a) || !Parts(mine, &b)) return false;
-    for (size_t i = 0; i < std::max(a.size(), b.size()); i++) {
-        const int x = i < a.size() ? a[i] : 0, y = i < b.size() ? b[i] : 0;
-        if (x != y) return x > y;
-    }
-    return false;
-}
-
-// One GET of the latest release; its tag_name, or "" (offline, a time-out, anything)
-std::string AskGitHub() {
-    std::string body, tag;
-    HINTERNET ses = WinHttpOpen(L"4u-native", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!ses) ses = WinHttpOpen(L"4u-native", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!ses) return "";
-    WinHttpSetTimeouts(ses, 8000, 8000, 8000, 8000);
-    HINTERNET con = WinHttpConnect(ses, kHost, INTERNET_DEFAULT_HTTPS_PORT, 0);
-    HINTERNET req = con ? WinHttpOpenRequest(con, L"GET", kPath, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                             WINHTTP_FLAG_SECURE)
-                        : nullptr;
-    DWORD status = 0, size = sizeof status;
-    if (req && WinHttpSendRequest(req, L"Accept: application/vnd.github+json\r\n", static_cast<DWORD>(-1L),
-                                  WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-        WinHttpReceiveResponse(req, nullptr) &&
-        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status,
-                            &size, WINHTTP_NO_HEADER_INDEX) &&
-        status == 200) {
-        char buf[8192];
-        for (DWORD got = 0; WinHttpReadData(req, buf, sizeof buf, &got) && got > 0 && body.size() < (256u << 10);)
-            body.append(buf, got);
-        std::smatch m;
-        static const std::regex kTag("\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
-        if (std::regex_search(body, m, kTag)) tag = m[1].str();
+// The program started again with the arguments this one had (a new process: the runtime runs once in one)
+bool StartAgain(const std::string& exe_dir, const std::string& exe_name) {
+    std::wstring line = GetCommandLineW();
+    size_t rest = 0;  // (what follows the program's own name)
+    if (!line.empty() && line[0] == L'"') {
+        const size_t close = line.find(L'"', 1);
+        rest = close == std::wstring::npos ? line.size() : close + 1;
     } else {
-        Log("no answer (" + std::to_string(status ? status : GetLastError()) + ")");
+        const size_t space = line.find(L' ');
+        rest = space == std::wstring::npos ? line.size() : space;
     }
-    if (req) WinHttpCloseHandle(req);
-    if (con) WinHttpCloseHandle(con);
-    WinHttpCloseHandle(ses);
-    return tag;
-}
-
-std::string Shown(std::string tag) {
-    if (!tag.empty() && (tag[0] == 'v' || tag[0] == 'V')) tag.erase(tag.begin());
-    return tag;
+    const auto wide = [](const std::string& u8) {
+        const int n = MultiByteToWideChar(CP_UTF8, 0, u8.data(), static_cast<int>(u8.size()), nullptr, 0);
+        std::wstring w(static_cast<size_t>(n), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, u8.data(), static_cast<int>(u8.size()), w.data(), n);
+        return w;
+    };
+    const std::wstring exe = wide(exe_dir) + L"\\" + wide(exe_name);
+    // (the new process goes on in the log this one has written: pc_main.cpp's OpenLog appends when it is told)
+    SetEnvironmentVariableA(kLogAppend, "1");
+    std::wstring cmd = L"\"" + exe + L"\"" + line.substr(rest);
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, wide(exe_dir).c_str(), &si, &pi)) {
+        Log("could not start the new version (error " + std::to_string(GetLastError()) + ")");
+        return false;
+    }
+#ifdef MH4UHF_TEST_HOOKS
+    if (const std::string pids = Env("MH4U_TEST_PIDS"); !pids.empty()) {  // (a test: the runner waits for it too)
+        std::ofstream out(pids, std::ios::app);
+        out << pi.dwProcessId << "\n";
+    }
+#endif
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    Log("the new version is started (pid " + std::to_string(pi.dwProcessId) + ")");
+    return true;
 }
 
 }  // namespace
 
-void pc_updates_check(const std::string& home) {
-    g_file = home + "/notices.txt";
-    if (!app_setting_bool("Interface", "Updates", true)) return;
-    {
-        std::lock_guard<std::mutex> hold(g_lock);
-        auto kv = Read();
-        if (TestEnv("MH4U_TEST_LATEST").empty() && WithinADay(Number(kv, "checked_at"))) return;
-        kv["checked_at"] = std::to_string(Now());
-        Write(kv);
+bool pc_self_update(bool spanish, const PcStartProgress& progress, const std::atomic<bool>* cancel) {
+    pcself::Config c;
+    c.dir = pc_paths().exe_dir;
+    c.cancel = cancel;
+    c.current_version = MH4U_APP_VERSION;
+    c.spanish = spanish;
+    c.log = Log;
+    c.progress = progress;
+    // an interrupted update undone and the leftovers deleted, before anything else (also with the update switched off)
+    const bool exe_back = pcself::recover(c);
+    if (exe_back) {
+        if (cancel != nullptr && cancel->load()) return false;  // (the screen was closed: the program ends, to be started by the player)
+        Log("the program's own file was put back: starting it again");
+        if (StartAgain(c.dir, c.exe_name)) return true;
     }
-    std::thread([] {
-        std::string tag = TestEnv("MH4U_TEST_LATEST");
-        if (!tag.empty()) Log("MH4U_TEST_LATEST: " + tag + " (GitHub not asked)");
-        else tag = AskGitHub();
-        if (tag.empty()) return;
-        Set("latest", tag);
-        Log("the latest release is " + tag);
-    }).detach();
-}
-
-void pc_update_notice(bool es) {
-    if (g_file.empty() || !app_setting_bool("Interface", "Updates", true)) return;
-    std::string latest;
-    {
-        std::lock_guard<std::mutex> hold(g_lock);
-        auto kv = Read();
-        latest = kv.count("latest") ? kv["latest"] : "";
-        if (latest.empty() || !Newer(latest, MH4U_APP_VERSION) || WithinADay(Number(kv, "shown_at"))) return;
-        kv["shown_at"] = std::to_string(Now());
-        Write(kv);
+    if (!app_setting_bool("Interface", "Updates", true)) return false;  // (Check for updates, off)
+#ifdef MH4UHF_TEST_HOOKS
+    if (!Env("MH4UHF_NO_SELF_UPDATE").empty()) return false;
+#endif
+    const pcself::Result result = pcself::update(c);
+    switch (result.kind) {
+    case pcself::Kind::updated:
+        if (!result.restart) {  // (the start screen was closed during the update: finished, but not started again)
+            Log("the start screen was closed: the new version runs at the next start");
+            return false;
+        }
+        if (progress) progress(pcself::text_restarting(spanish), 100);
+        return StartAgain(c.dir, c.exe_name);  // (false: the new files are in; they run at the next start)
+    case pcself::Kind::skipped: Log("no update: " + result.why); break;
+    case pcself::Kind::up_to_date: break;
     }
-    const std::string v = Shown(latest), mine = MH4U_APP_VERSION;
-    const std::string title = es ? "HAY UNA VERSIÓN NUEVA" : "A NEW VERSION IS OUT";
-    const std::string text =
-        es ? "La versión " + v + " ya está disponible (tienes la " + mine + "). Para actualizar, cierra el juego, descomprime "
-                 "el zip nuevo y copia sus archivos sobre los de esta carpeta: tu partida y tus ajustes se quedan como están."
-           : "Version " + v + " is out (you have " + mine + "). To update, close the game, unzip the new zip and copy its files "
-                 "over the ones in this folder: your save and your settings stay as they are.";
-    Log("notice: " + latest + " is newer than " + mine);
-    int answer = -1;
-    if (const std::string dir = TestEnv("MH4U_TEST_SHOT_DIR"); !dir.empty()) {
-        const std::string shot = dir + "/update_notice.png";
-        pc_message_screen(title, text, {}, {es ? "Ver" : "View", es ? "Más tarde" : "Later"}, es, shot.c_str());
-    } else if (const std::string forced = TestEnv("MH4U_TEST_ANSWER"); !forced.empty()) {
-        answer = std::atoi(forced.c_str());
-        Log("answered by MH4U_TEST_ANSWER: " + forced);
-    } else {
-        answer = pc_message_screen(title, text, {}, {es ? "Ver" : "View", es ? "Más tarde" : "Later"}, es);
-    }
-    if (answer != 0) return;  // (Later, or the window closed: on to the game)
-    Log(std::string("View: ") + kPage);
-    if (TestEnv("MH4U_TEST_NO_EXPLORER").empty())
-        ShellExecuteW(nullptr, L"open", mh4n::utf8::ToWide(kPage).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return false;
 }

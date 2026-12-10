@@ -7,7 +7,18 @@ It has the shape of GitHub's `releases/latest` answer, cut to what the app reads
      "assets": [{"name": "Heavenfall-android.apk", "size": 123, "digest": "sha256:<64 hex>",
                  "browser_download_url": "https://github.com/<owner>/<name>/releases/download/v0.1.0/Heavenfall-android.apk"}]}
 
-Usage: make_release_json.py --repository OWNER/NAME --tag vX.Y.Z --out Heavenfall-android-release.json FILE [FILE ...]
+Usage: make_release_json.py --repository OWNER/NAME --tag vX.Y.Z --out Heavenfall-release.json
+           [--legacy-repository OLD/NAME --legacy-out Heavenfall-android-release.json] FILE [FILE ...]
+
+A release carries two release files that list the same assets (the APK, its .sha256, the build file, the PC zip and
+its .sha256):
+
+* Heavenfall-release.json: the URLs under the repository's current name (--repository). The new app and the PC program
+  read it when GitHub's API gives no usable answer.
+* Heavenfall-android-release.json: the URLs under the repository's OLD name (--legacy-repository). Installed APKs
+  1.1.x accept only download URLs under https://github.com/<old name>/releases/download/ (ReleaseRules.urlOk), and
+  GitHub redirects that name to the new one (the old name must never be given to another repository). Without a
+  release file under the old name they could not learn of an update when the API is refused.
 """
 import argparse
 import hashlib
@@ -57,17 +68,26 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repository", required=True, help="owner/name of the repository that holds the release")
     ap.add_argument("--tag", required=True)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", required=True, help="the release file with the URLs under --repository")
+    ap.add_argument("--legacy-repository", help="the repository's old owner/name: the URLs of the legacy release file")
+    ap.add_argument("--legacy-out", help="the legacy release file (goes with --legacy-repository)")
     ap.add_argument("files", nargs="+", help="the files the release carries")
     args = ap.parse_args(argv)
+    if bool(args.legacy_repository) != bool(args.legacy_out):
+        ap.error("--legacy-repository and --legacy-out go together")
+    targets = [(args.repository, args.out)]
+    if args.legacy_repository:
+        targets.append((args.legacy_repository, args.legacy_out))
     try:
-        data = release(args.repository, args.tag, args.files)
+        # everything is made before anything is written: a bad file never leaves one release file without the other
+        made = [(release(repository, args.tag, args.files), out) for repository, out in targets]
     except (ValueError, OSError) as e:
         print(f"make_release_json: {e}", file=sys.stderr)
         return 1
-    with open(args.out, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, indent=2)
-        f.write("\n")
+    for data, out in made:
+        with open(out, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
     return 0
 
 

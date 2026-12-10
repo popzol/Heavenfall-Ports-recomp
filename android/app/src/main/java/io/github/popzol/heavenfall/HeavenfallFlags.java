@@ -69,15 +69,42 @@ public final class HeavenfallFlags {
      * there is skipped, a file that cannot be written is left as it is (the game then reads what it had).
      */
     public static int write(File extdataRoot, HeavenfallOptions options) {
+        return write(extdataRoot, options, null);
+    }
+
+    /** The folder of an extdata the files wait in until the game makes the extdata (the native service's kExtDataSeedFolder). */
+    public static final String SEED_FOLDER = "hf_seed";
+
+    /**
+     * The same, and the game's own extdata ({@code seedId}, 00001263 or 00001261; null: none) when its {@code user/} is
+     * not there yet (a new install's first session: the game makes it at its first boot, after this): the files go into
+     * its {@code hf_seed/} folder, which the extdata service copies into {@code user/} as it makes it, so the first
+     * session already reads them (Heavenfall's docs/bugs.md B505; the PC program's write_flags). A seed left behind
+     * goes once {@code user/} is there.
+     */
+    public static int write(File extdataRoot, HeavenfallOptions options, String seedId) {
         int written = 0;
         for (String id : EXTDATA_IDS) {
-            File user = new File(new File(extdataRoot, id), "user");
-            if (!user.isDirectory()) continue;
-            boolean cheat = put(new File(user, CHEAT_FILE), cheatBytes(options.cheats));
-            boolean option = put(new File(user, OPTION_FILE), optionBytes(options));
+            File extdata = new File(extdataRoot, id), seed = new File(extdata, SEED_FOLDER), into = new File(extdata, "user");
+            if (!into.isDirectory()) {
+                if (!id.equals(seedId)) continue;
+                into = seed;
+                if (!seed.isDirectory() && !seed.mkdirs()) continue;
+            } else {
+                removeSeed(seed);
+            }
+            boolean cheat = put(new File(into, CHEAT_FILE), cheatBytes(options.cheats));
+            boolean option = put(new File(into, OPTION_FILE), optionBytes(options));
             if (cheat && option) written++;
         }
         return written;
+    }
+
+    /** The seed folder's files and the folder (only files of ours are ever in it). */
+    private static void removeSeed(File seed) {
+        File[] files = seed.listFiles();
+        if (files != null) for (File f : files) f.delete();
+        seed.delete();
     }
 
     /** The bytes written over the file's own (made when missing), then synced. */

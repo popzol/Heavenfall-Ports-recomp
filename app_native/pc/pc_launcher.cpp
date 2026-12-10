@@ -24,6 +24,8 @@
 #include "imgui_impl_sdlrenderer3.h"
 #include "pc_app.h"
 #include "pc_builder.h"
+#include "pc_home.h"  // heavenfall: the start screen (pc_start_screen)
+#include "pc_release.h"  // heavenfall: the app repository (kAppRepository)
 #include "services/fs/dump_source.h"
 #include "services/fs/positioned_file.h"
 
@@ -35,14 +37,16 @@ namespace {
 
 constexpr unsigned long long kUsa = 0x00126300ull, kEur = 0x00126100ull, kMh4g = 0x0011D700ull;
 
-// "game", "update" or "" for a file: by the title in it (an NCSD's partition 0, a CIA's content 0), as Dump.describe
-std::string Describe(const std::string& path) {
+// "game", "update" or "" for a file: by the title in it (an NCSD's partition 0, a CIA's content 0), as Dump.describe.
+// `unique` gets the title's own number (kUsa, kEur, kMh4g)
+std::string Describe(const std::string& path, unsigned long long* unique_out = nullptr) {
     std::string error;
     auto file = mh4n::fs::PositionedFile::Open(path, &error);
     if (!file) return "";
     mh4n::fs::dump::Ncch n;
     if (!mh4n::fs::dump::FindNcch(*file, &n, &error)) return "";
     const unsigned long long unique = n.program_id & 0xFFFFFFFFull, high = n.program_id >> 32;
+    if (unique_out != nullptr) *unique_out = unique;
     const bool ours = unique == kUsa || unique == kEur || unique == kMh4g;
     if (high == 0x00040000ull && ours) return "game";
     if (high == 0x0004000Eull && ours) return "update";
@@ -138,6 +142,10 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
                                          "La carpeta ya no está: elígela de nuevo.");
         return f;
     }
+    // the games and updates in the folder by region (the first of each): the American game with its 1.3.0 update, the
+    // European game with its 1.1.0 update. A game and an update of two regions are not a pair; MH4G is not played
+    std::string bases[2], updates[2];  // [0] the American's, [1] the European's
+    bool mh4g = false;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         if (!it->is_regular_file(ec)) continue;
         const std::string name = Lower(mh4n::utf8::PathToUtf8(it->path().filename()));
@@ -146,10 +154,34 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
             f.library = path;
         } else if (name.size() > 4 && (name.ends_with(".3ds") || name.ends_with(".cci") || name.ends_with(".cxi") ||
                                        name.ends_with(".cia"))) {
-            const std::string kind = Describe(path);
-            if (kind == "game" && f.base.empty()) f.base = path;
-            else if (kind == "update" && f.update.empty()) f.update = path;
+            unsigned long long unique = 0;
+            const std::string kind = Describe(path, &unique);
+            if (kind.empty()) continue;
+            if (unique == kMh4g) {
+                mh4g = true;
+                continue;
+            }
+            const int r = unique == kEur ? 1 : 0;
+            if (kind == "game" && bases[r].empty()) bases[r] = path;
+            else if (kind == "update" && updates[r].empty()) updates[r] = path;
         }
+    }
+    const bool pair[2] = {!bases[0].empty() && !updates[0].empty(), !bases[1].empty() && !updates[1].empty()};
+    // (both regions' pairs: the one Heavenfall is installed for, so that nothing changes by itself; else the American)
+    const int pick = pair[0] && pair[1] ? (hfhome::installed_region_in(hfopt::installed_dir()) == hfhome::kEur ? 1 : 0)
+                     : pair[0]          ? 0
+                     : pair[1]          ? 1
+                                        : -1;
+    // A game and an update of two regions (and no pair of one): neither is used. Else a lone game or update is kept, as
+    // before, so that the screen names it and its region's missing half
+    const bool mixed = pick < 0 && ((!bases[0].empty() && !updates[1].empty()) || (!bases[1].empty() && !updates[0].empty()));
+    if (pick >= 0) {
+        f.base = bases[pick], f.update = updates[pick];
+        f.region = pick == 1 ? hfhome::kEur : hfhome::kUsa;
+    } else if (!mixed) {
+        const int r = !bases[1].empty() || !updates[1].empty() ? 1 : 0;
+        f.base = bases[r], f.update = updates[r];
+        if (!f.base.empty() || !f.update.empty()) f.region = r == 1 ? hfhome::kEur : hfhome::kUsa;
     }
     // (a test: MH4U_CODE_LIBRARY names a library elsewhere, for a folder that has none, so that the player's own game
     // folder is used as it is, nothing written into it; one not made yet counts as none: the builder's test, whose
@@ -158,21 +190,53 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
         std::error_code ec;
         if (fs::is_regular_file(mh4n::utf8::PathFromUtf8(lib), ec)) f.library = lib;
     }
-    if (f.base.empty() && f.update.empty()) {
-        f.problem = say("No game here: the folder needs your game (.3ds or .cci) and its 1.3.0 update (.cia), both "
-                        "decrypted.",
-                        "Aquí no hay juego: la carpeta necesita tu juego (.3ds o .cci) y su actualización 1.3.0 (.cia), "
-                        "los dos descifrados.");
+    if (mixed) {
+        const bool usa_game = !bases[0].empty();
+        f.problem = usa_game ? say("The game and the update in this folder are of two regions: the game is the American one and the "
+                                   "update the European game's. Put the game and the update of one region together: the American "
+                                   "game with its 1.3.0 update, or the European game with its 1.1.0 update, both decrypted.",
+                                   "El juego y la actualización de esta carpeta son de dos regiones: el juego es el americano y la "
+                                   "actualización es la del juego europeo. Pon juntos el juego y la actualización de una misma región: "
+                                   "el juego americano con su actualización 1.3.0, o el europeo con su actualización 1.1.0, los dos "
+                                   "descifrados.")
+                             : say("The game and the update in this folder are of two regions: the game is the European one and the "
+                                   "update the American game's. Put the game and the update of one region together: the American "
+                                   "game with its 1.3.0 update, or the European game with its 1.1.0 update, both decrypted.",
+                                   "El juego y la actualización de esta carpeta son de dos regiones: el juego es el europeo y la "
+                                   "actualización es la del juego americano. Pon juntos el juego y la actualización de una misma "
+                                   "región: el juego americano con su actualización 1.3.0, o el europeo con su actualización 1.1.0, "
+                                   "los dos descifrados.");
         return f;
     }
+    if (mh4g && f.base.empty() && f.update.empty()) {
+        f.problem = say("This is Monster Hunter 4G, which MH4U Heavenfall PC does not play: it works with Monster Hunter 4 Ultimate, "
+                        "American or European (.3ds or .cci), and its update (.cia: 1.3.0 for the American game, 1.1.0 for the "
+                        "European one), both decrypted.",
+                        "Esto es Monster Hunter 4G, que MH4U Heavenfall PC no juega: funciona con Monster Hunter 4 Ultimate, "
+                        "americano o europeo (.3ds o .cci), y su actualización (.cia: la 1.3.0 del juego americano, la 1.1.0 del "
+                        "europeo), los dos descifrados.");
+        return f;
+    }
+    if (f.base.empty() && f.update.empty()) {
+        f.problem = say("No game here: the folder needs your game, American or European (.3ds or .cci), and its update (.cia: "
+                        "1.3.0 for the American game, 1.1.0 for the European one), both decrypted.",
+                        "Aquí no hay juego: la carpeta necesita tu juego, americano o europeo (.3ds o .cci), y su actualización "
+                        "(.cia: la 1.3.0 del juego americano, la 1.1.0 del europeo), los dos descifrados.");
+        return f;
+    }
+    const bool eur = f.region == hfhome::kEur;
     if (f.base.empty()) {
-        f.problem = say("The game (.3ds or .cci, decrypted) is missing, beside the update.",
-                        "Falta el juego (.3ds o .cci, descifrado), al lado de la actualización.");
+        f.problem = eur ? say("The European game (.3ds or .cci, decrypted) is missing, beside its update.",
+                              "Falta el juego europeo (.3ds o .cci, descifrado), al lado de su actualización.")
+                        : say("The American game (.3ds or .cci, decrypted) is missing, beside its update.",
+                              "Falta el juego americano (.3ds o .cci, descifrado), al lado de su actualización.");
         return f;
     }
     if (f.update.empty()) {
-        f.problem = say("The 1.3.0 update (.cia, decrypted) is missing, beside the game.",
-                        "Falta la actualización 1.3.0 (.cia, descifrada), al lado del juego.");
+        f.problem = eur ? say("The European game's 1.1.0 update (.cia, decrypted) is missing, beside the game.",
+                              "Falta la actualización 1.1.0 del juego europeo (.cia, descifrada), al lado del juego.")
+                        : say("The American game's 1.3.0 update (.cia, decrypted) is missing, beside the game.",
+                              "Falta la actualización 1.3.0 del juego americano (.cia, descifrada), al lado del juego.");
         return f;
     }
     const std::string how = say(" Build the game code on this PC makes it from your own copy.",
@@ -200,8 +264,8 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
         f.problem = (f.library_id.empty()
                          ? say("This mh4u_code_native.dll has no id: it was made with an older version of the tool.",
                                "Esta mh4u_code_native.dll no tiene id: se hizo con una versión anterior de la herramienta.")
-                         : say("This mh4u_code_native.dll is for another version of MH4U for PC (or for Android).",
-                               "Esta mh4u_code_native.dll es de otra versión de MH4U para PC (o de Android).")) + how;
+                         : say("This mh4u_code_native.dll is for another version of MH4U Heavenfall PC (or for Android).",
+                               "Esta mh4u_code_native.dll es de otra versión de MH4U Heavenfall PC (o de Android).")) + how;
         std::fprintf(stderr, "[app] code library %s: id '%s', this program wants '%s'\n", f.library.c_str(),
                      f.library_id.c_str(), MH4U_PC_CODE_ID);
         return f;
@@ -292,6 +356,12 @@ void Heading(const char* title) {
 std::string FileName(const std::string& path) {
     return path.empty() ? std::string() : mh4n::utf8::PathToUtf8(mh4n::utf8::PathFromUtf8(path).filename());
 }
+// " (American)" / " (European)" after the game's file name ("" no region)
+std::string RegionWords(const std::string& region) {
+    if (region == hfhome::kEur) return T(" (European)", " (europeo)");
+    if (region == hfhome::kUsa) return T(" (American)", " (americano)");
+    return "";
+}
 
 // A font of the system's for the screen (Segoe UI's semibold, as Windows' own dialogs), else ImGui's
 void LoadFont(float size) {
@@ -328,7 +398,8 @@ std::string ToolName(const char* detail) {
     const char* n = std::strchr(detail, ':');
     std::string name = n ? n + 1 : detail;
     if (name.find('@') != std::string::npos) name.resize(name.find('@'));
-    return name == "python" ? "Python 3.14.9" : name == "zig" ? "Zig 0.13.0" : T("the builder's scripts", "los scripts del creador");
+    return name == "python" ? "Python 3.14.9" : name == "zig" ? "Zig 0.13.0" : name == "llvm-mingw" ? "llvm-mingw 20241217"
+           : T("the builder's scripts", "los scripts del creador");
 }
 std::string ToolSource(const char* detail) {
     const char* at = std::strchr(detail, '@');
@@ -354,10 +425,17 @@ std::string StatusLine(const PcbJob& j) {
 const char* FailureText(const char* stage) {
     const std::string s = stage;
     if (s == "space")
-        return T("There isn't enough free space on the disk where MH4U is. Free some (it needs about 1.5 GB while it builds) "
+        return T("There isn't enough free space on the disk where MH4U Heavenfall PC is. Free some (it needs about 1.5 GB while it builds) "
                  "and try again: it goes on from where it stopped.",
-                 "No hay espacio suficiente en el disco donde está MH4U. Libera espacio (hacen falta unos 1,5 GB mientras crea) "
+                 "No hay espacio suficiente en el disco donde está MH4U Heavenfall PC. Libera espacio (hacen falta unos 1,5 GB mientras crea) "
                  "y vuelve a intentarlo: sigue desde donde quedó.");
+    if (s == "download" && pcb_uses_llvm())
+        return T("The tools couldn't be downloaded. Check the internet connection and try again: the download goes on from "
+                 "where it stopped. Python comes from python.org and llvm-mingw from GitHub; if they are blocked, another "
+                 "network or DNS (such as 1.1.1.1) helps.",
+                 "No se pudieron descargar las herramientas. Revisa la conexión a internet y vuelve a intentarlo: la descarga "
+                 "sigue desde donde quedó. Python se descarga de python.org y llvm-mingw de GitHub; si están bloqueados, "
+                 "sirve otra red u otro DNS (como 1.1.1.1).");
     if (s == "download")
         return T("The tools couldn't be downloaded. Check the internet connection and try again: the download goes on from "
                  "where it stopped. When PyPI (files.pythonhosted.org) can't be reached, Zig comes from ziglang.org instead; "
@@ -368,36 +446,37 @@ const char* FailureText(const char* stage) {
                  "los dos están bloqueados, sirve otra red u otro DNS (como 1.1.1.1), o crear el código del juego a mano "
                  "(Abrir la guía).");
     if (s == "tools")
-        return T("The builder's files that came with MH4U are missing or don't match it (builder_tools.zip, zigcc.exe). "
-                 "Unzip the whole MH4U-PC zip again over this folder.",
-                 "Faltan los archivos del creador que vienen con MH4U, o no coinciden con él (builder_tools.zip, zigcc.exe). "
-                 "Vuelve a descomprimir todo el zip MH4U-PC sobre esta carpeta.");
+        return T("The builder's files that came with MH4U Heavenfall PC are missing or don't match it (builder_tools.zip, zigcc.exe). "
+                 "Unzip the whole MH4UHeavenfallPC zip again over this folder.",
+                 "Faltan los archivos del creador que vienen con MH4U Heavenfall PC, o no coinciden con él (builder_tools.zip, zigcc.exe). "
+                 "Vuelve a descomprimir todo el zip MH4UHeavenfallPC sobre esta carpeta.");
     if (s == "dest")
         return T("The game folder can't be written. Choose a folder you can write in (not in Program Files).",
                  "No se puede escribir en la carpeta del juego. Elige una carpeta en la que puedas escribir (no dentro de "
                  "Archivos de programa).");
     if (s == "extract" || s == "version" || s == "mods")
-        return T("Your game files aren't the ones needed: the game (.3ds or .cci) and its 1.3.0 update (.cia), both "
-                 "decrypted, from your own copy. A code mod in the folder's mods may not fit this version.",
-                 "Tus archivos del juego no son los que hacen falta: el juego (.3ds o .cci) y su actualización 1.3.0 (.cia), "
-                 "los dos descifrados, de tu propia copia. Un mod de código en la carpeta mods puede no servir para esta "
-                 "versión.");
+        return T("Your game files aren't the ones needed: the game (.3ds or .cci) and its update (.cia: 1.3.0 for the American "
+                 "game, 1.1.0 for the European one), both decrypted, from your own copy. A code mod in the folder's mods may "
+                 "not fit this version.",
+                 "Tus archivos del juego no son los que hacen falta: el juego (.3ds o .cci) y su actualización (.cia: la 1.3.0 "
+                 "del juego americano, la 1.1.0 del europeo), los dos descifrados, de tu propia copia. Un mod de código en la "
+                 "carpeta mods puede no servir para esta versión.");
     if (s == "memory")
         return T("The PC ran out of memory. Close other programs and try again: it goes on from where it stopped, with fewer "
                  "compilers.",
                  "La PC se quedó sin memoria. Cierra otros programas y vuelve a intentarlo: sigue desde donde quedó, con menos "
                  "compiladores.");
     if (s == "start")
-        return T("The builder's Python couldn't start. Your antivirus may have blocked or removed it: allow MH4U's builder "
+        return T("The builder's Python couldn't start. Your antivirus may have blocked or removed it: allow MH4U Heavenfall PC's builder "
                  "folder, or Start over and delete the tools, and try again.",
                  "El Python del creador no pudo arrancar. Puede que tu antivirus lo haya bloqueado o borrado: permite la "
-                 "carpeta builder de MH4U, o Empezar de cero y borrar las herramientas, y vuelve a intentarlo.");
+                 "carpeta builder de MH4U Heavenfall PC, o Empezar de cero y borrar las herramientas, y vuelve a intentarlo.");
     if (s == "recompile" || s == "shaders" || s == "compile" || s == "link")
         return T("The tool failed while building the code. Try again: it goes on from where it stopped. If your antivirus "
-                 "removed zig.exe, allow MH4U's builder folder. If it fails again, share builder_log.txt (beside MH4U.exe).",
+                 "removed zig.exe, allow MH4U Heavenfall PC's builder folder. If it fails again, share builder_log.txt (beside MH4UHeavenfallPC.exe).",
                  "La herramienta falló al crear el código. Vuelve a intentarlo: sigue desde donde quedó. Si tu antivirus "
-                 "borró zig.exe, permite la carpeta builder de MH4U. Si vuelve a fallar, comparte builder_log.txt (junto a "
-                 "MH4U.exe).");
+                 "borró zig.exe, permite la carpeta builder de MH4U Heavenfall PC. Si vuelve a fallar, comparte builder_log.txt (junto a "
+                 "MH4UHeavenfallPC.exe).");
     if (s == "install")
         return T("The game code couldn't be put in the game folder. Close the game if it is open in another window, check "
                  "the space and the access to the folder, and try again.",
@@ -450,7 +529,7 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
     pcb_init();
     float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
     if (scale < 1.f) scale = 1.f;
-    SDL_Window* win = SDL_CreateWindow(T("MH4U - Game folder", "MH4U - Carpeta del juego"), static_cast<int>(940 * scale),
+    SDL_Window* win = SDL_CreateWindow(T("MH4U Heavenfall PC - Game folder", "MH4U Heavenfall PC - Carpeta del juego"), static_cast<int>(940 * scale),
                                        static_cast<int>(660 * scale), SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE);
     if (win == nullptr) {
         std::fprintf(stderr, "[app] the game folder screen: no window (%s)\n", SDL_GetError());
@@ -643,16 +722,18 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
         dl->AddRectFilled(ImVec2(vp->Pos.x, vp->Pos.y + band + 3 * scale), ImVec2(vp->Pos.x + W, vp->Pos.y + band + 5 * scale),
                           GREEN_RULE);
         dl->AddText(ImVec2(vp->Pos.x + pad, vp->Pos.y + (band - fsz) * .5f), GOLD,
-                    page ? T("MH4U: BUILD THE GAME CODE", "MH4U: CREAR EL CÓDIGO DEL JUEGO")
-                         : T("MH4U: YOUR GAME FOLDER", "MH4U: TU CARPETA DEL JUEGO"));
+                    page ? T("MH4U HEAVENFALL PC: BUILD THE GAME CODE", "MH4U HEAVENFALL PC: CREAR EL CÓDIGO DEL JUEGO")
+                         : T("MH4U HEAVENFALL PC: YOUR GAME FOLDER", "MH4U HEAVENFALL PC: TU CARPETA DEL JUEGO"));
         const float bh = fsz * 2.2f, by = vp->Size.y - pad - bh;
         if (!page) {
             ImGui::SetCursorPos(ImVec2(pad, band + pad));
             ImGui::PushTextWrapPos(pad + w);
             Wrapped(T("Choose the folder with your own copy of the game. It needs:",
                       "Elige la carpeta con tu propia copia del juego. Necesita:"), TEXT);
-            Wrapped(T("  - the game (.3ds or .cci) and its 1.3.0 update (.cia), both decrypted;",
-                      "  - el juego (.3ds o .cci) y su actualización 1.3.0 (.cia), los dos descifrados;"), DIM);
+            Wrapped(T("  - the game, American or European (.3ds or .cci), and its update (.cia: 1.3.0 for the American game, "
+                      "1.1.0 for the European one), both decrypted;",
+                      "  - el juego, americano o europeo (.3ds o .cci), y su actualización (.cia: la 1.3.0 del juego americano, "
+                      "la 1.1.0 del europeo), los dos descifrados;"), DIM);
             Wrapped(T("  - the game's code library, mh4u_code_native.dll with its .id, made once on this PC from your game "
                       "(Build the game code on this PC);",
                       "  - la librería de código del juego, mh4u_code_native.dll con su .id, que se crea una vez en esta PC con "
@@ -664,7 +745,8 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
                                                            ImGuiChildFlags_AlwaysUseWindowPadding);
             Line(T("Folder:", "Carpeta:"), f.folder.empty() ? T("none yet", "ninguna todavía") : f.folder, !f.folder.empty());
             if (!f.folder.empty()) {
-                Line(T("Game:", "Juego:"), f.base.empty() ? T("missing", "falta") : FileName(f.base), !f.base.empty());
+                Line(T("Game:", "Juego:"), f.base.empty() ? T("missing", "falta") : FileName(f.base) + RegionWords(f.region),
+                     !f.base.empty());
                 Line(T("Update:", "Actualización:"), f.update.empty() ? T("missing", "falta") : FileName(f.update), !f.update.empty());
                 Line(T("Code library:", "Librería de código:"),
                      f.library.empty() ? T("missing", "falta")
@@ -727,7 +809,8 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
             ImGui::PushTextWrapPos(0);
             Heading(T("WHAT IT USES", "QUÉ USA"));
             Line(T("Folder:", "Carpeta:"), f.folder, true);
-            Line(T("Game:", "Juego:"), f.base.empty() ? T("missing", "falta") : FileName(f.base), !f.base.empty());
+            Line(T("Game:", "Juego:"), f.base.empty() ? T("missing", "falta") : FileName(f.base) + RegionWords(f.region),
+                 !f.base.empty());
             Line(T("Update:", "Actualización:"), f.update.empty() ? T("missing", "falta") : FileName(f.update), !f.update.empty());
             Line(T("Makes:", "Crea:"), T("mh4u_code_native.dll (+ .id), in the folder", "mh4u_code_native.dll (+ .id), en la carpeta"),
                  true);
@@ -767,22 +850,35 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
             if (!ran) {
                 Heading(T("WHAT IT NEEDS", "QUÉ HACE FALTA"));
                 if (info.to_download > 0)
-                    Wrapped(Fmt(T("- The first time it downloads its tools, about %s: Python (python.org) and Zig (PyPI, or "
-                                  "ziglang.org when PyPI can't be reached), free software, checked before they are used. "
-                                  "Nothing of the game is ever downloaded.",
-                                  "- La primera vez descarga sus herramientas, unos %s: Python (python.org) y Zig (PyPI, o "
-                                  "ziglang.org si PyPI no responde), software libre, verificadas antes de usarlas. Nunca se "
-                                  "descarga nada del juego."),
+                    Wrapped(Fmt(pcb_uses_llvm()
+                                    ? T("- The first time it downloads its tools, about %s: Python (python.org) and llvm-mingw (GitHub), "
+                                        "free software, checked before they are used. Nothing of the game is ever downloaded.",
+                                        "- La primera vez descarga sus herramientas, unos %s: Python (python.org) y llvm-mingw (GitHub), "
+                                        "software libre, verificadas antes de usarlas. Nunca se descarga nada del juego.")
+                                    : T("- The first time it downloads its tools, about %s: Python (python.org) and Zig (PyPI, or "
+                                        "ziglang.org when PyPI can't be reached), free software, checked before they are used. "
+                                        "Nothing of the game is ever downloaded.",
+                                        "- La primera vez descarga sus herramientas, unos %s: Python (python.org) y Zig (PyPI, o "
+                                        "ziglang.org si PyPI no responde), software libre, verificadas antes de usarlas. Nunca se "
+                                        "descarga nada del juego."),
                                 Mb(info.to_download).c_str()),
                             TEXT);
                 else
                     Wrapped(T("- The tools are already on this PC.", "- Las herramientas ya están en esta PC."), TEXT);
-                Wrapped(Fmt(T("- Space: %s free while it builds (there are %s). When it ends the temporary files go and the "
-                              "tools stay (about 300 MB).",
-                              "- Espacio: %s libres mientras crea (hay %s). Al terminar se borra lo temporal y quedan las "
-                              "herramientas (unos 300 MB)."),
+                Wrapped(Fmt(T("- Space: %s free while it builds (there are %s). When it ends the temporary files go; the "
+                              "tools stay (about 300 MB), and so do the parts it compiled, so a later build only compiles "
+                              "what changed.",
+                              "- Espacio: %s libres mientras crea (hay %s). Al terminar se borra lo temporal; quedan las "
+                              "herramientas (unos 300 MB) y las partes que compiló, así que una creación posterior solo "
+                              "compila lo que cambió."),
                             Mb(info.needed).c_str(), Mb(info.free).c_str()),
                         info.free < info.needed ? WARN : TEXT);
+                if (info.cache > (1 << 20))
+                    Wrapped(Fmt(T("- Kept from earlier builds: %s of compiled parts (Delete the tools removes them too).",
+                                  "- Guardado de creaciones anteriores: %s de partes compiladas (Borrar las herramientas las "
+                                  "borra también)."),
+                                Mb(info.cache).c_str()),
+                            TEXT);
                 Wrapped(T("- Time: about 10 to 40 minutes, depending on the PC (about 13 with 12 cores). It uses all the "
                           "processor's cores but one, at low priority: you can use the PC meanwhile.",
                           "- Tiempo: de unos 10 a 40 minutos, según la PC (unos 13 con 12 núcleos). Usa todos los núcleos del "
@@ -853,10 +949,10 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
                 : done                          ? std::string(T("The game code is ready.", "El código del juego está listo."))
                 : f.base.empty() || f.update.empty()
                     ? std::string(T("The game or its update is missing from the folder.", "Falta el juego o su actualización en la carpeta."))
-                : !info.scripts_ok ? std::string(T("builder_tools.zip or zigcc.exe is missing beside MH4U.exe: unzip the whole "
-                                                   "MH4U-PC zip again.",
-                                                   "Falta builder_tools.zip o zigcc.exe junto a MH4U.exe: vuelve a descomprimir "
-                                                   "todo el zip MH4U-PC."))
+                : !info.scripts_ok ? std::string(T("builder_tools.zip or zigcc.exe is missing beside MH4UHeavenfallPC.exe: unzip the whole "
+                                                   "MH4UHeavenfallPC zip again.",
+                                                   "Falta builder_tools.zip o zigcc.exe junto a MH4UHeavenfallPC.exe: vuelve a descomprimir "
+                                                   "todo el zip MH4UHeavenfallPC."))
                 : f.problem.empty() ? std::string(T("The game code here is up to date. Build again makes it anew.",
                                                     "El código del juego de esta carpeta está al día. Crear de nuevo lo vuelve "
                                                     "a crear."))
@@ -904,8 +1000,9 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
             }
             ImGui::SameLine(pad * (slot + 1) + bw * slot);
             if (Button(T("Open the guide", "Abrir la guía"), ImVec2(bw, bh), false)) {
-                const char* url = g_es ? "https://github.com/khorne-hub/4u-native/blob/main/README.es.md"
-                                       : "https://github.com/khorne-hub/4u-native#readme";
+                const std::string page = std::string("https://github.com/") + pcrel::kAppRepository;
+                const std::string guide = g_es ? page + "/blob/main/README.es.md" : page + "#readme";
+                const char* url = guide.c_str();
                 if (!SDL_OpenURL(url)) std::fprintf(stderr, "[app] the browser didn't open: %s\n", url);
             }
             slot++;
@@ -926,19 +1023,23 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
                     stop ? std::string(T("What is done is kept: the next time it goes on from where it stopped.",
                                          "Lo ya hecho se guarda: la próxima vez sigue desde donde quedó."))
                     : confirm == "tools"
-                        ? Fmt(T("The tools and anything left from a build are deleted (%s). The game code you already made "
-                                "stays in your folder. If you build it again, they are downloaded again.",
-                                "Se borran las herramientas y lo que haya quedado de una creación (%s). El código del juego que "
-                                "ya creaste queda en tu carpeta. Si vuelves a crearlo, se descargan otra vez."),
+                        ? Fmt(T("The tools, the compiled parts kept for later builds and anything left from a build are deleted "
+                                "(%s). The game code you already made stays in your folder. If you build it again, the tools "
+                                "are downloaded again and everything is compiled again.",
+                                "Se borran las herramientas, las partes compiladas que se guardan para creaciones posteriores y "
+                                "lo que haya quedado de una creación (%s). El código del juego que ya creaste queda en tu "
+                                "carpeta. Si vuelves a crearlo, se descargan las herramientas otra vez y se compila todo de "
+                                "nuevo."),
                               Mb(info.used).c_str())
-                        : std::string(T("What this build has done so far is deleted, and the next one starts from the "
-                                        "beginning. Your game folder, its files and any game code already made stay as they are. "
-                                        "The downloaded tools stay too, unless you choose to delete them (a later build "
-                                        "downloads them again).",
-                                        "Se borra lo que esta creación lleva hecho, y la próxima empieza desde el principio. Tu "
-                                        "carpeta del juego, sus archivos y el código del juego que ya hayas creado quedan como "
-                                        "están. Las herramientas descargadas también quedan, salvo que elijas borrarlas (una "
-                                        "creación posterior las vuelve a descargar)."));
+                        : std::string(T("What this build has done so far is deleted, with the compiled parts kept from "
+                                        "earlier builds, and the next one starts from the beginning. Your game folder, its "
+                                        "files and any game code already made stay as they are. The downloaded tools stay too, "
+                                        "unless you choose to delete them (a later build downloads them again).",
+                                        "Se borra lo que esta creación lleva hecho, con las partes compiladas que se guardan de "
+                                        "creaciones anteriores, y la próxima empieza desde el principio. Tu carpeta del juego, "
+                                        "sus archivos y el código del juego que ya hayas creado quedan como están. Las "
+                                        "herramientas descargadas también quedan, salvo que elijas borrarlas (una creación "
+                                        "posterior las vuelve a descargar)."));
                 ImGui::PushTextWrapPos(0);
                 ImGui::TextUnformatted(body.c_str());
                 ImGui::PopTextWrapPos();
@@ -1026,7 +1127,7 @@ int pc_message_screen(const std::string& title, const std::string& text, const s
     g_es = es;
     float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
     if (scale < 1.f) scale = 1.f;
-    SDL_Window* win = SDL_CreateWindow("MH4U", static_cast<int>(900 * scale), static_cast<int>(560 * scale),
+    SDL_Window* win = SDL_CreateWindow(kPcTitle, static_cast<int>(900 * scale), static_cast<int>(560 * scale),
                                        SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (win == nullptr) return -1;
     if (const char* at = SDL_getenv("MH4U_WINDOW_AT"); at != nullptr && *at != 0) {  // (the display the game was on)
@@ -1147,3 +1248,113 @@ int pc_message_screen(const std::string& title, const std::string& text, const s
     SDL_DestroyWindow(win);
     return answer < n ? answer : -1;
 }
+
+// BEGIN heavenfall: the start screen (pc_home.h): Heavenfall's update and the code library's build at each start, with no
+// button, in the game folder screen's look: the program's name, what is going on, a bar, and a failure said under them
+bool pc_start_screen(bool es, const std::function<bool(PcStartView*)>& step, const std::function<void()>& cancel) {
+    g_es = es;
+    PcStartView view;
+    // (a start with nothing to do shows no window: the work gets a moment first)
+    const Uint64 quiet_until = SDL_GetTicks() + 600;
+    while (SDL_GetTicks() < quiet_until) {
+        if (step(&view)) return true;
+        SDL_Delay(15);
+    }
+    float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
+    if (scale < 1.f) scale = 1.f;
+    SDL_Window* win = SDL_CreateWindow("MH4U Heavenfall PC", static_cast<int>(760 * scale), static_cast<int>(300 * scale),
+                                       SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    SDL_Renderer* ren = win != nullptr ? SDL_CreateRenderer(win, nullptr) : nullptr;
+    if (ren == nullptr) {  // (no window: the work goes on without one)
+        if (win != nullptr) SDL_DestroyWindow(win);
+        while (!step(&view)) SDL_Delay(15);
+        return true;
+    }
+    SDL_SetRenderVSync(ren, 1);
+    ImGuiContext* previous = ImGui::GetCurrentContext();
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGui::SetCurrentContext(ctx);
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.LogFilename = nullptr;
+    ImGuiStyle& st = ImGui::GetStyle();
+    st.WindowRounding = 0, st.FrameRounding = 3, st.WindowBorderSize = 0, st.FramePadding = ImVec2(14, 8);
+    st.Colors[ImGuiCol_Text] = ImGui::ColorConvertU32ToFloat4(TEXT);
+    st.Colors[ImGuiCol_WindowBg] = ImGui::ColorConvertU32ToFloat4(PANEL);
+    st.Colors[ImGuiCol_FrameBg] = ImGui::ColorConvertU32ToFloat4(PLATE);
+    st.Colors[ImGuiCol_PlotHistogram] = ImGui::ColorConvertU32ToFloat4(GOLD);
+    st.Colors[ImGuiCol_Border] = ImGui::ColorConvertU32ToFloat4(BRONZE_LIT);
+    st.ScaleAllSizes(scale);
+    LoadFont(22.0f * scale);
+    ImGui_ImplSDL3_InitForSDLRenderer(win, ren);
+    ImGui_ImplSDLRenderer3_Init(ren);
+
+    bool stayed = true, finished = false;
+    while (!finished) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            ImGui_ImplSDL3_ProcessEvent(&e);
+            if ((e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) && stayed) {
+                stayed = false;  // (the player closed it: the work stops where it is, then the program ends)
+                cancel();
+            }
+        }
+        finished = step(&view);
+        PcbJob job;
+        if (view.building) pcb_snapshot(&job);
+        ImGui_ImplSDLRenderer3_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
+        ImGui::NewFrame();
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(vp->Pos);
+        ImGui::SetNextWindowSize(vp->Size);
+        const float fsz = ImGui::GetFontSize(), band = fsz * 2.9f, pad = fsz * 1.2f, W = vp->Size.x, w = W - 2 * pad;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+        ImGui::Begin("##start", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                             ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav);
+        ImGui::PopStyleVar();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + W, vp->Pos.y + band), HEADER);
+        dl->AddRectFilled(ImVec2(vp->Pos.x, vp->Pos.y + band), ImVec2(vp->Pos.x + W, vp->Pos.y + band + 3 * scale), RED_RULE);
+        dl->AddRectFilled(ImVec2(vp->Pos.x, vp->Pos.y + band + 3 * scale), ImVec2(vp->Pos.x + W, vp->Pos.y + band + 5 * scale),
+                          GREEN_RULE);
+        dl->AddText(ImVec2(vp->Pos.x + pad, vp->Pos.y + (band - fsz) * .5f), GOLD, "MH4U Heavenfall PC");
+        ImGui::SetCursorPos(ImVec2(pad, band + pad));
+        ImGui::PushTextWrapPos(pad + w);
+        std::string line = view.line, detail;
+        int percent = view.permille < 0 ? -1 : view.permille / 10;
+        if (view.building) {
+            line = T("Building the game's code: it takes a few minutes, only after an update",
+                     "Construyendo el código del juego: tarda unos minutos, solo tras una actualización");
+            detail = StatusLine(job);
+            percent = Percent(job);
+        }
+        if (!stayed) line = T("Stopping...", "Deteniendo...");
+        Wrapped(line.empty() ? T("Starting...", "Iniciando...") : line, TEXT);
+        if (!detail.empty()) Wrapped(detail, DIM);
+        ImGui::Spacing();
+        const float frac = percent < 0 ? 0.f : std::min(1.f, percent / 100.f);
+        ImGui::ProgressBar(frac, ImVec2(w, fsz * 1.3f), percent < 0 ? "" : Fmt("%d %%", percent).c_str());
+        if (!view.note.empty()) {
+            ImGui::Spacing();
+            Wrapped(view.note, WARN);
+            Wrapped(T("What is installed stays as it is; log.txt says more.", "Lo instalado queda como está; log.txt dice más."),
+                    DIM);
+        }
+        ImGui::PopTextWrapPos();
+        ImGui::End();
+        ImGui::Render();
+        SDL_SetRenderDrawColor(ren, 50, 25, 24, 255);
+        SDL_RenderClear(ren);
+        ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), ren);
+        SDL_RenderPresent(ren);
+    }
+    ImGui_ImplSDLRenderer3_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::DestroyContext(ctx);
+    ImGui::SetCurrentContext(previous);
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    return stayed;
+}
+// END heavenfall

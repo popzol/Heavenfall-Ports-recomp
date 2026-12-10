@@ -32,6 +32,7 @@
 #include "pc_display.h"  // (MH4U for PC: its own rows, pc/settings_pc.inc)
 #include "pc_hdr.h"
 #include "settings_pc.h"
+#include "pc/pc_app.h"  // (heavenfall: Undo the import row)
 #endif
 #include <strings.h>
 
@@ -77,8 +78,10 @@
 #include "colour_filter.h"
 #include "mh4n/pipeline_progress.h"
 #include "settings_icons.h"
+#include "heavenfall_palette.h"  // (the PC's purple and gold; Android keeps its colours)
 #ifndef __ANDROID__
 #include "pc_input.h"  // (the PC's list of the controls: pc/pc_input.cpp)
+#include "pc/pc_home.h"  // heavenfall: the MH XX file's row on the Heavenfall page (hfhome::xx_path_in)
 #endif
 #include "settings_locale.h"
 #include "heavenfall_options.h"  // heavenfall (A16): the Heavenfall page's options file
@@ -257,6 +260,7 @@ struct Draft {
     bool text_outline = false;  // (1.0.2, GU#243) [Graphics] TextOutline: a dark outline round the game's letters (app_live)
     bool fast_top = false;    // (1.0.2) [Graphics] FastTopScreen: the top screen scaled by the GPU's filter (shared_screens.h)
     bool adreno_fix = true;  // [Graphics] AdrenoFix: auto (first_run.h adreno_fix_applies; its row shows only there)
+    bool scale_fit = false;  // [Graphics] RenderScaleFit: Exact 3D resolution (app_settings.h render_scale_times), off as it comes
     bool screen_shown = true;
     int layout = 0, corner = 0, size = 42, opacity = 100;
     int layout_before = 0;  // (1.0.2) with layout 3 (on the second display): the layout before it, while there is none
@@ -272,6 +276,9 @@ struct Draft {
     bool pause_background = true;
     bool updates = true;  // [Interface] Updates: the start looks for a newer release once a day (Notices.java)
     bool pause_menu = true;  // [Interface] PauseInMenu: the game waits while this menu is open, playing alone (android_main)
+    // [Interface] StartMessages (a PC's row): the keys' hint, the first start's thanks and the shader plate at the start;
+    // off, none of them (the credits at the start always show: ADDITIONAL-TERMS a)
+    bool start_messages = true;
     // the touch controls (touch_layout.txt)
     int controls = 0, touch_opacity = 80, attack_style = 0;
     float camera = 1.0f;
@@ -374,7 +381,10 @@ Draft defaults() {
     d.fps = "60", d.widescreen = "match", d.hud_edges = "1", d.hud_size = "100";
     d.single_screen = kSingleScreenDefault;
     d.bloom = d.motion_blur = d.depth_of_field = d.radial_blur = d.haze = "on";
-    d.dither = render_scale_used(d.scale, d.adreno_fix) > 1 ? "off" : "on";  // (a grid above 1x)
+    d.dither = !render_scale_used(d.scale, d.scale_fit, d.adreno_fix).IsOne() ? "off" : "on";  // (a grid above 1x)
+#ifndef __ANDROID__  // heavenfall: the PC with Heavenfall's mod starts sharp, as its emulator build: no glow, no far blur, no dither
+    if (Port::Yield::On()) d.bloom = d.depth_of_field = d.dither = "off";  // (first_run.cpp writes the same keys; Reset puts them back)
+#endif
     d.antialiasing = "on", d.fov = "1";
     d.steady = "off";
     d.target = "ZL", d.skip = "ZR", d.skip_end = "ZL+ZR", d.skip_end_hold = "1.0";
@@ -717,10 +727,19 @@ struct Theme {
     bool game;  // Hunter: the game's window frame (draw_frame), lines between the rows
 };
 const Theme& theme() {
-    static const Theme hunter = {IM_COL32(50, 25, 24, 252),   IM_COL32(0, 0, 0, 255),       IM_COL32(236, 212, 44, 255),
-                                 IM_COL32(255, 232, 84, 255), IM_COL32(242, 238, 232, 255), IM_COL32(196, 176, 166, 255),
-                                 IM_COL32(132, 112, 106, 255), IM_COL32(255, 96, 72, 255),   IM_COL32(96, 88, 88, 255),
-                                 IM_COL32(56, 28, 27, 250),   0.f,                          true};
+    namespace pal = hf_palette;  // (the PC's colours; pc_or keeps the Android ones)
+    static const Theme hunter = {pal::pc_or(IM_COL32(50, 25, 24, 252), pal::PANEL),
+                                 pal::pc_or(IM_COL32(0, 0, 0, 255), pal::BORDER),
+                                 pal::pc_or(IM_COL32(236, 212, 44, 255), pal::GOLD),
+                                 pal::pc_or(IM_COL32(255, 232, 84, 255), pal::GOLD_BRIGHT),
+                                 pal::pc_or(IM_COL32(242, 238, 232, 255), pal::TEXT),
+                                 pal::pc_or(IM_COL32(196, 176, 166, 255), pal::MUTED),
+                                 pal::pc_or(IM_COL32(132, 112, 106, 255), pal::INK_OFF),
+                                 pal::pc_or(IM_COL32(255, 96, 72, 255), pal::WARN),
+                                 pal::pc_or(IM_COL32(96, 88, 88, 255), pal::VIOLET_DARK),
+                                 pal::pc_or(IM_COL32(56, 28, 27, 250), pal::POPUP),
+                                 0.f,
+                                 true};
     static const Theme gold = {IM_COL32(34, 25, 19, 252),    IM_COL32(139, 97, 40, 255),   IM_COL32(213, 162, 79, 255),
                                IM_COL32(247, 226, 162, 255), IM_COL32(242, 216, 170, 255), IM_COL32(175, 150, 128, 255),
                                IM_COL32(124, 107, 90, 255),  IM_COL32(210, 106, 80, 255),  IM_COL32(139, 97, 40, 90),
@@ -742,15 +761,28 @@ struct Look {
 };
 Look touch_look() {
     const Theme& t = theme();
+    namespace pal = hf_palette;
     if (t.game)
-        return {IM_COL32(28, 20, 15, 235),   IM_COL32(112, 76, 34, 255),  IM_COL32(222, 186, 96, 255),
-                IM_COL32(92, 62, 22, 255),   IM_COL32(244, 232, 200, 255), IM_COL32(204, 186, 160, 255),
-                IM_COL32(255, 214, 92, 255), IM_COL32(206, 158, 42, 240),  IM_COL32(122, 82, 22, 225),
-                IM_COL32(74, 34, 31, 255)};
+        return {pal::pc_or(IM_COL32(28, 20, 15, 235), pal::PLATE),
+                pal::pc_or(IM_COL32(112, 76, 34, 255), pal::EDGE),
+                pal::pc_or(IM_COL32(222, 186, 96, 255), pal::GOLD),
+                pal::pc_or(IM_COL32(92, 62, 22, 255), pal::HELD),
+                pal::pc_or(IM_COL32(244, 232, 200, 255), pal::TEXT),
+                pal::pc_or(IM_COL32(204, 186, 160, 255), pal::MUTED),
+                pal::pc_or(IM_COL32(255, 214, 92, 255), pal::GOLD_BRIGHT),
+                pal::pc_or(IM_COL32(206, 158, 42, 240), pal::PICK_LIT),
+                pal::pc_or(IM_COL32(122, 82, 22, 225), pal::PICK_DEEP),
+                pal::pc_or(IM_COL32(74, 34, 31, 255), pal::BAND)};
     return {t.popup, t.divider | IM_COL32_A_MASK, t.accent, fade(t.accent, .35f), t.text, t.text_dim, t.accent_bright,
             fade(t.accent, .55f), fade(t.accent, .25f), t.popup};
 }
-const ImU32 RULE_RED = IM_COL32(176, 34, 30, 255), RULE_GREEN = IM_COL32(80, 142, 54, 255);
+// A near-black inset (a gauge's slot, the chat's field and strips): brown on Android, the PC's purple with the same opacity
+ImU32 dark_inset(int r, int g, int b, int a) {
+    return hf_palette::kPurple ? (hf_palette::INSET & 0x00ffffffu) | ((ImU32)a << IM_COL32_A_SHIFT) : IM_COL32(r, g, b, a);
+}
+// (the frame's two rules: the game's red and green; the PC's violet and gold)
+const ImU32 RULE_RED = hf_palette::pc_or(IM_COL32(176, 34, 30, 255), hf_palette::RULE_OUTER),
+            RULE_GREEN = hf_palette::pc_or(IM_COL32(80, 142, 54, 255), hf_palette::RULE_INNER);
 // The serif the game's titles look like (ui.cpp loads it second), else the letters' own
 ImFont* title_font() {
     ImGuiIO& io = ImGui::GetIO();
@@ -860,7 +892,7 @@ void discord_mark(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
 // Discord buttons once View::OpenSite's or View::OpenDiscord's Open says so (the browser can make Android close the
 // game on a phone with little memory). With nothing to open it (a handheld or a TV box with no browser) the menu says
 // so, as in the MHGU port
-constexpr const char* OFFICIAL_PAGE = "https://github.com/popzol/heavenfall-recomp-android";  // (this version's page; the original's is in the credits)
+constexpr const char* OFFICIAL_PAGE = "https://github.com/popzol/Heavenfall-Ports-recomp";  // (this version's page; the original's is in the credits)
 constexpr const char* DISCORD_INVITE = "https://discord.gg/sk5xEjEMwF";  // (an invite that never expires)
 constexpr const char* NO_BROWSER = "No app here can open web pages.";
 void open_link(const char* what, const char* url) {
@@ -878,13 +910,16 @@ void open_discord() { open_link("community's Discord", DISCORD_INVITE); }
 void switch_mark(ImDrawList* dl, const ImRect& r, bool on) {
     const Look k = touch_look();
     float line = s.m.line, in = line * 1.3f, side = r.GetHeight() - in * 2;
-    dl->AddRectFilled(r.Min, r.Max, on ? IM_COL32(58, 112, 40, 255) : IM_COL32(18, 12, 10, 230));
+    dl->AddRectFilled(r.Min, r.Max, on ? hf_palette::pc_or(IM_COL32(58, 112, 40, 255), hf_palette::GOLD_DEEP)
+                                      : hf_palette::pc_or(IM_COL32(18, 12, 10, 230), hf_palette::INSET));
     dl->AddRect(r.Min, r.Max, on ? k.rule : k.edge, 0, line * .7f);
     float x = on ? r.Max.x - in - side : r.Min.x + in;
     ImRect knob(x, r.Min.y + in, x + side, r.Max.y - in);
-    dl->AddRectFilled(knob.Min, knob.Max, on ? k.glow : IM_COL32(128, 108, 92, 255));
+    dl->AddRectFilled(knob.Min, knob.Max, on ? k.glow : hf_palette::pc_or(IM_COL32(128, 108, 92, 255), hf_palette::KNOB_OFF));
     dl->AddRect(knob.Min, knob.Max, IM_COL32(0, 0, 0, 170), 0, std::max(1.f, line * .4f));
-    diamond(dl, knob.GetCenter(), side * .2f, on ? IM_COL32(28, 20, 15, 255) : IM_COL32(60, 48, 40, 255));
+    diamond(dl, knob.GetCenter(), side * .2f,
+            on ? hf_palette::pc_or(IM_COL32(28, 20, 15, 255), hf_palette::PANEL)
+               : hf_palette::pc_or(IM_COL32(60, 48, 40, 255), hf_palette::KNOB_MARK));
 }
 // The sections' marks in the column at the left (the MHGU port's the same), drawn as lines in col at c, about size
 // across: a controller, an eye, two crossed swords, two hunters, the smithy's hammer, a cog and a scroll (heavenfall:
@@ -981,7 +1016,7 @@ void help_seal(ImDrawList* dl, ImVec2 c, float r, bool open, bool held) {
 // stud on each corner
 void draw_frame(ImGuiWindow* w) {
     if (!theme().game) return;
-    const ImU32 gold = IM_COL32(222, 190, 40, 255);
+    const ImU32 gold = hf_palette::pc_or(IM_COL32(222, 190, 40, 255), hf_palette::GOLD);
     float b = w->WindowBorderSize, x0 = w->Pos.x + b, x1 = w->Pos.x + w->Size.x - b, y0 = w->Pos.y + b,
           y1 = w->Pos.y + w->Size.y - b, line = std::max(2.f, ImGui::GetFontSize() * .14f);
     ImDrawList* dl = w->DrawList;
@@ -1056,7 +1091,8 @@ Draft load() {
     d.bow_aim = game_option_get("bow_aim", f.bow_aim);
     d.scale = std::clamp(app_setting_int("Graphics", "RenderScale", kRenderScaleDefault), 0, 100);
     d.adreno_fix = app_adreno_fix();
-    d.dither = game_option_get("dither", render_scale_used(d.scale, d.adreno_fix) > 1 ? "off" : "on");  // (android_main.cpp)
+    d.scale_fit = app_render_scale_fit();
+    d.dither = game_option_get("dither", !render_scale_used(d.scale, d.scale_fit, d.adreno_fix).IsOne() ? "off" : "on");  // (android_main.cpp)
     d.low_end = app_low_end_level(app_setting("Graphics", "LowEnd", "off"));
     d.stats = app_setting_bool("Graphics", "FpsCounter", false);
     d.shadows = app_setting_bool("Graphics", "Shadows", true);
@@ -1117,6 +1153,7 @@ Draft load() {
     d.pause_background = app_setting_bool("Interface", "PauseInBackground", true);
     d.updates = app_setting_bool("Interface", "Updates", true);
     d.pause_menu = app_setting_bool("Interface", "PauseInMenu", true);
+    d.start_messages = app_setting_bool("Interface", "StartMessages", true);
     std::string v = touch_setting("controls");
     d.controls = std::max(0, index_of(CONTROLS_KEYS, v));
     v = touch_setting("opacity");
@@ -1210,7 +1247,7 @@ bool dirty() { return !(s.draft == s.saved); }
 bool hf_run_time_differs(const hfopt::Options& a, const hfopt::Options& b) { return hfopt::run_time_differs(a, b); }
 // What needs the game to start again: the widescreen, the 3D resolution, the GPU driver, the mods
 bool cold_differs(const Draft& a, const Draft& b) {
-    return a.widescreen != b.widescreen || a.scale != b.scale || a.driver != b.driver || a.mods != b.mods ||
+    return a.widescreen != b.widescreen || a.scale != b.scale || a.scale_fit != b.scale_fit || a.driver != b.driver || a.mods != b.mods ||
            hf_run_time_differs(a.hf, b.hf);  // heavenfall (A16)
 }
 
@@ -1307,6 +1344,7 @@ bool save() {
     static const char* const LOW_END_KEYS[] = {"off", "on", "toaster", "brick"};
     app_setting_set_int("Graphics", "RenderScale", d.scale);
     if (d.adreno_fix != o.adreno_fix) app_setting_set("Graphics", "AdrenoFix", d.adreno_fix ? "auto" : "off");
+    if (d.scale_fit != o.scale_fit) app_setting_set("Graphics", "RenderScaleFit", d.scale_fit ? "on" : "off");
     app_setting_set("Graphics", "LowEnd", LOW_END_KEYS[std::clamp(d.low_end, 0, 3)]);
     app_setting_set("Graphics", "FpsCounter", d.stats ? "on" : "off");
     app_setting_set("Graphics", "Shadows", d.shadows ? "on" : "off");
@@ -1339,6 +1377,7 @@ bool save() {
     app_setting_set("Interface", "PauseInBackground", d.pause_background ? "on" : "off");
     app_setting_set("Interface", "Updates", d.updates ? "on" : "off");
     app_setting_set("Interface", "PauseInMenu", d.pause_menu ? "on" : "off");
+    app_setting_set("Interface", "StartMessages", d.start_messages ? "on" : "off");
     app_setting_set("Display", "TouchScreen", d.screen_shown ? "shown" : "hidden");
     app_setting_set("Display", "Layout", LAYOUT_KEYS[d.layout]);
 #ifdef __ANDROID__  // (the PC's layout 3 is its own window: no way back to keep)
@@ -2343,18 +2382,19 @@ void chat_claim(ImRect r) {
 // ---- Crossplay with Azahar and Citra (S36): the rooms are theirs, so their players and this app's play together. A
 // note says so plainly, and a member playing another game (Monster Hunter 4G, another title) is marked: it can't meet
 // you in the Gathering Hall. A different update of MH4U can't be told from the room (Azahar's game information has no
-// version): the note asks for 1.3.0.
+// version): the note asks for each region's last update (1.3.0 the American game's, 1.1.0 the European game's).
 bool other_game(const rooms::Member& m) {
     return m.game.id && m.game.id != rooms::kMh4uUsa && m.game.id != rooms::kMh4uEurope;
 }
 void crossplay_note(std::vector<Row>& r, const rooms::Status& st) {
     note(r, "net.cross",
          say("Crossplay: these rooms are the same as Azahar's and Citra's (and Lime3DS's) multiplayer rooms. Their players "
-             "join a room of this app, and you join theirs, the same way. Everyone needs MH4U with the 1.3.0 update; "
-             "another version doesn't find your Gathering Hall.",
+             "join a room of this app, and you join theirs, the same way. Everyone needs MH4U with its last update (1.3.0 for "
+             "the American game, 1.1.0 for the European one); another version doesn't find your Gathering Hall.",
              "Juego cruzado: estas salas son las mismas que las salas multijugador de Azahar y Citra (y Lime3DS). Sus "
-             "jugadores entran a una sala de esta app, y tú a las suyas, de la misma manera. Todos necesitan MH4U con la "
-             "actualización 1.3.0; otra versión no encuentra tu Gathering Hall."),
+             "jugadores entran a una sala de esta app, y tú a las suyas, de la misma manera. Todos necesitan MH4U con su "
+             "última actualización (la 1.3.0 del juego americano, la 1.1.0 del europeo); otra versión no encuentra tu "
+             "Gathering Hall."),
          touch_look().glow);
     int others = 0;
     std::string who;
@@ -2707,8 +2747,8 @@ void rows_multiplayer_15(std::vector<Row>& r) {
                {en_es("This app's hubs", "Los hubs de esta app"), en_es("Azahar and Citra rooms", "Salas de Azahar y Citra"),
                 en_es("Both", "Los dos")},
                [](int v) { s.draft.play_with = std::clamp(v, 0, 2); });
-    r.back().help = en_es("This app's hubs: a hub server lists them and carries the players, so nobody types an address or opens a port; only this app's players, with the same region of the game. Azahar and Citra rooms: the rooms of 1.0 (an address, this Wi-Fi, the public lobby), with the emulators' players too. Both: both lists, and a hub you create also takes Azahar and Citra players at this phone's address. A room or hub you are in stays.",
-                          "Los hubs de esta app: un servidor de hubs los lista y lleva a los jugadores, así que nadie escribe una dirección ni abre un puerto; solo jugadores de esta app, con la misma región del juego. Salas de Azahar y Citra: las salas de la 1.0 (una dirección, esta Wi-Fi, el lobby público), también con los jugadores de los emuladores. Los dos: las dos listas, y un hub que crees también recibe a jugadores de Azahar y Citra en la dirección de este teléfono. La sala o el hub en que estás sigue.");
+    r.back().help = en_es("This app's hubs: a hub server lists them and carries the players, so nobody types an address or opens a port; only this app's players, the American and the European game together. Azahar and Citra rooms: the rooms of 1.0 (an address, this Wi-Fi, the public lobby), with the emulators' players too. Both: both lists, and a hub you create also takes Azahar and Citra players at this phone's address. A room or hub you are in stays.",
+                          "Los hubs de esta app: un servidor de hubs los lista y lleva a los jugadores, así que nadie escribe una dirección ni abre un puerto; solo jugadores de esta app, el juego americano y el europeo juntos. Salas de Azahar y Citra: las salas de la 1.0 (una dirección, esta Wi-Fi, el lobby público), también con los jugadores de los emuladores. Los dos: las dos listas, y un hub que crees también recibe a jugadores de Azahar y Citra en la dirección de este teléfono. La sala o el hub en que estás sigue.");
 }
 void reset_multiplayer_15() { s.draft.play_with = defaults().play_with; }
 MENU_ENTRY("multiplayer", 15, rows_multiplayer_15, reset_multiplayer_15);
@@ -2994,8 +3034,8 @@ void rows_multiplayer_guide_10(std::vector<Row>& r) {
                                   "Un cazador: Multijugador > Crear un hub. Los demás: Multijugador > Entrar a un hub, y un toque en él. Nadie escribe una dirección ni abre un puerto: el servidor de hubs lleva a los jugadores."));
     note(r, "guide.hubs.2", en_es("Then, in the game: the Gathering Hall's Local Play. One creates a hall, the others find it there. The chat button talks to the hub.",
                                   "Después, en el juego: Local Play (juego local) en el Gathering Hall. Uno crea una sala del gremio y los demás la buscan ahí. El botón del chat habla con el hub."));
-    note(r, "guide.hubs.3", en_es("Everyone needs the same region of the game (USA with USA, Europe with Europe) and should have the same version of this app. Keep the app open while you play together.",
-                                  "Todos necesitan la misma región del juego (EE. UU. con EE. UU., Europa con Europa) y conviene la misma versión de esta app. Deja la app abierta mientras juegan juntos."));
+    note(r, "guide.hubs.3", en_es("The American and the European game play together in the same hubs; everyone should have the same version of this app. Keep the app open while you play together.",
+                                  "El juego americano y el europeo juegan juntos en los mismos hubs; conviene que todos tengan la misma versión de esta app. Deja la app abierta mientras juegan juntos."));
     header(r, "guide.rooms", en_es("Rooms (also Azahar and Citra)", "Salas (también Azahar y Citra)"));
     note(r, "guide.rooms.1", en_es("Join a room by its address, on this Wi-Fi or from the public lobby, or host one on this phone (from the internet, its UDP port must be forwarded to this phone). Emulator players can be in the same room.",
                                    "Entra a una sala por su dirección, en esta Wi-Fi o desde el lobby público, o crea una en este teléfono (desde internet, hay que redirigir su puerto UDP a este teléfono). Los jugadores de emuladores pueden estar en la misma sala."));
@@ -3092,8 +3132,9 @@ std::string import_problem(const ContentImport& in) {
                                             "El archivo no trae trucos: un truco empieza con su [Nombre] y sigue con sus líneas de código.")
         : in.error == "no_parts"      ? say("No romfs or exefs folder, nor the game's own folders (data, eng...), was found in it (up to four folders down).",
                                             "No se encontró una carpeta romfs ni exefs adentro, ni las carpetas propias del juego (data, eng...) (hasta cuatro carpetas de profundidad).")
-        : in.error == "not_this_game" ? fmt(say("It is a mod for another game (%s): this one is 0004000000126300.",
-                                                "Es un mod de otro juego (%s): este es el 0004000000126300."), in.detail.c_str())
+        : in.error == "not_this_game" ? fmt(say("It is a mod for another game (%s): MH4U's are 0004000000126300 (American) and 0004000000126100 (European).",
+                                                "Es un mod de otro juego (%s): los de MH4U son 0004000000126300 (americano) y 0004000000126100 (europeo)."),
+                                            in.detail.c_str())
         : in.error == "not_zip"       ? say("The file is not a .zip.", "El archivo no es un .zip.")
         : in.error == "too_large"     ? say("The file is too large for a cheats file.", "El archivo es demasiado grande para ser de trucos.")
         : in.error == "unwritable"    ? say("It could not be written in the app's folder: is the phone's storage full?",
@@ -3542,8 +3583,10 @@ void cheat_rows(std::vector<Row>& r) {
     }
     header(r, "cheats.head", tr("Cheats"));
     if (list.empty())
-        note(r, "cheats.none", say("No cheats yet. Add cheats takes a .txt of cheats for MH4U USA 1.3.0 in the format of Azahar and Citra.",
-                                   "Todavía no hay trucos. Agregar trucos toma un .txt de trucos para MH4U de EE. UU. 1.3.0 en el formato de Azahar y Citra."),
+        note(r, "cheats.none", say("No cheats yet. Add cheats takes a .txt of cheats for your MH4U (the American game's 1.3.0 update or the European "
+                                   "game's 1.1.0) in the format of Azahar and Citra.",
+                                   "Todavía no hay trucos. Agregar trucos toma un .txt de trucos para tu MH4U (la actualización 1.3.0 del juego "
+                                   "americano o la 1.1.0 del europeo) en el formato de Azahar y Citra."),
              touch_look().dim);
     for (size_t i = 0; i < list.size() && i < c.cheats.size(); i++) {
         const ContentCheat& cheat = list[i];
@@ -3961,7 +4004,7 @@ void rows_graphics_20(std::vector<Row>& r) {  // as MHGU's limit row: left / rig
 void reset_graphics_20() { s.draft.fps = defaults().fps; }
 MENU_ENTRY("graphics", 20, rows_graphics_20, reset_graphics_20);
 void rows_graphics_30(std::vector<Row>& r) {
-    // as MHGU's: a percent of the phone's own resolution, with the whole multiple of the 3DS's it comes to
+    // as MHGU's: a percent of the size the top screen is shown at, with the times the 3DS's it comes to (render_scale_fit.h)
     Draft& c = s.draft;
     static const int kPercents[] = {100, 75, 50, 33, 0};
     int pick = -1;
@@ -3969,20 +4012,25 @@ void rows_graphics_30(std::vector<Row>& r) {
         if (kPercents[i] == c.scale) pick = i;
     std::vector<std::string> names;
     for (int p : kPercents)
-        names.push_back(p == 0 ? tr("3DS (1x)") : std::to_string(p) + "% (" + std::to_string(render_scale_times(p)) + "x)");
+        names.push_back(p == 0 ? tr("3DS (1x)") : std::to_string(p) + "% (" + render_scale_label(render_scale_times(p, c.scale_fit), spanish()) + ")");
     add_choice(r, "scale", "3D resolution", pick, names, [](int v) { s.draft.scale = kPercents[v]; }, "RenderScale");
-    if (pick < 0) r.back().value = std::to_string(c.scale) + "% (" + std::to_string(render_scale_times(c.scale)) + "x)";
+    if (pick < 0) r.back().value = std::to_string(c.scale) + "% (" + render_scale_label(render_scale_times(c.scale, c.scale_fit), spanish()) + ")";
     r.back().cold = true;
     // the Adreno fix (first_run.h; its row in Advanced): while it raises the choice, the row says what is drawn
-    const int used = render_scale_used(c.scale, c.adreno_fix);
-    if (used != render_scale_times(c.scale)) {
+    const mh4n::RenderScale used = render_scale_used(c.scale, c.scale_fit, c.adreno_fix);
+    if (used != render_scale_times(c.scale, c.scale_fit)) {
         // ("3DS (1x) · 3x": the help says why)
-        r.back().value += " \xC2\xB7 " + std::to_string(used) + "x";
+        r.back().value += " \xC2\xB7 " + render_scale_label(used, spanish());
         // (a GPU that can't draw the choice, first_run.h gpu_scale_limit: "100% (5x) · 4x")
         r.back().help = help_of("RenderScale") + " " + help_of(adreno_fix_applies() ? "RenderScale.adreno" : "RenderScale.limit");
     }
+    // Exact 3D resolution (app_settings.h render_scale_times): the 3D resolution in eighths of the 3DS's, fitted to the
+    // size the top screen is shown at, instead of its whole multiples; off as the app comes
+    add_bool(r, "scale.fit", en_es("Exact 3D resolution", "Resolución 3D exacta"), &c.scale_fit, "RenderScaleFit");
+    r.back().cold = true;
+    r.back().help = help_of("RenderScaleFit");
 }
-void reset_graphics_30() { s.draft.scale = defaults().scale; }
+void reset_graphics_30() { s.draft.scale = defaults().scale, s.draft.scale_fit = defaults().scale_fit; }
 MENU_ENTRY("graphics", 30, rows_graphics_30, reset_graphics_30);
 // (1.0.2, S6: Delta's thread and abelhk96's 4u-native #68) Upscale filter, beside the 3D resolution, as the MHGU port's:
 // Smooth (the screens' own blend, as always) or FSR 1 (fsr1.h), with its sharpness; it shows at once
@@ -4630,6 +4678,15 @@ void heavenfall_rows(std::vector<Row>& r) {
     hfopt::Options& o = s.draft.hf;
     header(r, "hf.head.screen", say("Screen", "Pantalla"));
     if (hfopt::needs_other_version(o, hf_installed_variant())) {
+#ifndef __ANDROID__  // BEGIN heavenfall: the PC has no Home: its start makes the mod again (pc_home.h), so the game restarts
+        note(r, "hf.other", say("Needs another version of the mod: when the game starts again, Heavenfall downloads it and prepares "
+                                "the game again (a few minutes).",
+                                "Necesita otra versión del mod: cuando el juego vuelve a empezar, Heavenfall la descarga y "
+                                "prepara el juego de nuevo (unos minutos)."));
+        action(r, "hf.home", tr("Restart the game"), []() { push(View::Restart, "dialog.cancel"); });
+        r.back().help = say("Closes the game and starts it again: its start makes the version of the mod these options need.",
+                            "Cierra el juego y lo vuelve a empezar: su inicio hace la versión del mod que piden estas opciones.");
+#else   // (Android's Home)
         note(r, "hf.other", say("Needs another version of the mod: Heavenfall's home downloads it and prepares the game again (a few minutes).",
                                 "Necesita otra versión del mod: el inicio de Heavenfall la descarga y prepara el juego de nuevo "
                                 "(unos minutos)."));
@@ -4639,6 +4696,7 @@ void heavenfall_rows(std::vector<Row>& r) {
         });
         r.back().help = say("Closes these options and goes back to Heavenfall's home, which offers to apply them.",
                             "Cierra estas opciones y vuelve al inicio de Heavenfall, que ofrece aplicarlas.");
+#endif  // END heavenfall
     }
     add_bool(r, "hf.single", "Single Screen Mode", &o.single_screen);
     r.back().help = say("The game's touch-screen menus are drawn on the top screen, so a phone needs no second screen. Off: the game "
@@ -4660,6 +4718,9 @@ void heavenfall_rows(std::vector<Row>& r) {
         hf_grey(r.back());
         r.back().value = say("The game's own size", "El tamaño del propio juego");
     }
+#ifndef __ANDROID__
+    pc_xx_rows(r, hf_installed_xx());  // heavenfall: MH XX's file, chosen or forgotten (pc/settings_pc_files.inc)
+#endif
     header(r, "hf.head.content", say("Content", "Contenido"));
     add_bool(r, "hf.layered", "Layered Gear", &o.layered_gear);
     r.back().help = say("The Smithy's Layered Gear line: looks bought with materials and money, worn without changing what you wear.",
@@ -4864,10 +4925,18 @@ void rows_system_50(std::vector<Row>& r) {
                           "abrirla. Apagado: sigue corriendo, como lo necesita una cacería en línea con otros.");
 #endif
     add_bool(r, "pause.menu", "Pause in this menu", &s.draft.pause_menu, "PauseInMenu");
+#ifndef __ANDROID__  // (a PC: online is any session, pc/pc_main.cpp; the start's hint of the keys is pc/pc_input.cpp's)
+    r.back().help = en_es("The game waits while this menu or the list of the controls is open, when you play alone. Online "
+                          "(in a room or a hub, joining one or hosting one) it goes on.",
+                          "El juego espera mientras este menú o la lista de los controles está abierto, cuando juegas "
+                          "solo. En línea (en una sala o un hub, entrando en uno o abriéndolo) sigue.");
+    add_bool(r, "start.msgs", "Start messages", &s.draft.start_messages, "StartMessages");
+#endif
 }
 void reset_system_50() {
     Draft f = defaults();
     s.draft.pause_background = f.pause_background, s.draft.pause_menu = f.pause_menu;
+    s.draft.start_messages = f.start_messages;
 }
 MENU_ENTRY("system", 50, rows_system_50, reset_system_50);
 void rows_system_70(std::vector<Row>& r) { add_bool(r, "updates", "Check for updates", &s.draft.updates, "Updates"); }
@@ -5019,6 +5088,9 @@ void rows_system_game_10(std::vector<Row>& r) {
     action(r, "save.folder", tr("Save folder"), []() { app_call_activity("showSaveFolder"); }, true, "savefolder");
     action(r, "save.import", tr("Import save"), []() { app_call_activity("showSaveImport"); }, true, "import");
     action(r, "save.export", tr("Export save"), []() { app_call_activity("showSaveExport"); }, true, "export");
+#ifndef __ANDROID__
+    pc_undo_import_row(r);  // heavenfall: Undo the import (the Android launcher has it in More)
+#endif
 #ifdef __ANDROID__
     action(r, "log.share", tr("Share log"), []() { app_call_activity("showShareLog"); }, true, "log");
 #else
@@ -5064,7 +5136,7 @@ void rows_about_10(std::vector<Row>& r) {
     note(r, "about.gu", std::string(tr("Also by khorne-hub: MHGU for Android,")) + " github.com/khorne-hub/gu-native");
     credits_10_rows(r);
     note(r, "about.legal", tr("This app includes no game code, files, ROMs or keys: you need your own copy of the game. Not affiliated with the Great C or the Great N."));
-    note(r, "about.paid", tr("This version's downloads are only at github.com/popzol/heavenfall-recomp-android. If you got it anywhere else, paid for it, or it came with ads, it is not this version."));
+    note(r, "about.paid", tr("This version's downloads are only at github.com/popzol/Heavenfall-Ports-recomp. If you got it anywhere else, paid for it, or it came with ads, it is not this version."));
     action(r, "credits", tr("Show the credits"), []() { credits_show(); }, true, "credits");
     action(r, "licenses", tr("Licenses"), []() { app_call_activity("showLicenses"); }, true, "licenses");  // (1.0.2: as MHGU's)
 #ifndef __ANDROID__
@@ -5508,7 +5580,12 @@ int s_capture_bind = 0;  // (View::KeyCapture: the keybind a key is chosen for, 
 bool s_capture_add = false;
 void keyboard_mouse_rows(std::vector<Row>& r) {
     action(r, "keybinds", tr("Keybinds"), []() { push(View::Keybinds, "bind.0"); });
+#ifndef __ANDROID__  // (the PC: Escape opens the settings, as F1, and lets the mouse go for good: a click on the game captures it again: pc/pc_input.h)
+    r.back().help = en_es("The keys and mouse buttons for the game's buttons, for moving, the camera, the item bar and the combined buttons. A left click on the game's picture captures the mouse to turn the camera; Esc or F1 opens the settings and lets the mouse go: one click on the game captures it again. A click on the touch screen or on a touch control is a tap there. These rows show while a keyboard and a mouse are connected.",
+                          "Las teclas y los botones del ratón para los botones del juego, para moverse, la cámara, la barra de objetos y los botones combinados. Un clic izquierdo en la imagen del juego captura el ratón para girar la cámara; Esc o F1 abre las opciones y suelta el ratón: un clic en el juego lo captura otra vez. Un clic en la pantalla táctil o en un control táctil es un toque ahí. Estas filas aparecen mientras hay un teclado y un ratón conectados.");
+#else
     r.back().help = tr("The keys and mouse buttons for the game's buttons, for moving, the camera, the item bar and the combined buttons. A left click on the game's picture captures the mouse: it turns the camera until Escape lets it go. A click on the touch screen or on a touch control is a tap there. These rows show while a keyboard and a mouse are connected.");
+#endif
     Row row;
     char text[32];
     snprintf(text, sizeof text, "%.2fx", s.draft.mouse_sens / 100.f);
@@ -5931,10 +6008,13 @@ const Help HELP[] = {
      "Las sombras de los cazadores, los monstruos y el escenario. Apagado: no se dibujan, más rápido en un teléfono débil. Se aplica al momento."},
     {"Mipmaps", "The smaller copies of each texture that the game keeps for what is far away, as the console's GPU draws them: far ground, walls and grass no longer shimmer or flicker when the camera moves. Off: every texture at its full size, as before (it shimmers far away). It uses a little more memory. It applies at once.",
      "Las copias más pequeñas de cada textura que el juego trae para lo que está lejos, como las dibuja la GPU de la consola: el suelo, las paredes y el pasto lejanos ya no titilan ni tiemblan al mover la cámara. Apagado: cada textura a su tamaño completo, como antes (titila a lo lejos). Usa un poco más de memoria. Se aplica al momento."},
-    // (1.0's S22 and S28: why the HUD softens with it, and why there is no 55 % or exact size as in MHGU: the game draws
-    // the HUD into the 3D picture, and the renderer scales the 3DS's screen by whole times, render_scale_times)
-    {"RenderScale", "The resolution the 3D picture is drawn at: 100 % is your phone's own, as sharp as its screen shows; less is lighter on the phone. In brackets, the times the 3DS's (400x240) it comes to. 3DS: the console's own, for the weakest phones. It can only be a whole number of times the 3DS's screen (1x, 2x, 3x...), so each percent comes to the nearest of them: a 55 % or an exact size can't be drawn as such. The game draws its HUD and text into the same picture, so they are as sharp as this resolution.",
-     "La resolución con que se dibuja la imagen 3D: 100 % es la del teléfono, tan nítida como la muestra su pantalla; menos le exige menos al teléfono. Entre paréntesis, cuántas veces la de la 3DS (400x240) resulta. 3DS: la de la consola, para los teléfonos más débiles. Solo puede ser un número entero de veces la pantalla de la 3DS (1x, 2x, 3x...), así que cada porcentaje se lleva al más cercano: un 55 % o un tamaño exacto no se pueden dibujar como tales. El juego dibuja su HUD y sus textos en la misma imagen, así que son tan nítidos como esta resolución."},
+    // (1.0's S22 and S28: why the HUD softens with it, the game drawing the HUD into the 3D picture; whole times of the
+    // 3DS's screen as the app comes, eighths fitted to the size the screen shows it at with Exact 3D resolution:
+    // app_settings.h render_scale_times)
+    {"RenderScale", "The resolution the 3D picture is drawn at: 100 % is your phone's own, as sharp as its screen shows; less is lighter on the phone. In brackets, the times the 3DS's (400x240) it comes to. 3DS: the console's own, for the weakest phones. It is a whole number of times the 3DS's screen (1x, 2x, 3x...), the nearest to each percent, unless Exact 3D resolution is on. The game draws its HUD and text into the same picture, so they are as sharp as this resolution.",
+     "La resolución con que se dibuja la imagen 3D: 100 % es la del teléfono, tan nítida como la muestra su pantalla; menos le exige menos al teléfono. Entre paréntesis, cuántas veces la de la 3DS (400x240) resulta. 3DS: la de la consola, para los teléfonos más débiles. Es un número entero de veces la pantalla de la 3DS (1x, 2x, 3x...), el más cercano a cada porcentaje, salvo con Resolución 3D exacta encendida. El juego dibuja su HUD y sus textos en la misma imagen, así que son tan nítidos como esta resolución."},
+    {"RenderScaleFit", "On: the 3D picture is drawn with as many pixels as your screen shows it with, not a whole number of times the 3DS's (1080 lines: 4.5x instead of 5x): less work for the GPU, as sharp. In brackets, across \xC3\x97 down when the picture is stretched wider than the game draws it. Off as it comes.",
+     "Encendida: la imagen 3D se dibuja con tantos píxeles como los que muestra tu pantalla, no con un número entero de veces la de la 3DS (1080 líneas: 4,5x en vez de 5x): menos trabajo para la GPU, igual de nítida. Entre paréntesis, ancho \xC3\x97 alto cuando la imagen se estira más ancha de lo que la dibuja el juego. Apagada de fábrica."},
     {"RenderScale.adreno", "With this phone's Adreno driver it is drawn at 3x at least while the Adreno fix is on Auto.",
      "Con el driver Adreno de este teléfono se dibuja al menos a 3x mientras la corrección de Adreno está en Automático."},
     {"RenderScale.limit", "This phone's GPU can't make pictures that large: it is drawn at the most it can, after the dot.",
@@ -6099,6 +6179,8 @@ const Help HELP[] = {
      "El juego se detiene mientras estás en otra app, y sigue donde estaba al volver. Apagado: sigue corriendo, como lo necesita una cacería en línea con otros; mientras tanto gasta batería."},
     {"PauseInMenu", "The game waits while this menu is open, when you play alone. With others in a room it goes on.",
      "El juego espera mientras este menú está abierto, cuando juegas solo. Con otros en una sala, sigue."},
+    {"StartMessages", "The messages at the start: the reminder of the keys, the thanks the first time and how far the shaders are. The credits always show when the game opens: the original project's license asks for them.",
+     "Los mensajes al empezar: el recordatorio de las teclas, el agradecimiento de la primera vez y cómo van los shaders. Los créditos salen siempre al abrir el juego: la licencia del proyecto original lo pide."},
     {"Updates", "At most once a day the app asks GitHub for the latest version (nothing else is sent) and tells you at the next start when there is a new one. It never downloads or installs anything by itself.",
      "Como mucho una vez al día la app le pregunta a GitHub cuál es la última versión (no se envía nada más) y te avisa al abrir el juego cuando hay una nueva. Nunca descarga ni instala nada por su cuenta."},
     {"savefolder", "Where your save is kept. Choose a folder that a sync app shares with your other devices to carry your hunt between them. Your save is copied there first, and the game restarts to use it. The guild cards, event quests and the Palico go with it.",
@@ -6124,10 +6206,10 @@ const Help HELP[] = {
      "Cierra el juego y abre la pantalla de inicio de la app, donde puedes volver a jugar o cambiar lo que tiene la app. Guarda antes tu cacería en el juego."},
     {"exit", "Closes the game and the app. Save your hunt in the game first.", "Cierra el juego y la app. Guarda antes tu cacería en el juego."},
     {"back", "Closes this menu.", "Cierra este menú."},
-    {"ModImport", "Adds a mod from its .zip: a mod for MH4U USA, with a romfs folder, an exefs folder or both, or the 3DS emulators' layout with a 0004000000126300 folder. It is copied into the app: the .zip can be deleted afterwards.",
-     "Agrega un mod desde su .zip: un mod para MH4U de EE. UU., con una carpeta romfs, una carpeta exefs o las dos, o con la estructura de los emuladores de 3DS, con una carpeta 0004000000126300. Se copia dentro de la app: después puedes borrar el .zip."},
-    {"ModFolderImport", "Adds a mod from its folder, unpacked: the folder with romfs and exefs in it, or the one that holds 0004000000126300. It is copied into the app.",
-     "Agrega un mod desde su carpeta, ya descomprimida: la que tiene romfs y exefs adentro, o la que contiene 0004000000126300. Se copia dentro de la app."},
+    {"ModImport", "Adds a mod from its .zip: a mod for MH4U, American or European, with a romfs folder, an exefs folder or both, or the 3DS emulators' layout with a 0004000000126300 or 0004000000126100 folder. It is copied into the app: the .zip can be deleted afterwards.",
+     "Agrega un mod desde su .zip: un mod para MH4U, americano o europeo, con una carpeta romfs, una carpeta exefs o las dos, o con la estructura de los emuladores de 3DS, con una carpeta 0004000000126300 o 0004000000126100. Se copia dentro de la app: después puedes borrar el .zip."},
+    {"ModFolderImport", "Adds a mod from its folder, unpacked: the folder with romfs and exefs in it, or the one that holds 0004000000126300 or 0004000000126100. It is copied into the app.",
+     "Agrega un mod desde su carpeta, ya descomprimida: la que tiene romfs y exefs adentro, o la que contiene 0004000000126300 o 0004000000126100. Se copia dentro de la app."},
     {"CodeLibrary", "A mod with an exefs folder changes the game's code, and this port runs that code translated ahead of time: your code library has to be made with the same code mods turned on (System › Game code › Build the game code, on this phone; or the guide's tool on a PC). If they don't match, the game won't start.",
      "Un mod con carpeta exefs cambia el código del juego, y este port ejecuta ese código traducido de antemano: tu librería de código tiene que hacerse con los mismos mods de código activados (Sistema › Código del juego › Crear el código del juego, en este teléfono; o la herramienta de la guía en una PC). Si no coinciden, el juego no arranca."},
     {"ModConflicts", "Mods that change the same game files: where both are on, the one lower in the list is used. Select it to see each pair and choose which mod is used.",
@@ -6136,8 +6218,8 @@ const Help HELP[] = {
      "Ordena los mods que cambian los mismos archivos del más grande al más chico, para que un retoque pequeño gane sobre una reforma grande. Los demás quedan donde están."},
     {"ModRescan", "Reads the mods folder again: a mod added there joins the end of the list, on; one deleted there leaves it.",
      "Vuelve a leer la carpeta de mods: un mod agregado ahí se suma al final de la lista, activado; uno borrado de ahí sale de ella."},
-    {"CheatImport", "Adds the cheats of a .txt file in the format of Azahar and Citra ([Name] and the code lines), for MH4U USA 1.3.0. They come off: turn on the ones you want and save. A cheat with the same name is replaced.",
-     "Agrega los trucos de un archivo .txt en el formato de Azahar y Citra ([Nombre] y las líneas de código), para MH4U de EE. UU. 1.3.0. Llegan apagados: activa los que quieras y guarda. Un truco con el mismo nombre se reemplaza."},
+    {"CheatImport", "Adds the cheats of a .txt file in the format of Azahar and Citra ([Name] and the code lines), for your MH4U (the American game's 1.3.0 update or the European game's 1.1.0). They come off: turn on the ones you want and save. A cheat with the same name is replaced.",
+     "Agrega los trucos de un archivo .txt en el formato de Azahar y Citra ([Nombre] y las líneas de código), para tu MH4U (la actualización 1.3.0 del juego americano o la 1.1.0 del europeo). Llegan apagados: activa los que quieras y guarda. Un truco con el mismo nombre se reemplaza."},
     {"CheatRemove", "Deletes a cheat from the cheats file.", "Borra un truco del archivo de trucos."},
     {"qol_hold_gather", "Hold A to carve, gather, mine and catch bugs again and again, as in later Monster Hunter games, until you let go. jM5557's idea.",
      "Mantén A para tallar, recolectar, minar y atrapar insectos una y otra vez, como en los Monster Hunter más nuevos, hasta que lo sueltes. Idea de jM5557."},
@@ -6530,7 +6612,7 @@ void help_box(ImGuiWindow* w, const Row& r, float width) {
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(ImVec2(width, box.GetHeight()));
     ImDrawList* dl = w->DrawList;
-    dl->AddRectFilled(box.Min, box.Max, theme().game ? IM_COL32(62, 42, 30, 240) : fade(k.plate, .9f));
+    dl->AddRectFilled(box.Min, box.Max, theme().game ? hf_palette::pc_or(IM_COL32(62, 42, 30, 240), hf_palette::BOX) : fade(k.plate, .9f));
     dl->AddRect(box.Min, box.Max, fade(k.edge, .9f), 0, std::max(1.f, line * .5f));
     dl->AddRectFilled(box.Min, ImVec2(box.Min.x + line * 1.2f, box.Max.y), k.rule);
     diamond(dl, ImVec2(box.Min.x + line * .6f, box.Min.y + f * .85f), f * .2f, k.glow);
@@ -6598,13 +6680,13 @@ void draw_rows(std::vector<Row>& rows, bool list = false) {
             if (strip)                              // game - grass, snow - in the see-through window; the text bright. How
                 w->DrawList->AddRectFilled(         // solid: the chat's options, Message background)
                     ImVec2(p.x, p.y), ImVec2(p.x + width, p.y + h - font * .05f),
-                    IM_COL32(10, 7, 5, (int)std::lround(2.55f * chat::opacity(chat::OPACITY_LINES))), font * .25f);
+                    dark_inset(10, 7, 5, (int)std::lround(2.55f * chat::opacity(chat::OPACITY_LINES))), font * .25f);
             if (!r.sub)
                 diamond(w->DrawList, ImVec2(p.x + font * .55f, p.y + top + size * .55f), size * .16f,
                         r.mark ? r.mark : r.ink ? r.ink : fade(k.rule, .8f));
             if (bar) {  // (a gauge as the game's: a dark slot in a bronze frame, filled gold from the left)
                 ImVec2 b0(p.x + indent, p.y + top + text_h + font * .3f), b1(p.x + width - font * .4f, b0.y + bar);
-                w->DrawList->AddRectFilled(b0, b1, IM_COL32(14, 10, 8, 235), theme().rounding * .5f);
+                w->DrawList->AddRectFilled(b0, b1, dark_inset(14, 10, 8, 235), theme().rounding * .5f);
                 float fill = b0.x + (b1.x - b0.x) * std::clamp(r.progress, 0.f, 1.f);
                 if (fill > b0.x + 1) {
                     w->DrawList->AddRectFilledMultiColor(b0, ImVec2(fill, b1.y), k.rule, k.glow, k.glow, k.rule);
@@ -6713,7 +6795,7 @@ void draw_rows(std::vector<Row>& rows, bool list = false) {
             }
             const Look k = touch_look();
             const float round = std::min(bh * .5f, theme().rounding), fill = bar.Min.x + bar.GetWidth() * std::clamp(r.progress, 0.f, 1.f);
-            w->DrawList->AddRectFilled(bar.Min, bar.Max, IM_COL32(14, 10, 8, 235), round);
+            w->DrawList->AddRectFilled(bar.Min, bar.Max, dark_inset(14, 10, 8, 235), round);
             if (fill > bar.Min.x + 1) w->DrawList->AddRectFilledMultiColor(bar.Min, ImVec2(fill, bar.Max.y), k.rule, k.glow, k.glow, k.rule);
             w->DrawList->AddRect(bar.Min, bar.Max, k.edge, round, std::max(1.f, s.m.line * .6f));
             w->DrawList->AddCircleFilled(ImVec2(fill, bar.GetCenter().y), bh * .95f, sliding == me ? k.glow : k.ink, 16);
@@ -6856,6 +6938,7 @@ void touch_picker(std::vector<Row>& options) {
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
     ImGui::SetNextWindowFocus();  // (over the menu)
     ImGui::PushStyleColor(ImGuiCol_WindowBg, vec(look.popup));
+    const int widget_colours = hf_palette::push_widgets();  // (the PC's purple and gold; none on Android)
     ImGui::Begin("Settings##picker", nullptr, fixed_window);
     auto* win = ImGui::GetCurrentWindow();
     auto* dl = win->DrawList;
@@ -6901,7 +6984,7 @@ void touch_picker(std::vector<Row>& options) {
         ImRect box(p, ImVec2(p.x + cw, p.y + help_h - spacing));
         ImGui::Dummy(box.GetSize());
         ImDrawList* cl = choices_window->DrawList;
-        cl->AddRectFilled(box.Min, box.Max, theme().game ? IM_COL32(62, 42, 30, 240) : fade(k.plate, .9f));
+        cl->AddRectFilled(box.Min, box.Max, theme().game ? hf_palette::pc_or(IM_COL32(62, 42, 30, 240), hf_palette::BOX) : fade(k.plate, .9f));
         cl->AddRect(box.Min, box.Max, fade(k.edge, .9f), 0, std::max(1.f, line * .5f));
         cl->AddRectFilled(box.Min, ImVec2(box.Min.x + line * 1.2f, box.Max.y), k.rule);
         diamond(cl, ImVec2(box.Min.x + line * .6f, box.Min.y + f * .85f), f * .2f, k.glow);
@@ -6915,7 +6998,7 @@ void touch_picker(std::vector<Row>& options) {
     s.dropdown.hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
     draw_frame(win);
     ImGui::End();
-    ImGui::PopStyleColor();
+    ImGui::PopStyleColor(1 + widget_colours);
 }
 // The controller's buttons at the panel's foot, while one is connected: what each does here
 void draw_guides(ImDrawList* dl, float x, float y, float right, float size) {
@@ -7114,6 +7197,7 @@ void touch_panel(bool* open) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_Text, vec(look.text));
     ImGui::PushStyleColor(ImGuiCol_Border, vec(look.edge));
+    const int widget_colours = hf_palette::push_widgets();  // (the PC's purple and gold; none on Android)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, look.game ? 0.f : look.rounding * 2);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -7137,7 +7221,7 @@ void touch_panel(bool* open) {
     if (!*open) {  // (closed by Back this frame)
         ImGui::End();
         ImGui::PopStyleVar(4);
-        ImGui::PopStyleColor(4);
+        ImGui::PopStyleColor(4 + widget_colours);
         return;
     }
     page_keys();
@@ -7411,7 +7495,7 @@ void touch_panel(bool* open) {
         bool hf = false;
         if (touch_button("###chatfield", field, can, &hf)) later = []() { chat_say_open(); };
         dl->AddRectFilled(field.Min, field.Max,  // (1.0.2: as solid as the chat's options say, Typing field background)
-                          IM_COL32(14, 10, 8, (int)std::lround(chat_solid(chat::OPACITY_FIELD) * (can ? 255 : 165))));
+                          dark_inset(14, 10, 8, (int)std::lround(chat_solid(chat::OPACITY_FIELD) * (can ? 255 : 165))));
         dl->AddRect(field.Min, field.Max, hf ? k.glow : k.rule, 0.f, line * .7f);
         const char* hint = cs("Say something", "Decir algo");
         ImVec2 hs = ImGui::CalcTextSize(hint);
@@ -7522,7 +7606,7 @@ void touch_panel(bool* open) {
             const float rh = f * 1.9f;
             const ImRect fr(left, y, end, y + rh);
             chat_claim(ImRect(x0, y, x1, y + rh));
-            dl->AddRectFilled(fr.Min, fr.Max, IM_COL32(10, 7, 5, (int)std::lround(chat_solid(chat::OPACITY_LINES) * 255)), f * .25f);
+            dl->AddRectFilled(fr.Min, fr.Max, dark_inset(10, 7, 5, (int)std::lround(chat_solid(chat::OPACITY_LINES) * 255)), f * .25f);
             dl->AddRectFilled(fr.Min, ImVec2(fr.Min.x + line * 1.5f, fr.Max.y), (ImU32)chat::channel_ink(chat::FRIEND));
             if (friends.size() > 1)
                 for (int d = -1; d <= 1; d += 2) {
@@ -7579,7 +7663,7 @@ void touch_panel(bool* open) {
         if (chat_field)  // (the chat window's: Send and Keys beside the text, the chat's lines under)
             field.Max.x = left + chat_first_row(true, true, top);
         dl->AddRectFilled(field.Min, field.Max,  // (1.0.2, the chat's: as solid as its options say)
-                          IM_COL32(14, 10, 8, chat_field ? (int)std::lround(chat_solid(chat::OPACITY_FIELD) * 255) : 235));
+                          dark_inset(14, 10, 8, chat_field ? (int)std::lround(chat_solid(chat::OPACITY_FIELD) * 255) : 235));
         dl->AddRect(field.Min, field.Max, k.rule, 0.f, line * .7f);
         float small = std::floor(f * .8f);
         ImVec2 hs = font->CalcTextSizeA(small, FLT_MAX, 0, kb.hint.c_str());
@@ -7716,7 +7800,7 @@ void touch_panel(bool* open) {
     else
         s.dropdown.hovered = false;
     ImGui::PopStyleVar(4);
-    ImGui::PopStyleColor(4);
+    ImGui::PopStyleColor(4 + widget_colours);
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) s.swallow = false;  // (the press it was for has let go)
 }
 
@@ -7743,7 +7827,7 @@ float notice_plate(float y, float a, const std::string& who, const std::string& 
     float w = ts.x + who_w + f + pad * 2, h = ts.y + pad * 2 + line * 1.7f * 2;
     ImVec2 p0(vp->Pos.x + (W - w) * .5f, y), p1(p0.x + w, y + h);
     dl->AddRectFilled(ImVec2(p0.x, p0.y + line), ImVec2(p1.x, p1.y + line), fade(IM_COL32(0, 0, 0, 120), a));
-    dl->AddRectFilled(p0, p1, fade(IM_COL32(50, 25, 24, 236), a));
+    dl->AddRectFilled(p0, p1, fade(hf_palette::pc_or(IM_COL32(50, 25, 24, 236), hf_palette::PANEL), a));
     dl->AddRect(p0, p1, fade(IM_COL32(0, 0, 0, 255), a), 0, line);
     dl->AddRectFilled(p0, ImVec2(p1.x, p0.y + line), fade(RULE_RED, a));
     dl->AddRectFilled(ImVec2(p0.x, p0.y + line), ImVec2(p1.x, p0.y + line * 1.7f), fade(RULE_GREEN, a));
@@ -7848,7 +7932,7 @@ void draw_credits() {
         tr("Based on MH4UltimateDC by CompaLarios18"),
     };
     const char* warns[] = {tr("Not made or endorsed by khorne-hub."),
-                           tr("This version's downloads are only at github.com/popzol/heavenfall-recomp-android")};
+                           tr("This version's downloads are only at github.com/popzol/Heavenfall-Ports-recomp")};
     // (sized to the screen's height, smaller when it doesn't fit its width)
     float f = std::floor(std::clamp(vp->Size.y * .034f, 12.f, 44.f)), w = 0;
     for (int pass = 0; pass < 2; pass++) {
@@ -7868,7 +7952,7 @@ void draw_credits() {
     // (the game's window: a wine-dark panel, a bronze edge, a gold rule inside and gold studs on its corners)
     dl->AddRectFilled(ImVec2(box.Min.x + line * 2, box.Min.y + line * 2), ImVec2(box.Max.x + line * 2, box.Max.y + line * 2),
                       fade(IM_COL32(0, 0, 0, 140), a));
-    dl->AddRectFilled(box.Min, box.Max, fade(th.game ? IM_COL32(50, 25, 24, 246) : th.panel, a));
+    dl->AddRectFilled(box.Min, box.Max, fade(th.game ? hf_palette::pc_or(IM_COL32(50, 25, 24, 246), hf_palette::PANEL) : th.panel, a));
     dl->AddRect(box.Min, box.Max, fade(k.edge, a), 0, line * 1.6f);
     const float in = line * 3.2f;
     dl->AddRect(ImVec2(box.Min.x + in, box.Min.y + in), ImVec2(box.Max.x - in, box.Max.y - in), fade(k.rule, a * .75f), 0, line * .7f);
@@ -7949,7 +8033,8 @@ void thanks_close() {
 void thanks_first_run() {
     static int state = 0;  // 0 not asked yet, 1 waiting for the credits to go, 2 done
     if (state == 2) return;
-    if (state == 0) state = app_setting_bool("Interface", "ThanksShown", false) ? 2 : 1;
+    if (state == 0)  // (none with [Interface] StartMessages off, a PC's row)
+        state = app_setting_bool("Interface", "ThanksShown", false) || !app_setting_bool("Interface", "StartMessages", true) ? 2 : 1;
     if (state == 1 && g_credits_at >= 0 && SDL_GetTicks() / 1000.0 - g_credits_at > g_credits_shown + .2)
         thanks_show(), state = 2;
 }
@@ -7992,7 +8077,7 @@ void draw_thanks() {
     // (the credits' window: a wine-dark panel, a bronze edge, a gold rule inside and gold studs on its corners)
     dl->AddRectFilled(ImVec2(box.Min.x + line * 2, box.Min.y + line * 2), ImVec2(box.Max.x + line * 2, box.Max.y + line * 2),
                       fade(IM_COL32(0, 0, 0, 140), a));
-    dl->AddRectFilled(box.Min, box.Max, fade(th.game ? IM_COL32(50, 25, 24, 248) : th.panel, a));
+    dl->AddRectFilled(box.Min, box.Max, fade(th.game ? hf_palette::pc_or(IM_COL32(50, 25, 24, 248), hf_palette::PANEL) : th.panel, a));
     dl->AddRect(box.Min, box.Max, fade(k.edge, a), 0, line * 1.6f);
     const float in = line * 3.2f;
     dl->AddRect(ImVec2(box.Min.x + in, box.Min.y + in), ImVec2(box.Max.x - in, box.Max.y - in), fade(k.rule, a * .75f), 0, line * .7f);
@@ -8047,6 +8132,7 @@ float shader_plate(float y) {
     static double first = -1, shown = -1, done_at = -1;
     static bool finished = false;
     if (finished || g_present_count < 30) return y;
+    if (!app_setting_bool("Interface", "StartMessages", true)) return y;  // (a PC's row: the start's messages off)
     const double now = SDL_GetTicks() / 1000.0;
     if (first < 0) first = now;
     const mh4n::pipeline_progress::State p = mh4n::pipeline_progress::Get();

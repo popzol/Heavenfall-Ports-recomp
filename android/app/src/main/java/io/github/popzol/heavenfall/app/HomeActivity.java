@@ -276,6 +276,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         AutoResume.Decision resume = autoResumeDecision();
         input.resumeHeld = resume.held;
         offerAssistant();
+        offerRegionNotice();
         if (resumed && UpdateService.running()) Actions.askNotifications(this);
         render();
         leaveForTheInstall();
@@ -353,6 +354,26 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
                 Config.tuning(this).homeRequestFreshSeconds * 1000);
         if (!file.delete()) return;   // (never twice)
         if (kind != null) startActivity(new Intent(this, MoreActivity.class).putExtra(MoreActivity.EXTRA_REQUEST, kind.name()));
+    }
+    // END heavenfall
+
+    // BEGIN heavenfall (E3): the one notice after the save moved with the game's region (or stayed with each game)
+    private boolean noticeShowing;
+
+    private void offerRegionNotice() {
+        if (!resumed || noticeShowing || facts.regionNotice == null || UpdateService.running()) return;
+        noticeShowing = true;
+        String key = facts.regionNotice;
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this);
+        b.setMessage(str(new Text(key)));
+        b.setPositiveButton(str(new Text("hf_btn_close")), (d, which) -> d.dismiss());
+        b.setOnDismissListener(d -> {
+            // (shown once: the file goes when the player has read it)
+            Locations.regionNoticeFile(this).delete();
+            facts.regionNotice = null;
+            noticeShowing = false;
+        });
+        b.show();
     }
     // END heavenfall
 

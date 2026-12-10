@@ -664,12 +664,19 @@ const char* RegionName(Region region) {
     }
 }
 
+// BEGIN heavenfall: one list of hubs for both regions (the European batch's decision, 2026-12-09): the European game's
+// hubs use the American game's link protocol and are listed as its, so the apps released before see them among their own
+Region LinkRegion(Region region) {
+    return region == Region::Europe ? Region::Americas : region;
+}
+
 u16 LinkProtocol(Region region) {
     if (region == Region::None) {
         return 0;
     }
-    return static_cast<u16>(0x3400 + 0x10 * (kTunnelVersion - 1) + static_cast<u16>(region));
+    return static_cast<u16>(0x3400 + 0x10 * (kTunnelVersion - 1) + static_cast<u16>(LinkRegion(region)));
 }
+// END heavenfall
 
 void SetGameProgram(u64 program_id) {
     g_game_program = program_id;
@@ -849,7 +856,7 @@ ListResult List(const std::string& server, Region region, const std::string& key
     for (u32 i = 0; i < count && 4 + (i + 1) * (8 + kListingSize) <= payload.size(); ++i) {
         const u8* entry = payload.data() + 4 + i * (8 + kListingSize);
         std::optional<Hub> hub = DecodeListing(entry + 8, kListingSize);
-        if (hub && hub->region == region) {
+        if (hub && LinkRegion(hub->region) == LinkRegion(region)) {  // heavenfall: (one list for both regions)
             hub->id = Get64(entry);
             result.hubs.push_back(std::move(*hub));
         }
@@ -951,7 +958,7 @@ std::array<u8, kListingSize> CurrentListing(const HostSession& s) {
     hub.slots = std::min<u32>(std::max<u32>(info.member_slots, 2), kMaxListSlots);
     hub.password = s.request.password;
     hub.crossplay = s.request.crossplay;
-    hub.region = RegionOfProgram(s.request.program_id);
+    hub.region = LinkRegion(RegionOfProgram(s.request.program_id));  // heavenfall: (listed as the American game's: one list)
     hub.program_id = s.request.program_id;
     hub.app_version = s.request.app_version;
     return EncodeListing(hub);

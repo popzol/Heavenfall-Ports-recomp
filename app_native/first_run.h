@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <string>
 
+#include "render_scale_fit.h"
+
 struct FirstRunDevice {
     std::string gpu;     // the Vulkan device's name ("" when none could be made)
     long long ram_mb = 0;
@@ -55,10 +57,11 @@ uint32_t first_run_gpu_api();
 // The largest side of a 2D image and of a framebuffer that GPU allows (0 when none was asked). MH4U_GPU_MAX_IMAGE (a test
 // run) stands in for it.
 uint32_t first_run_gpu_max_image();
-// The most times the 3DS's resolution that GPU can draw at (0: no limit known): the render targets are up to 1024 rows of
-// the 3DS's times it (the top screen's, 256x1024), and an old PowerVR Rogue's images go up to 4096 (a GE8320's, a GM9446's):
-// at 5x every frame failed there (vkEndCommandBuffer out of device memory), a black screen with sound. 4 on those.
-int gpu_scale_limit();
+// The most that GPU can draw at, in eighths of the 3DS's resolution on an axis (0: no limit known; render_scale.h): the render
+// targets are up to 1024 rows of the 3DS's times the scale (the top screen's, 256x1024), and an old PowerVR Rogue's images go
+// up to 4096 (a GE8320's, a GM9446's): at 5x every frame failed there (vkEndCommandBuffer out of device memory), a black
+// screen with sound. 32 (4x) on those.
+unsigned gpu_scale_limit();
 
 // The Adreno fix ([Graphics] AdrenoFix = auto|off, the settings' "Adreno fix" row). An Adreno 630 on its 2020 system driver
 // (Vulkan 1.1.87) drew coloured flashes over the 3D picture below 720 lines, and not at 3x (4u-native #7). So did the
@@ -69,5 +72,5 @@ int gpu_scale_limit();
 // Applies: an Adreno on a system driver older than 1.1.128, or an Adreno 619 on a Vulkan 1.1 system driver, with no driver
 // of the player's own chosen for this start.
 bool adreno_fix_applies();
-// The --scale the renderer gets for `times` (the 3D resolution's): at least 3 where the fix applies and `on` (auto)
-int adreno_fix_scale(int times, bool on);
+// The --scale the renderer gets for `scale` (the 3D resolution's): each axis at least 3x where the fix applies and `on` (auto)
+mh4n::RenderScale adreno_fix_scale(mh4n::RenderScale scale, bool on);

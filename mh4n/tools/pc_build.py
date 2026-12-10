@@ -6,7 +6,7 @@ that a run cut short goes on from where it stopped. The PC's counterpart of tool
 lines for the program, stages, progress and resume stamp it shares (it imports them).
 
     python pc_build.py --update UPDATE.cia [--game GAME.cci] [--game-mods FOLDER | --user-mods USER] --work DIR
-                       --dest FOLDER --cc ZIGCC [--jobs N] [--expect-id ID] [--clean]
+                       --dest FOLDER --cc ZIGCC [--jobs N] [--expect-id ID] [--clean] [--cache DIR]
 
 MH4U.exe (app_native/pc/pc_builder.cpp) runs it with the Python it downloaded (python.org's embeddable package for
 Windows) and Zig (PyPI's ziglang 0.13.0 for Windows, or ziglang.org's), below normal priority, with all the processor's
@@ -19,6 +19,14 @@ was made from (the update and the game, the code mods, these tools and the Pytho
 inputs give the same goes straight to compiling the objects that are missing (an object cut short by the last run is
 made again). The library and its .id reach --dest only whole (written beside their place, then renamed).
 
+The compiled objects have a cache of their own, beside the work folder (--cache, default `object-cache` in the work
+folder's parent; --clean leaves it): every object goes into it as it is made, found again by its C, its flags, the
+compiler and the runtime's headers (tools/recomp/objcache.py), so a build after a new version of the program or the
+mods, or another HUD size or Single Screen, compiles only the units whose C changed, and a run cut short goes on
+from the objects it made. An entry that doesn't match its checksum is not used, and the oldest go first past
+config/build_tuning.json's variants.pc.cache.max_mb. What the compiler is comes from Zig's own version and the options
+zigcc.exe puts in front (compiler_identity), never from zigcc.exe's bytes, which change with every build of the program.
+
 Everything this writes is made from the player's own game and stays on the PC.
 """
 from __future__ import annotations
@@ -28,6 +36,7 @@ import errno
 import os
 import shutil
 import struct
+import subprocess
 import sys
 import time
 import traceback
@@ -40,9 +49,47 @@ import build_game  # noqa: E402
 import phone_build as pb  # noqa: E402 (the @@ lines, the stages and the resume stamp, shared with the phone's)
 
 LIBRARY = build_game.pc_library_name()
-# room the work folder needs: the recompiled C (about 330 MB), its objects (~140 MB), Zig's cache (its copies of them and
-# the MinGW-w64 runtime it builds once) and the library (~180 MB)
+# room the work folder needs: the recompiled C (about 330 MB), its objects (~140 MB; hard links of the objects' cache's
+# where the disk allows them, copies where not), the copies Zig keeps of the objects being compiled (each emptied after
+# its compile), Zig's cache of the MinGW-w64 runtime the link builds and the library (~180 MB). The objects' cache
+# itself is beside the work folder and only grows by what a build made new (bounded: variants.pc.cache.max_mb)
 WORK_SPACE = 1200 << 20
+
+# What zigcc.exe (app_native/pc/zigcc.c) puts in front of the compiler's arguments, for Zig's `zig cc` and for
+# llvm-mingw's clang under Wine: a change there changes the objects, so it is part of what the cache knows the compiler
+# by (a test compares these with zigcc.c's own)
+ZIG_FRONT = ("cc", "-target", "x86_64-windows-gnu", "-fno-sanitize=undefined", "-g0")
+CLANG_FRONT = ("-fno-sanitize=undefined", "-g0")
+
+
+def compiler_identity(env=None) -> str | None:
+    """What the objects' cache knows this build's compiler by (objcache.compiler_id's BUILDER_COMPILER_ID): the version
+    of the Zig (MH4U_ZIG, `zig version`) or of the clang (MH4U_CLANG, `--version`) zigcc.exe runs, and the options it
+    puts in front, as zigcc.exe picks them (MH4U_CLANG first). None where the compiler can't be asked: the cache then
+    goes by zigcc.exe's own file, which is never wrong, only less often the same."""
+    env = os.environ if env is None else env
+    clang, zig = env.get("MH4U_CLANG"), env.get("MH4U_ZIG")
+    if clang and os.path.isfile(clang):
+        kind, exe, ask, front = "clang", clang, ["--version"], CLANG_FRONT
+    elif zig and os.path.isfile(zig):
+        kind, exe, ask, front = "zig", zig, ["version"], ZIG_FRONT
+    else:
+        return None
+    try:
+        r = subprocess.run([exe, *ask], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    version = " ".join(r.stdout.split())
+    if r.returncode or not version:
+        return None
+    return f"{kind} {version} {' '.join(front)}"
+
+
+def keep_cache(cache_dir: str, work: str, clean: bool) -> str | None:
+    """The reason the objects' cache can't go where it is (inside the work folder that --clean deletes), or None."""
+    if clean and os.path.abspath(cache_dir).startswith(os.path.abspath(work) + os.sep):
+        return f"the objects' cache {cache_dir} is inside the work folder, which --clean deletes"
+    return None
 
 
 def can_write(folder: str) -> bool:
@@ -128,7 +175,10 @@ def main(argv=None) -> int:
     ap.add_argument("--cc", required=True, help="the C compiler (the program's zigcc.exe)")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--expect-id", default="", help="the id MH4U.exe wants: anything else stops before the long part")
-    ap.add_argument("--clean", action="store_true", help="once the library is in place, delete the work folder")
+    ap.add_argument("--clean", action="store_true", help="once the library is in place, delete the work folder (its C, "
+                    "its objects and Zig's cache; the objects' cache stays)")
+    ap.add_argument("--cache", help="the compiled objects' cache, kept across builds (default: object-cache beside the "
+                    "work folder; never inside it: --clean deletes that)")
     args = ap.parse_args(argv)
 
     t0 = time.time()
@@ -141,6 +191,11 @@ def main(argv=None) -> int:
         return 1
     try:
         os.makedirs(args.work, exist_ok=True)
+        cache_dir = args.cache or os.path.join(os.path.dirname(os.path.abspath(args.work)), pb.CACHE)
+        inside = keep_cache(cache_dir, args.work, args.clean)
+        if inside:
+            pb.emit(f"@@error cache {inside}")
+            return 1
         free = shutil.disk_usage(args.work).free
         out = os.path.join(args.work, "game")
         recomp = os.path.join(out, "recomp")
@@ -174,7 +229,14 @@ def main(argv=None) -> int:
             if kept_inputs:
                 print("the last run's translation isn't for these inputs (or its C is gone): translating again")
 
-        cmd = ["--pc", "--dump", args.update, "--cc", args.cc, "--out", out, "-j", str(args.jobs)]
+        cmd = ["--pc", "--dump", args.update, "--cc", args.cc, "--out", out, "-j", str(args.jobs),
+               "--object-cache", cache_dir]
+        identity = compiler_identity()
+        if identity:
+            os.environ["BUILDER_COMPILER_ID"] = identity
+        else:
+            os.environ.pop("BUILDER_COMPILER_ID", None)
+        print(f"objects' cache {cache_dir}; compiler: {identity or 'zigcc.exe itself'}")
         if args.game:
             cmd += ["--romfs", args.game]
         if args.game_mods and os.path.isdir(args.game_mods):

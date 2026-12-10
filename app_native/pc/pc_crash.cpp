@@ -5,7 +5,7 @@
 //   - a bad guest memory access: the runtime writes its report to the log and calls the FatalHook installed here;
 //   - the GPU's device lost (gpu_driver.cpp's hook, through pc_platform.cpp): a line in the log;
 //   - the game's own end with an error (pc_main.cpp, the runtime's Boot failing).
-// Each starts MH4U.exe --crashed=<what> (a process of its own, as Android's LogShareActivity: this one is ending): the
+// Each starts MH4UHeavenfallPC.exe --crashed=<what> (a process of its own, as Android's LogShareActivity: this one is ending): the
 // error screen, a box over the game's display that says what happened, opens the log's folder, and offers what Android's
 // offers for a code library or a code mod that doesn't fit (Build the game code, Back to the mods of the last start, Turn
 // the code mods off). MH4U_TEST_CRASH=guest|host|abort|devicelost[:seconds] (a test) makes one, after 20 s by default;
@@ -44,7 +44,7 @@ wchar_t g_exe[MAX_PATH];
 
 void Put(const char* text) { (void)!_write(2, text, static_cast<unsigned>(std::strlen(text))); }
 
-// MH4U.exe again, with `args` (no heap: this may run in a crashing process)
+// MH4UHeavenfallPC.exe again, with `args` (no heap: this may run in a crashing process)
 bool Start(const wchar_t* args) {
     if (!g_exe[0] && GetModuleFileNameW(nullptr, g_exe, MAX_PATH) == 0) return false;
     static wchar_t cmd[MAX_PATH + 64];
@@ -56,6 +56,7 @@ bool Start(const wchar_t* args) {
     if (!CreateProcessW(g_exe, cmd, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
+#ifdef MH4UHF_TEST_HOOKS  // (test builds only: a release holds no test hook)
     char pids[MAX_PATH];  // (a test: MH4U_TEST_PIDS, the runner waits for this one too)
     if (GetEnvironmentVariableA("MH4U_TEST_PIDS", pids, MAX_PATH) > 0) {
         HANDLE f = CreateFileA(pids, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
@@ -67,10 +68,11 @@ bool Start(const wchar_t* args) {
             CloseHandle(f);
         }
     }
+#endif
     return true;
 }
 
-// The error screen, MH4U.exe --crashed=<why>, for this session's log
+// The error screen, MH4UHeavenfallPC.exe --crashed=<why>, for this session's log
 void OpenScreen(const char* why) {
     wchar_t args[64];
     _snwprintf(args, 64, L"--crashed=%hs", why);
@@ -80,7 +82,7 @@ void OpenScreen(const char* why) {
     Put(line);
 }
 
-// "MH4U.exe+0x1234" for an address in a module, else the address alone
+// "MH4UHeavenfallPC.exe+0x1234" for an address in a module, else the address alone
 void Where(uint64_t pc, char* out, size_t size) {
     HMODULE m = nullptr;
     char path[MAX_PATH];
@@ -199,7 +201,7 @@ void TestTrigger(mh4n::Runtime& rt) {
 }
 MH4N_REGISTER(mh4n::BootStep, "zz.pc.crash_test", mh4n::BootStep{mh4n::Phase::Started, TestTrigger});
 
-// ---- the screen (MH4U.exe --crashed=<why>)
+// ---- the screen (MH4UHeavenfallPC.exe --crashed=<why>)
 fs::path P(const std::string& utf8) { return mh4n::utf8::PathFromUtf8(utf8); }
 
 // The log's last 256 KB says `what`
@@ -267,9 +269,11 @@ bool CodeModsOff() {
     for (const std::string& name : ModFolders()) {
         std::error_code ec;
         const fs::path d = ModsDir() / P(name);
-        if (!fs::is_directory(d / "exefs", ec) && !fs::is_directory(d / "0004000000126300" / "exefs", ec) &&
-            !fs::is_directory(d / "0004000E00126300" / "exefs", ec))
-            continue;
+        // (a mod's own exefs, or one in the emulators' layout under either region's game or update title)
+        bool code = fs::is_directory(d / "exefs", ec);
+        for (const char* t : {"0004000000126300", "0004000E00126300", "0004000000126100", "0004000E00126100"})
+            code = code || fs::is_directory(d / t / "exefs", ec);
+        if (!code) continue;
         n++;
         bool listed = false;
         for (std::string& l : lines) {

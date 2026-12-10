@@ -65,6 +65,8 @@ public class ImportActivity extends Activity {
     private static final int WINE = Color.rgb(38, 18, 14), CREAM = Color.rgb(240, 228, 200), GOLD = Color.rgb(226, 182, 92);
     private static final int EDGE = Color.rgb(196, 150, 70);
     private static final String TITLE = "0004000000126300", UPDATE = "0004000E00126300";
+    /** (E3) The European game's title folders: taken like the American ones. */
+    private static final String EUR_TITLE = "0004000000126100", EUR_UPDATE = "0004000E00126100";
 
     /** A reason the settings put in words (content.h ContentImport::error). */
     private static final class Refused extends IOException {
@@ -342,7 +344,8 @@ public class ImportActivity extends Activity {
     }
 
     private static int rank(String name) {
-        return name.equalsIgnoreCase(TITLE) ? 0 : name.equalsIgnoreCase(UPDATE) ? 1 : isTitle(name) ? 3 : 2;
+        return name.equalsIgnoreCase(TITLE) || name.equalsIgnoreCase(EUR_TITLE) ? 0
+                : name.equalsIgnoreCase(UPDATE) || name.equalsIgnoreCase(EUR_UPDATE) ? 1 : isTitle(name) ? 3 : 2;
     }
 
     private static String safeName(String s) {
@@ -409,7 +412,7 @@ public class ImportActivity extends Activity {
             Set<String> fromGame = gameFolderMods();
             String base = name;
             // (heavenfall: nor the launcher's mod's name, which an import would delete and replace)
-            for (int i = 2; fromGame.contains(name) || name.equalsIgnoreCase(TITLE)
+            for (int i = 2; fromGame.contains(name) || name.equalsIgnoreCase(TITLE) || name.equalsIgnoreCase(EUR_TITLE)
                     || io.github.popzol.heavenfall.LauncherMod.isReserved(name); i++) name = base + " (" + i + ")";
             boolean code = changesCode(root);
             File to = new File(mods, name);

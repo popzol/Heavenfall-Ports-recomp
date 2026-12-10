@@ -82,20 +82,21 @@ public class DumpScanTest {
         assertEquals("extensions are not case sensitive", Source.GOOD, scan("GAME.3DS").game);
     }
 
-    /** The encrypted copy, the European game and Monster Hunter 4G each read as their own problem. */
+    /** The encrypted copy, a game of no region the app plays and Monster Hunter 4G each read as their own problem. */
     @Test
     public void gameProblems() throws IOException {
         known.put("a.3ds", game(Identity.Region.USA, true));
         assertEquals(Source.ENCRYPTED, scan("a.3ds").game);
         known.put("a.3ds", game(Identity.Region.EUR, false));
-        assertEquals(Source.WRONG_REGION, scan("a.3ds").game);
+        assertEquals("the European game is played now (E3)", Source.GOOD, scan("a.3ds").game);
+        known.put("a.3ds", game(Identity.Region.EUR, true));
+        assertEquals(Source.ENCRYPTED, scan("a.3ds").game);
         known.put("a.3ds", game(Identity.Region.OTHER, false));
         assertEquals(Source.WRONG_VERSION, scan("a.3ds").game);
         known.put("a.3ds", game(Identity.Region.JPN, false));
         assertEquals("Monster Hunter 4G is named, emulator only", Source.MH4G, scan("a.3ds").game);
         known.put("b.3ds", game(Identity.Region.EUR, false));
-        assertEquals("the European game's advice first: it is the nearer one", Source.WRONG_REGION,
-                scan("a.3ds", "b.3ds").game);
+        assertEquals("a game that is usable beats one that is not", Source.GOOD, scan("a.3ds", "b.3ds").game);
     }
 
     /** The update: encrypted, another region, another version; an unknown version (a bare NCCH) is not refused. */
@@ -103,10 +104,16 @@ public class DumpScanTest {
     public void updateProblems() throws IOException {
         known.put("u.cia", update(Identity.Region.USA, true, DumpScan.UPDATE_TITLE_VERSION));
         assertEquals(Source.ENCRYPTED, scan("u.cia").update);
-        known.put("u.cia", update(Identity.Region.EUR, false, DumpScan.UPDATE_TITLE_VERSION));
+        known.put("u.cia", update(Identity.Region.OTHER, false, DumpScan.UPDATE_TITLE_VERSION));
         assertEquals(Source.WRONG_REGION, scan("u.cia").update);
         known.put("u.cia", update(Identity.Region.USA, false, (1 << 10) | (1 << 4)));
-        assertEquals(Source.WRONG_VERSION, scan("u.cia").update);
+        assertEquals("1.1.0 is the European number, not the American one", Source.WRONG_VERSION, scan("u.cia").update);
+        known.put("u.cia", update(Identity.Region.EUR, false, DumpScan.UPDATE_TITLE_VERSION));
+        assertEquals("1.3.0 is the American number, not the European one", Source.WRONG_VERSION, scan("u.cia").update);
+        known.put("u.cia", update(Identity.Region.EUR, false, DumpScan.EUR_UPDATE_TITLE_VERSION));
+        assertEquals(Source.GOOD, scan("u.cia").update);
+        known.put("u.cia", update(Identity.Region.EUR, true, DumpScan.EUR_UPDATE_TITLE_VERSION));
+        assertEquals(Source.ENCRYPTED, scan("u.cia").update);
         known.put("u.cia", update(Identity.Region.USA, false, -1));
         assertEquals(Source.GOOD, scan("u.cia").update);
     }
@@ -125,16 +132,24 @@ public class DumpScanTest {
         }
         known.put("u.cia", update(Identity.Region.USA, false, 0, "00" + DumpScan.UPDATE_EXEFS_SHA256.substring(2)));
         assertEquals(Source.WRONG_VERSION, scan("u.cia").update);
+        // the European update the same way: its code decides, never the American update's
+        assertEquals("d979af9d39ccdb69ca064e6cd833620a8d1dcd1883e00dc6bbd27248ecbe2712", DumpScan.EUR_UPDATE_EXEFS_SHA256);
+        for (int tmd : new int[] {0, 1 << 10, DumpScan.EUR_UPDATE_TITLE_VERSION}) {
+            known.put("u.cia", update(Identity.Region.EUR, false, tmd, DumpScan.EUR_UPDATE_EXEFS_SHA256.toUpperCase()));
+            assertEquals("European, TMD version " + tmd, Source.GOOD, scan("u.cia").update);
+        }
         known.put("u.cia", update(Identity.Region.EUR, false, 0, DumpScan.UPDATE_EXEFS_SHA256));
-        assertEquals(Source.WRONG_REGION, scan("u.cia").update);
+        assertEquals("the American code is not the European update", Source.WRONG_VERSION, scan("u.cia").update);
+        known.put("u.cia", update(Identity.Region.USA, false, 0, DumpScan.EUR_UPDATE_EXEFS_SHA256));
+        assertEquals("the European code is not the American update", Source.WRONG_VERSION, scan("u.cia").update);
     }
 
-    /** A usable copy beats an encrypted one beside it, and the encrypted one beats a wrong region, whatever the names. */
+    /** A usable copy beats an encrypted one beside it, and the encrypted one beats a wrong version, whatever the names. */
     @Test
     public void theBestCandidateDecides() throws IOException {
         known.put("a.3ds", game(Identity.Region.USA, true));
         known.put("b.3ds", game(Identity.Region.USA, false));
-        known.put("c.3ds", game(Identity.Region.EUR, false));
+        known.put("c.3ds", game(Identity.Region.OTHER, false));
         DumpScan.Found f = scan("a.3ds", "b.3ds", "c.3ds");
         assertEquals(Source.GOOD, f.game);
         assertEquals("b.3ds", f.gameFile.getName());
@@ -142,6 +157,100 @@ public class DumpScanTest {
         DumpScan.Found g = scan("a.3ds", "c.3ds");
         assertEquals(Source.ENCRYPTED, g.game);
         assertEquals("a.3ds", g.gameFile.getName());
+    }
+
+    // ---- (E3) the European game beside the American one
+
+    private static final int USA_V = DumpScan.UPDATE_TITLE_VERSION, EUR_V = DumpScan.EUR_UPDATE_TITLE_VERSION;
+
+    /** The American pair is read exactly as before and says its region; nothing found says none, read as American. */
+    @Test
+    public void theAmericanPairKeepsItsRegion() throws IOException {
+        known.put("g.3ds", game(Identity.Region.USA, false));
+        known.put("u.cia", update(Identity.Region.USA, false, USA_V));
+        DumpScan.Found f = scan("g.3ds", "u.cia");
+        assertEquals(Source.GOOD, f.game);
+        assertEquals(Source.GOOD, f.update);
+        assertEquals(Regions.USA, f.region);
+        assertEquals(Regions.USA, DumpScan.Found.NONE.regionOrUsa());
+        assertEquals(Regions.USA, scan("nothing.txt").regionOrUsa());
+    }
+
+    /** The European game with its 1.1.0 update is a good pair of the European region. */
+    @Test
+    public void theEuropeanPairIsGood() throws IOException {
+        known.put("g.3ds", game(Identity.Region.EUR, false));
+        known.put("u.cia", update(Identity.Region.EUR, false, EUR_V));
+        DumpScan.Found f = scan("g.3ds", "u.cia");
+        assertEquals(Source.GOOD, f.game);
+        assertEquals(Source.GOOD, f.update);
+        assertEquals(Regions.EUR, f.region);
+        assertEquals("u.cia", f.updateFile.getName());
+    }
+
+    /** A mixed pair is refused, whichever way it is mixed: the update is the one that does not fit the game. */
+    @Test
+    public void aMixedPairIsRefused() throws IOException {
+        known.put("g.3ds", game(Identity.Region.EUR, false));
+        known.put("u.cia", update(Identity.Region.USA, false, USA_V));
+        DumpScan.Found f = scan("g.3ds", "u.cia");
+        assertEquals(Source.GOOD, f.game);
+        assertEquals("an American update with the European game", Source.WRONG_REGION, f.update);
+        assertEquals(Regions.EUR, f.region);
+
+        known.put("g.3ds", game(Identity.Region.USA, false));
+        known.put("u.cia", update(Identity.Region.EUR, false, EUR_V));
+        DumpScan.Found g = scan("g.3ds", "u.cia");
+        assertEquals("a European update with the American game", Source.WRONG_REGION, g.update);
+        assertEquals(Regions.USA, g.region);
+    }
+
+    /** The update of the game's own region is taken over one of the other region, whatever the names. */
+    @Test
+    public void theUpdateOfTheGamesRegionIsTaken() throws IOException {
+        known.put("g.3ds", game(Identity.Region.EUR, false));
+        known.put("a.cia", update(Identity.Region.USA, false, USA_V));
+        known.put("b.cia", update(Identity.Region.EUR, false, EUR_V));
+        DumpScan.Found f = scan("g.3ds", "a.cia", "b.cia");
+        assertEquals(Source.GOOD, f.update);
+        assertEquals("b.cia", f.updateFile.getName());
+    }
+
+    /**
+     * A folder with both regions' games and updates keeps the region of the installed mod (the preferred one) when
+     * both pairs are as good; without a preference the first by name, as before.
+     */
+    @Test
+    public void bothRegionsInOneFolderKeepThePreferredOne() throws IOException {
+        known.put("a_usa.3ds", game(Identity.Region.USA, false));
+        known.put("a_usa.cia", update(Identity.Region.USA, false, USA_V));
+        known.put("b_eur.3ds", game(Identity.Region.EUR, false));
+        known.put("b_eur.cia", update(Identity.Region.EUR, false, EUR_V));
+        File dir = folderWith("a_usa.3ds", "a_usa.cia", "b_eur.3ds", "b_eur.cia");
+        DumpScan.Found none = DumpScan.scan(dir, identifier);
+        assertEquals("a_usa.3ds", none.gameFile.getName());
+        assertEquals("a_usa.cia", none.updateFile.getName());
+        assertEquals(Regions.USA, none.region);
+
+        DumpScan.Found eur = DumpScan.scan(dir, identifier, Regions.EUR);
+        assertEquals("b_eur.3ds", eur.gameFile.getName());
+        assertEquals("b_eur.cia", eur.updateFile.getName());
+        assertEquals(Source.GOOD, eur.update);
+        assertEquals(Regions.EUR, eur.region);
+
+        DumpScan.Found usa = DumpScan.scan(dir, identifier, Regions.USA);
+        assertEquals("a_usa.3ds", usa.gameFile.getName());
+        assertEquals("a_usa.cia", usa.updateFile.getName());
+    }
+
+    /** With no game in the folder, the update says the region (a folder being filled in). */
+    @Test
+    public void anUpdateAloneSaysItsRegion() throws IOException {
+        known.put("u.cia", update(Identity.Region.EUR, false, EUR_V));
+        DumpScan.Found f = scan("u.cia");
+        assertEquals(Source.MISSING, f.game);
+        assertEquals(Source.GOOD, f.update);
+        assertEquals(Regions.EUR, f.region);
     }
 
     /** An update is not taken for a game, nor a game for an update, even in the other's place. */

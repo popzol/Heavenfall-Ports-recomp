@@ -61,6 +61,28 @@ public final class UpdateRunner {
         public final Conditions conditions;
         /** Keeps the save before the update writes anything (see {@link SaveBackup}). */
         public final SaveBackup saveBackup;
+        /** (E3) What happens to the save when the game changes region (see {@link RegionSave}); null: nothing is done. */
+        public final RegionSave regionSave;
+
+        public Parts(ReleaseClient client, Downloader downloader, AppInstaller appInstaller, ModApplier applier,
+                     LibraryBuilder builder, Editions editions, Tuning tuning, Log log, Conditions conditions,
+                     SaveBackup saveBackup, RegionSave regionSave) {
+            this.client = client;
+            this.downloader = downloader;
+            this.appInstaller = appInstaller;
+            this.applier = applier;
+            this.builder = builder;
+            this.editions = editions;
+            this.tuning = tuning;
+            this.conditions = conditions == null ? UNKNOWN_CONDITIONS : conditions;
+            this.saveBackup = saveBackup == null ? SaveBackup.NONE : saveBackup;
+            this.regionSave = regionSave;
+            this.log = log == null ? new Log() {
+                @Override
+                public void line(String line) {
+                }
+            } : log;
+        }
 
         public Parts(ReleaseClient client, Downloader downloader, AppInstaller appInstaller, ModApplier applier,
                      LibraryBuilder builder, Editions editions, Tuning tuning, Log log) {
@@ -75,20 +97,7 @@ public final class UpdateRunner {
         public Parts(ReleaseClient client, Downloader downloader, AppInstaller appInstaller, ModApplier applier,
                      LibraryBuilder builder, Editions editions, Tuning tuning, Log log, Conditions conditions,
                      SaveBackup saveBackup) {
-            this.client = client;
-            this.downloader = downloader;
-            this.appInstaller = appInstaller;
-            this.applier = applier;
-            this.builder = builder;
-            this.editions = editions;
-            this.tuning = tuning;
-            this.conditions = conditions == null ? UNKNOWN_CONDITIONS : conditions;
-            this.saveBackup = saveBackup == null ? SaveBackup.NONE : saveBackup;
-            this.log = log == null ? new Log() {
-                @Override
-                public void line(String line) {
-                }
-            } : log;
+            this(client, downloader, appInstaller, applier, builder, editions, tuning, log, conditions, saveBackup, null);
         }
     }
 
@@ -331,13 +340,16 @@ public final class UpdateRunner {
                 deleteTree(paths.staging);
                 throw new UpdateException(UpdateFailure.APPLY_FAILED, e.getClass().getSimpleName(), e);
             }
-            String setName = edition.setName(UpdateCheck.REGION, plan.withXx);
+            String region = request.region;   // (E3) the sets of the player's game's region
+            String setName = edition.setName(region, plan.withXx);
             ReleaseRules.Asset setAsset = release.asset(setName);
+            // (E3) the game changed region: the save moves with it, after its copy and before the record that says so
+            if (installed != null && !installed.region.equals(region)) saveMoved(installed.region, region);
             installed = installed != null
                     ? installed.applied(release.tag, setName, setAsset.sha256, plan.withXx, applied.codeSha256,
-                            applied.modCodeSha256, plan.variant)
+                            applied.modCodeSha256, plan.variant, region)
                     : Installed.fresh(edition.id, release.tag, setName, setAsset.sha256, plan.withXx, applied.codeSha256,
-                            applied.modCodeSha256, plan.variant);
+                            applied.modCodeSha256, plan.variant, region);
             writeText(paths.installedFile, installed.toJson());
             parts.log.line("update job: applied " + release.tag + (plan.withXx ? " with MH XX" : "")
                     + (plan.variant.isEmpty() ? "" : ", variant " + plan.variant));
@@ -345,6 +357,23 @@ public final class UpdateRunner {
             delete(set);
             if (variantSet != null) delete(variantSet);
             if (shared != null) delete(shared);
+        }
+
+        /**
+         * (E3) The rule for the save of a game that changed region ({@link RegionSave}): the copy, the move and the one
+         * notice the home screen shows once. A copy that cannot be made stops the job before anything moves; the mod
+         * is then the new one and the record the old one, so Home offers to make it again and the rule runs again.
+         */
+        void saveMoved(String from, String to) throws UpdateException {
+            if (parts.regionSave == null) return;
+            try {
+                RegionSave.Result result = parts.regionSave.move(from, to);
+                parts.log.line(result.logLine());
+                String key = RegionSave.noticeKey(result);
+                if (key != null) writeText(new File(paths.installedFile.getParentFile(), RegionSave.NOTICE_FILE), key);
+            } catch (IOException | RuntimeException e) {
+                throw new UpdateException(UpdateFailure.BACKUP_FAILED, String.valueOf(e.getMessage()), e);
+            }
         }
 
         boolean buildNeeded() {

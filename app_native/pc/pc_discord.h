@@ -13,6 +13,11 @@
 
 #include <string>
 
+// BEGIN heavenfall: Discord Rich Presence is off in this program: its Discord application is the one of 4u-native's author
+// (pc_discord.cpp's kDiscordApp), which a fork may not show its name under. The code stays; with this false the
+// connection is never made and the settings' Discord page is hidden. A Discord application of Heavenfall's own turns it on.
+constexpr bool kPcDiscordAvailable = false;
+// END heavenfall
 // The connection's thread, once (the program's start); nothing is sent until pc_discord_frame says what.
 void pc_discord_start();
 // Each frame of the main loop (cheap: the activity is made again once a second): what Discord shows now.

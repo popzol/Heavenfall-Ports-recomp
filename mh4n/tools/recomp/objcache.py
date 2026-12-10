@@ -33,7 +33,13 @@ def file_digest(path: str) -> str:
 
 
 def compiler_id(cc: str) -> str:
-    """What the compiler is: its `--version`, its file and, for the app's launcher of Zig (BUILDER_ZIG), Zig's."""
+    """What the compiler is: its `--version`, its file and, for the app's launcher of Zig (BUILDER_ZIG), Zig's. The PC
+    program's launcher (zigcc.exe) is a new file with every build of the program, whatever it runs: tools/pc_build.py
+    names what that is (BUILDER_COMPILER_ID: the compiler's version and the options the launcher puts in front) and the
+    launcher's own bytes are not looked at."""
+    stated = os.environ.get("BUILDER_COMPILER_ID")
+    if stated:
+        return "stated\n" + stated
     found = cc if os.path.isfile(cc) else shutil.which(cc)
     parts = [f"cc {file_digest(found) if found else cc}"]
     zig = os.environ.get("BUILDER_ZIG")

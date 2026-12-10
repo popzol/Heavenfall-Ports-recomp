@@ -473,7 +473,7 @@ def compile_library(args, out: str, program_id: int, modes: list[str]) -> tuple[
     lib = rbuild.build(out, args.jobs, args.opt, modes or ["RC_PAGED"],
                        os.path.join("android", name) if args.android else os.path.join("pc", name) if args.pc else name,
                        [rbuild.DLL_GLUE], cc=cc, extra_flags=["-fvisibility=hidden"], android=args.android,
-                       tuning=build_tuning.load(args.tuning), cache_dir=args.object_cache,
+                       tuning=build_tuning.load(args.tuning, "pc" if args.pc else None), cache_dir=args.object_cache,
                        jobs_by_memory=args.jobs_by_memory)
     print(f"code library: {lib}")
     if (args.android or args.pc) and args.native:  # (the native app checks it: GameFolderActivity, MH4U.exe)
@@ -548,7 +548,7 @@ def main(argv=None) -> int:
                          "build_tuning.json's compile job), fewer while the build runs if it drops")
     args = ap.parse_args(argv)
     try:
-        tuning = build_tuning.load(args.tuning)
+        tuning = build_tuning.load(args.tuning, "pc" if args.pc else None)
     except build_tuning.TuningError as e:
         raise SystemExit(str(e)) from None
     configure_jobs(tuning)   # (recomp/jobs.py reads compile.crash_retries from it)

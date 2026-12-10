@@ -28,10 +28,13 @@
 // two 24-bit values can differ by one from what a D24 attachment stores: docs/native/rhi.md). D16 is rounded
 // (roundEven(depth * 65535.0)): Azahar copies D16 raw, so rounding here only recovers the stored integer.
 //
-// Scale (ours, for --scale N): with info.w = N > 1 the image is N times the rect in each direction (a render target
-// drawn at N x) and the rect is in 1x pixels. A pixel is read at the middle sample of its N x N block, (x * N + N / 2,
-// y * N + N / 2): a nearest downscale, the sample a nearest blit takes, which for an odd N is the sample at the 1x
-// pixel's centre. info.w = 0 or 1 is the 1x readback.
+// Scale (ours, for --scale; mh4n/render_scale.h): `scale` holds the eighths of a host pixel per 1x pixel on the
+// image's width (x) and height (y), 8 (or 0) being 1x; the image is a render target drawn at that scale and the rect is
+// in its 1x pixels, measured from the image's origin. The 1x pixel g of an axis of n eighths covers the host pixels
+// [Host(g), Host(g + 1)), Host(g) = g * n / 8 rounded down, and is read at the middle of that run,
+// (Host(g) + Host(g + 1)) / 2 (AxisScale::Middle), on each axis: at a whole scale N, g * N + N / 2, the sample a
+// nearest downscale takes (for an odd N the sample at the 1x pixel's centre). Not floor((2 g + 1) n / 16), which falls
+// outside the run at some scales (at 9/8, g = 4 gives 5, outside its run [4, 5)).
 #version 450
 #extension GL_EXT_samplerless_texture_functions : require
 
@@ -61,8 +64,9 @@ layout(std430, set = 0, binding = OUT_BINDING) writeonly buffer Out { uint data[
 layout(std140, set = 0, binding = PARAM_BINDING) uniform Params {
     ivec4 rect;       // x, y, width, height in the image
     uvec4 info;       // x: PicaFormat (Rgba8 0, Rgb8 1, Rgb5A1 2, Rgb565 3, Rgba4 4, D16 5, D24 6, D24S8 7),
-                      // y: words to write, z: invocations per row of the dispatch, w: the scale (0 or 1: 1x)
+                      // y: words to write, z: invocations per row of the dispatch, w: 0 (unused)
     uvec4 src_bits;   // bits of r, g, b, a the image stores (8 for Rgba8; 0 for a component it does not have)
+    uvec4 scale;      // x, y: eighths of a host pixel per 1x pixel on the image's width and height (8 or 0: 1x)
 } params;
 
 const uint kBytesPerPixel[8] = uint[8](4u, 3u, 2u, 2u, 2u, 2u, 3u, 4u);
@@ -107,12 +111,17 @@ uint PixelValue(ivec2 p) {
 }
 #endif
 
+// The host pixel 1x position g is read at on an axis of n eighths: the middle of its run (above).
+int Middle(int g, int n) {
+    return ((g * n) / 8 + ((g + 1) * n) / 8) / 2;
+}
+
 void main() {
     uint word = gl_GlobalInvocationID.y * params.info.z + gl_GlobalInvocationID.x;
     if (word >= params.info.y) return;
     uint bpp = kBytesPerPixel[params.info.x];
     uint tiles_x = uint(params.rect.z) >> 3;
-    int scale = int(max(params.info.w, 1u));
+    ivec2 eighths = ivec2(params.scale.x == 0u ? 8u : params.scale.x, params.scale.y == 0u ? 8u : params.scale.y);
     uint result = 0u;
     for (uint k = 0u; k < 4u; ++k) {
         uint byte_index = word * 4u + k;
@@ -124,7 +133,8 @@ void main() {
         uint ly = ((m >> 1) & 1u) | (((m >> 3) & 1u) << 1) | (((m >> 5) & 1u) << 2);
         uint gx = (tile % tiles_x) * 8u + lx;
         uint gy = (tile / tiles_x) * 8u + ly;
-        ivec2 p = ivec2(params.rect.x + int(gx), params.rect.y + params.rect.w - 1 - int(gy)) * scale + scale / 2;
+        ivec2 g = ivec2(params.rect.x + int(gx), params.rect.y + params.rect.w - 1 - int(gy));
+        ivec2 p = ivec2(Middle(g.x, eighths.x), Middle(g.y, eighths.y));
         result |= ((PixelValue(p) >> (8u * within)) & 0xFFu) << (8u * k);
     }
     out_buf.data[word] = result;

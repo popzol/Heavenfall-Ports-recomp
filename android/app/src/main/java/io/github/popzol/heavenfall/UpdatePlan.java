@@ -139,6 +139,8 @@ public final class UpdatePlan {
         public ReleaseRules.Asset appAsset;
         /** What is installed, or null. */
         public Installed installed;
+        /** (E3) The region of the player's game ({@link Regions}); a mod installed for another region is made again. */
+        public String region = Regions.USA;
         /** The mod release's tag and the set chosen for this phone (with MH XX or not), its shared file. */
         public String latestMod;
         public ReleaseRules.Asset setAsset;
@@ -203,7 +205,8 @@ public final class UpdatePlan {
         final String variant = Variants.effective(in.variant, in.variantAsset != null);
         boolean modNeeded = in.forceMod || in.installed == null
                 || (in.latestMod != null && Version.updateTo(in.latestMod, in.installed.modVersion))
-                || in.installed.withXx != in.xx || !in.installed.variant.equals(variant);
+                || in.installed.withXx != in.xx || !in.installed.variant.equals(variant)
+                || !in.installed.region.equals(in.region);   // (E3)
         // END heavenfall
         boolean libraryNeeded = in.forceBuild || in.library != HomeModel.Library.GOOD;
         if (modNeeded && in.latestMod == null) return refused(Refusal.NO_RELEASE);

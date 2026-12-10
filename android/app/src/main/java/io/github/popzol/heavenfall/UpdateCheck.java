@@ -8,8 +8,8 @@ import java.io.File;
  * does not pass the rules is simply "not known" here (with the reason kept); a job that needs it says why.
  */
 public final class UpdateCheck {
-    /** The only region of the game the app supports. */
-    public static final String REGION = "usa";
+    /** The region the app played before the European game: what a caller that does not say is of. */
+    public static final String REGION = Regions.USA;
 
     private UpdateCheck() {
     }
@@ -34,9 +34,14 @@ public final class UpdateCheck {
             return app.ok() ? app.release.asset(appInfo.apk) : null;
         }
 
-        /** Whether the mod's release carries the set with MH XX. */
+        /** Whether the mod's release carries the set with MH XX (of the American game's region). */
         public boolean modHasXxSet() {
-            return mod.ok() && edition.setName(REGION, true) != null && mod.release.has(edition.setName(REGION, true));
+            return modHasXxSet(REGION);
+        }
+
+        /** (E3) The same for the set of {@code region}'s game. */
+        public boolean modHasXxSet(String region) {
+            return mod.ok() && edition.setName(region, true) != null && mod.release.has(edition.setName(region, true));
         }
     }
 
@@ -53,7 +58,7 @@ public final class UpdateCheck {
     public static void fill(Latest latest, Editions editions, HomeModel.Input in) {
         in.latestApp = latest.apk(editions.app()) != null ? latest.app.release.tag : null;
         in.latestMod = latest.mod.ok() ? latest.mod.release.tag : null;
-        in.releaseHasXxSet = latest.modHasXxSet();
+        in.releaseHasXxSet = latest.modHasXxSet(in.region);   // (E3) the sets of the region of the player's game
         // BEGIN heavenfall: what the update costs, known before it is downloaded (UpdateCost)
         ReleaseRules.Asset apk = latest.apk(editions.app());
         in.latestAppBuild = apk != null ? latest.appBuild : null;
@@ -64,14 +69,14 @@ public final class UpdateCheck {
             in.variantBytes = new java.util.HashMap<>();
             in.variantXxBytes = new java.util.HashMap<>();
             for (String v : Variants.others()) {
-                long plain = sizeOf(latest.mod.release, latest.edition.setName(REGION, false, v));
-                long xx = sizeOf(latest.mod.release, latest.edition.setName(REGION, true, v));
+                long plain = sizeOf(latest.mod.release, latest.edition.setName(in.region, false, v));
+                long xx = sizeOf(latest.mod.release, latest.edition.setName(in.region, true, v));
                 if (plain > 0) in.variantBytes.put(v, plain);
                 if (xx > 0) in.variantXxBytes.put(v, xx);
             }
             Editions.Edition edition = latest.edition;
-            in.setBytes = sizeOf(latest.mod.release, edition.setName(REGION, false));
-            in.setXxBytes = sizeOf(latest.mod.release, edition.setName(REGION, true));
+            in.setBytes = sizeOf(latest.mod.release, edition.setName(in.region, false));
+            in.setXxBytes = sizeOf(latest.mod.release, edition.setName(in.region, true));
             in.sharedBytes = sizeOf(latest.mod.release, edition.sharedFile);
         }
         // END heavenfall
@@ -96,6 +101,7 @@ public final class UpdateCheck {
             in.appAsset = apk;
         }
         in.installed = installed;
+        in.region = request.region;   // (E3)
         in.library = library;
         in.forceMod = request.forceMod;
         in.forceBuild = request.forceBuild;
@@ -104,12 +110,12 @@ public final class UpdateCheck {
             ReleaseRules.Release release = latest.mod.release;
             Editions.Edition edition = latest.edition;
             in.latestMod = release.tag;
-            in.xx = request.xx && latest.modHasXxSet();
-            String setName = edition.setName(REGION, in.xx);
+            in.xx = request.xx && latest.modHasXxSet(request.region);
+            String setName = edition.setName(request.region, in.xx);
             in.setAsset = setName == null ? null : release.asset(setName);
             // BEGIN heavenfall (A16): the variant of the player's options, when the release carries its set
             in.variant = request.variant;
-            String variantName = request.variant.isEmpty() ? null : edition.setName(REGION, in.xx, request.variant);
+            String variantName = request.variant.isEmpty() ? null : edition.setName(request.region, in.xx, request.variant);
             in.variantAsset = variantName == null ? null : release.asset(variantName);
             // END heavenfall
             in.setNamesShared = edition.sharedFile != null;

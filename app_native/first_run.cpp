@@ -187,6 +187,15 @@ void first_run_write(const std::string& ini_path, const FirstRunDevice& device) 
     ini << "# what Heavenfall sets (the app's own rows for these are gone)\n";
     bool unused = false;
     for (const std::string& line : Port::Yield::NeutralIni({}, &unused)) ini << line << "\n";
+#ifndef __ANDROID__  // the PC's sharper picture: glow, far blur and dithering off with Heavenfall's mod (a weak start's are off already)
+    {
+        std::vector<std::string> have;
+        if (device.weak)
+            for (const char* filter : kLowEndFilters) have.push_back(std::string(filter) + " = off");
+        const std::vector<std::string> sharp = Port::Yield::SharpIni(have, Port::Yield::On(), &unused);
+        for (size_t i = have.size(); i < sharp.size(); i++) ini << sharp[i] << "\n";
+    }
+#endif
     ini.close();
     if (!device.weak) {
         Log(device.why + ": the app's own options");
@@ -253,9 +262,14 @@ void first_run_fill(const std::string& ini_path) {
     bool neutral = false;
     lines = Port::Yield::NeutralIni(lines, &neutral);
     if (neutral) std::fprintf(stderr, "[Info] App: mh4u.ini: the settings Heavenfall sets written at their neutral values\n");
+    bool sharp = false;
+#ifndef __ANDROID__  // the PC's sharper picture: the keys the player never set start off (yield_table.h SharpIni)
+    lines = Port::Yield::SharpIni(lines, Port::Yield::On(), &sharp);
+    if (sharp) std::fprintf(stderr, "[Info] App: mh4u.ini: glow, far blur and dithering off by default with Heavenfall (keys the file lacked)\n");
+#endif
     heavenfall_camera_choice();
     // END heavenfall
-    if (added.empty() && !neutral) return;
+    if (added.empty() && !neutral && !sharp) return;
     std::ofstream out(ini_path, std::ios::trunc);
     for (const std::string& line : lines) out << line << '\n';
     if (!added.empty()) std::fprintf(stderr, "[Info] App: mh4u.ini lacked %s (the settings' defaults): added\n", added.c_str());
@@ -292,9 +306,9 @@ std::string first_run_gpu_name() { return Probe().name; }
 uint32_t first_run_gpu_api() { return Probe().api; }
 uint32_t first_run_gpu_max_image() { return Probe().max_image; }
 
-int gpu_scale_limit() {
+unsigned gpu_scale_limit() {
     const uint32_t max = Probe().max_image;
-    return max >= 1024 ? static_cast<int>(max / 1024) : 0;
+    return max >= 1024 ? max / 128 : 0;  // (1024 rows times n / 8 within `max`)
 }
 
 bool adreno_fix_applies() {
@@ -309,6 +323,8 @@ bool adreno_fix_applies() {
     return gpu_driver_status().chosen.empty();
 }
 
-int adreno_fix_scale(int times, bool on) {
-    return on && times < 3 && adreno_fix_applies() ? 3 : times;
+mh4n::RenderScale adreno_fix_scale(mh4n::RenderScale scale, bool on) {
+    constexpr unsigned kFloor = 24;  // (3x)
+    const bool below = scale.x.n < kFloor || scale.y.n < kFloor;
+    return on && below && adreno_fix_applies() ? render_scale_bound(scale, kFloor, 0) : scale;
 }

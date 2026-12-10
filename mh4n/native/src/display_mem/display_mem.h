@@ -11,13 +11,13 @@
 // CPU left them: this is for programs that draw with the CPU and for the app's plumbing, not a
 // picture of the game.
 //
-// The `native-display` GPU wraps the native renderer the same way. With `--scale N` the renderer offers
-// the screens at N x (gpu/native/scaled_screens.h): a screen whose framebuffer it drew is published at
-// N times its size from its picture; any other (a fill, a CPU-drawn or 1x-only framebuffer) is built at 1x
-// as above and enlarged N times (nearest), so a screen always has one size. With asynchronous screens (the
-// renderer's `--async-screens`, also at 1x) its picture is used the same way, the screen's last picture is
-// repeated while the GPU has not finished the next, and a framebuffer the renderer still owes is written
-// (ScaledScreens::PrepareMemory) before it is read from guest memory.
+// The `native-display` GPU wraps the native renderer the same way. With `--scale` the renderer offers
+// the screens at its scale (gpu/native/scaled_screens.h, mh4n/render_scale.h): a screen whose framebuffer it drew is
+// published at that size from its picture; any other (a fill, a CPU-drawn or 1x-only framebuffer) is built at 1x as
+// above and enlarged to the same size (each host pixel the 1x pixel it lies in), so a screen always has one size.
+// With asynchronous screens (the renderer's `--async-screens`, also at 1x) its picture is used the same way, the
+// screen's last picture is repeated while the GPU has not finished the next, and a framebuffer the renderer still
+// owes is written (ScaledScreens::PrepareMemory) before it is read from guest memory.
 //
 // When every sink wants shared pictures (present::ScreenSink::WantsSharedPictures: the Android app), the renderer is asked
 // for shared screens (scaled_screens.h) and a screen it drew so is published as its present::SharedPicture the VBlank
@@ -38,6 +38,7 @@
 #include "gpu_capture/image.h"
 #include "mh4n/gpu.h"
 #include "mh4n/present.h"
+#include "mh4n/render_scale.h"
 #include "mh4n/runtime.h"
 
 namespace mh4n::gpu {
@@ -86,6 +87,9 @@ private:
     void LogMemoryScreen(u32 screen);
     // The screen from the inner GPU's picture at its scale; nullopt when it has none.
     std::optional<present::ScreenImage> BuildScaledScreen(u32 screen);
+    struct LastScaled;
+    // A buffer for a screen's next read (BuildScaledScreen), one of its spares when nobody else holds it.
+    std::shared_ptr<std::vector<u8>> SparePixels(LastScaled& last);
     // The same as a shared picture (shared screens); nullopt when the renderer has none of that framebuffer.
     std::optional<present::ScreenImage> BuildSharedScreen(u32 screen);
     // The framebuffer the screen shows is about to be read from guest memory: the inner GPU writes it first if it still
@@ -96,8 +100,8 @@ private:
 
     gpu::Host& host_;
     std::unique_ptr<gpu::Gpu> inner_;
-    gpu::ScaledScreens* scaled_ = nullptr;  // the inner GPU's, when it renders above 1x
-    u32 scale_ = 1;
+    gpu::ScaledScreens* scaled_ = nullptr;  // the inner GPU's, when it makes screens (HasScreens)
+    RenderScale scale_;  // the renderer's (1x without one)
     u64 counter_vblanks_ = 0;
     gpu_capture::DisplayShadow shadow_;
     std::vector<present::ScreenSink*> sinks_;
@@ -128,10 +132,13 @@ private:
     LastScreen last_screen_[2];
     // BuildScaledScreen's last picture of each screen, shown again while the GPU has not finished the next one: its place
     // in the transfers' order, and the frame (next_sequence_) it was read at
+    static constexpr std::size_t kSparePixels = 4;  // a screen's read buffers kept (SparePixels)
     struct LastScaled {
         std::optional<present::ScreenImage> image;
         u64 sequence = 0;
         u64 made = 0;
+        u64 read_ns = 0;  // when it was read (pacing::NowNs)
+        std::vector<std::shared_ptr<std::vector<u8>>> spares;
     };
     LastScaled last_scaled_[2];
 };

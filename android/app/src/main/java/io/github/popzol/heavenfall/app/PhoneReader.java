@@ -62,9 +62,10 @@ public final class PhoneReader {
         File saved = HeavenfallScreens.savedFolder(c);
         File folder = f.permission && saved != null && saved.isDirectory() ? saved : null;
         f.folder = folder;
-        if (folder != null) f.found = DumpScan.scan(folder, identifier);
         Locations.base(c).mkdirs();
         f.installed = UpdateCheck.readInstalled(Locations.installedFile(c));
+        // (E3) a folder with both regions' files keeps the region of the installed mod
+        if (folder != null) f.found = DumpScan.scan(folder, identifier, f.installed == null ? null : f.installed.region);
         // (about 25 MB hashed, a fraction of a second: the mod's code, against installed.json)
         if (f.installed != null) f.modCodeOnDisk = ModCode.digestOrNull(LauncherMod.modDir(Locations.home(c)));
         f.wantedId = HeavenfallBridge.wantedId(c);
@@ -86,6 +87,8 @@ public final class PhoneReader {
         f.lastBuildFailure = HeavenfallBridge.lastBuildFailure(c);
         f.skipped = io.github.popzol.heavenfall.Skipped.read(Locations.skippedFile(c));
         f.options = io.github.popzol.heavenfall.HeavenfallOptions.read(Locations.optionsFile(c));   // (A16)
+        String notice = io.github.popzol.heavenfall.Records.read(Locations.regionNoticeFile(c));   // (E3)
+        f.regionNotice = notice != null && io.github.popzol.heavenfall.RegionSave.isNoticeKey(notice.trim()) ? notice.trim() : null;
         f.undoImport = HeavenfallScreens.undoImportAvailable(c);   // (More's Undo the import)
         // B367: the phone refused the app's own install (or this brand never allows it): the offer is on while its note and APK are there
         io.github.popzol.heavenfall.JobPaths.Places places = Locations.places(c);
