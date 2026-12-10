@@ -4,10 +4,11 @@
 //
 // The picture is `picture_w` x 240 of the game's pixels: wide_render's width (the shape's, in whole 8-pixel tiles), or
 // the console's 400 stretched to the shape. Each axis gets the eighths that make it as many pixels as it is shown with:
-// at 100 % at least that many (an eighth up, as the old whole multiples went up: within 0.05 times the 3DS's, so a
-// picture a few pixels off the screen's shape keeps one scale), below it the nearest eighth; never below 1x or above
-// 10x. A 1920x1080 screen: 4.5x (1080 lines; the whole multiples made it 5x, 1200); a 2400x1080 phone with a 400-wide
-// picture stretched to it: 6 across, 4.5 down.
+// at 100 % at least that many (an eighth up, but within 1 % of the shown size: wide_render's width is whole 8-pixel
+// tiles, a few pixels off the screen's shape, and that picture keeps one scale on both axes, the window stretching it by
+// less than 1 %), below it the nearest eighth; never below 1x or above 10x. A 1920x1080 screen: 4.5x (1080 lines; the
+// whole multiples made it 5x, 1200); a 3840x2160 one 9x; a 2400x1080 phone with a 400-wide picture stretched to it: 6
+// across, 4.5 down.
 #pragma once
 
 #include <algorithm>
@@ -27,7 +28,7 @@ inline int render_picture_width(float aspect, bool wide_render) {
 inline mh4n::AxisScale render_axis_fit(double shown, double pixels, int percent) {
     if (percent <= 0 || !(shown > 0) || !(pixels > 0)) return {mh4n::kScaleEighthsMin};
     const double eighths = shown / pixels * 8.0 * percent / 100.0;
-    const double want = percent >= 100 ? std::ceil(eighths - 0.4) : std::round(eighths);  // (0.4 eighths: 0.05x)
+    const double want = percent >= 100 ? std::ceil(eighths * 0.99) : std::round(eighths);  // (1 % of slack)
     return {static_cast<mh4n::u32>(std::clamp(want, double{mh4n::kScaleEighthsMin}, double{mh4n::kScaleEighthsMax}))};
 }
 

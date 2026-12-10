@@ -31,13 +31,13 @@ Shown fit(double screen_w, double screen_h, float aspect, bool wide_render) {
     return {h * shape, h, picture_w};
 }
 
-// At 100 % an axis draws at least what is shown, but for the old 0.05x of slack, and less than an eighth more (or it
-// is at 1x or 10x).
+// At 100 % an axis draws at least what is shown, but for 1 % of slack, and less than an eighth more (or it is at 1x
+// or 10x).
 bool fits(AxisScale a, double shown, int pixels) {
     const double drawn = pixels * a.Value();
     if (a.n == mh4n::kScaleEighthsMax) return drawn <= shown + pixels / 8.0;
-    if (a.n == mh4n::kScaleEighthsMin) return drawn + 0.05 * pixels >= shown || shown <= pixels;
-    return drawn + 0.05 * pixels >= shown && drawn < shown + pixels / 8.0;
+    if (a.n == mh4n::kScaleEighthsMin) return drawn >= shown * 0.99 || shown <= pixels;
+    return drawn >= shown * 0.99 && drawn < shown + pixels / 8.0;
 }
 
 }  // namespace
@@ -68,8 +68,15 @@ static void a_stretched_phone_gets_each_axis_its_own() {
     CHECK(render_scale_fit(w.w, w.h, w.picture_w, 100) == RenderScale::Eighths(36));
 }
 
-// Whole multiples stay what they were where the screen is one: 1440 lines 6x, 2160 9x, 720 3x.
+// Whole multiples stay what they were where the screen is one: 1440 lines 6x, 2160 9x, 720 3x; with wide_render's
+// picture (424 wide at 16:9, 0.6 % narrower than the shape) too, on both axes: a 4K screen is 9x, not 9.125 x 9.
 static void whole_screens_keep_their_multiple() {
+    for (const double lines : {720.0, 1080.0, 1440.0, 2160.0}) {
+        const Shown s = fit(lines * 16 / 9, lines, 16.0f / 9.0f, true);
+        const RenderScale r = render_scale_fit(s.w, s.h, s.picture_w, 100);
+        CHECK(r.IsUniform());
+        CHECK(r.Down().Host(240) == static_cast<mh4n::u32>(lines));
+    }
     CHECK(render_scale_fit(2400, 1440, 400, 100) == RenderScale::Whole(6));
     CHECK(render_scale_fit(3600, 2160, 400, 100) == RenderScale::Whole(9));
     CHECK(render_scale_fit(1200, 720, 400, 100) == RenderScale::Whole(3));
