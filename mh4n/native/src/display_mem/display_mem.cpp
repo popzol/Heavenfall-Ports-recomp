@@ -53,21 +53,21 @@ constexpr u32 kLcdColorFillTop = 0x81;
 constexpr u32 kLcdColorFillBottom = 0x281;
 
 // The upright RGBA8 `pixels` of a screen (width x height: across, down) at `scale`: Across().Host(width) x
-// Down().Host(height) pixels, each host pixel the 1x pixel it lies in (Guest on each axis), the size and the mapping
-// ReadScaledScreen's pictures have.
+// Down().Host(height) pixels, each host pixel the 1x pixel the renderer's picture shows there (scaled_screens.h
+// ScreenColumnOf, ScreenRowOf): the size and the places ReadScaledScreen's pictures have.
 std::shared_ptr<std::vector<u8>> Enlarge(const std::vector<u8>& pixels, u32 width, u32 height, RenderScale scale) {
     const AxisScale across = scale.Across(), down = scale.Down();
     const u32 out_width = across.Host(width), out_height = down.Host(height);
     auto out = std::make_shared<std::vector<u8>>(static_cast<std::size_t>(out_width) * out_height * 4);
     std::vector<u32> column(out_width);  // the 1x column of each host column (below `width`: x < Host(width))
     for (u32 x = 0; x < out_width; ++x) {
-        column[x] = across.Guest(x);
+        column[x] = gpu::ScreenColumnOf(across, width, x);
     }
     const std::size_t row_bytes = static_cast<std::size_t>(out_width) * 4;
     for (u32 y = 0; y < out_height; ++y) {
         u8* row = out->data() + y * row_bytes;
-        const u32 in_y = down.Guest(y);
-        if (y > 0 && down.Guest(y - 1) == in_y) {
+        const u32 in_y = gpu::ScreenRowOf(down, height, y);
+        if (y > 0 && gpu::ScreenRowOf(down, height, y - 1) == in_y) {
             std::memcpy(row, row - row_bytes, row_bytes);  // (the same 1x row as the host row above)
             continue;
         }

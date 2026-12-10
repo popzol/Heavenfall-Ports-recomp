@@ -422,11 +422,30 @@ namespace {
 
 // The 1x position of each host pixel of an axis of `n` eighths, from the runs [g n / 8, (g + 1) n / 8) (rounded down)
 // laid end to end: written out here, not with render_scale.h.
-std::vector<u32> RunsOf(u32 pixels, u32 n) {
-    std::vector<u32> of;
-    for (u32 g = 0; g < pixels; ++g) {
-        for (u32 p = g * n / 8; p < (g + 1) * n / 8; ++p) of.push_back(g);
+// The 1x pixels the renderer's upright picture shows on each host column and row (kScreenFragmentGlsl, a transfer of a
+// whole target from its top), worked out run by run from the target's image: host column x is the framebuffer's host
+// row x, the image's host row Host(width) - 1 - x (stored bottom up), in the run of its 1x row g: 1x column width - 1 - g.
+std::vector<u32> AcrossOfPicture(u32 width, u32 n) {
+    std::vector<u32> image_row_of;
+    for (u32 g = 0; g < width; ++g) {
+        for (u32 p = g * n / 8; p < (g + 1) * n / 8; ++p) image_row_of.push_back(g);
     }
+    const std::size_t total = image_row_of.size();
+    std::vector<u32> of(total);
+    for (std::size_t x = 0; x < total; ++x) of[x] = width - 1 - image_row_of[total - 1 - x];
+    return of;
+}
+// Host row q shows the framebuffer's host column (total + S - 1 - q) mod total (S: the run of its column 0, which the
+// display's one-pixel shift puts on top), in the run of its 1x column c: displayed row (height - c) mod height.
+std::vector<u32> DownOfPicture(u32 height, u32 n) {
+    std::vector<u32> column_of;
+    for (u32 g = 0; g < height; ++g) {
+        for (u32 p = g * n / 8; p < (g + 1) * n / 8; ++p) column_of.push_back(g);
+    }
+    const std::size_t total = column_of.size();
+    const std::size_t shift = static_cast<std::size_t>(std::count(column_of.begin(), column_of.end(), 0u));
+    std::vector<u32> of(total);
+    for (std::size_t q = 0; q < total; ++q) of[q] = (height - column_of[(total + shift - 1 - q) % total]) % height;
     return of;
 }
 
@@ -456,14 +475,16 @@ TEST_CASE("display_mem: at 4.5x and at 6 x 4.5 a picture read back has the rende
 
 // Catches an enlargement of the 1x picture (a framebuffer the renderer has no picture of) that replicates each pixel
 // N times with N rounded, or the same on both axes, or on the wrong axis: its size would differ from the renderer's
-// pictures, and its pixels from the runs every other pass of the renderer uses.
-TEST_CASE("display_mem: a screen from guest memory at 4.5x and at 6 x 4.5 is enlarged run by run to the same size") {
+// pictures. Each host pixel must show the 1x pixel the renderer's own picture shows there (its runs mirrored across, the
+// display's shift down), or a screen that goes from one to the other moves a host pixel on alternate columns.
+TEST_CASE("display_mem: a screen from guest memory at 4.5x, 6 x 4.5 and 3.375x is enlarged to the renderer picture's size and places") {
     struct Case {
         RenderScale scale;
         u32 width, height;
     };
     for (const Case c : {Case{RenderScale::Eighths(36), 1800, 1080},
                          Case{RenderScale::FromScreen(AxisScale{48}, AxisScale{36}), 2400, 1080},
+                         Case{RenderScale::Eighths(27), 1350, 810},  // (75 % at 1080 lines: the rows' runs differ too)
                          Case{RenderScale::Whole(3), 1200, 720}}) {
         INFO("scale " << RenderScaleText(c.scale));
         ScaledFixture f(c.scale);
@@ -481,7 +502,7 @@ TEST_CASE("display_mem: a screen from guest memory at 4.5x and at 6 x 4.5 is enl
         CHECK(top.width == c.width);
         CHECK(top.height == c.height);
         REQUIRE(top.pixels->size() == std::size_t{c.width} * c.height * 4);
-        const std::vector<u32> across = RunsOf(400, c.scale.y.n), down = RunsOf(240, c.scale.x.n);
+        const std::vector<u32> across = AcrossOfPicture(400, c.scale.y.n), down = DownOfPicture(240, c.scale.x.n);
         REQUIRE(across.size() == c.width);
         REQUIRE(down.size() == c.height);
         u64 wrong = 0;

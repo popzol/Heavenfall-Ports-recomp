@@ -26,7 +26,8 @@
 //   - at VBlank the display GPU asks for the framebuffer the shadow registers show; when the renderer has its picture
 //     (no fill, CPU write, other transfer or draw has touched that framebuffer since, and the display's format, row
 //     length and rows match what the transfer wrote) that picture is published, else the 1x one, enlarged (each host
-//     pixel its 1x pixel, Guest on each axis) so a screen keeps one size.
+//     pixel the 1x pixel the renderer's picture shows there: ScreenColumnOf, ScreenRowOf) so a screen keeps one size
+//     and every pixel its place.
 //
 // ASYNCHRONOUS SCREENS (`--async-screens`, on by default with native-display, at every scale, 1x included). On the CPU
 // path a display transfer waits for the GPU: the source target is written back (the whole frame's GPU work) before the
@@ -51,6 +52,7 @@
 #pragma once
 
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "mh4n/present.h"
@@ -58,6 +60,24 @@
 #include "mh4n/types.h"
 
 namespace mh4n::gpu {
+
+// The 1x pixel a host pixel of a screen's upright picture shows: the renderer's picture (the target's host pixels turned,
+// kScreenFragmentGlsl) and the 1x one enlarged (display_mem) alike, so a screen that goes from one to the other keeps
+// every pixel where it was. Across, the framebuffer's rows come from the target's image, which is stored bottom up, so
+// the runs are mirrored: host column x shows 1x column width - 1 - Guest(Host(width) - 1 - x). Down, the display's
+// one-pixel shift puts the framebuffer's column 0 (Host(1) host pixels) on top and the rest after it from the last
+// column: host row q shows 1x row height - Guest(Host(height) + Host(1) - 1 - q). At a whole scale N both are x / N.
+inline u32 ScreenColumnOf(AxisScale across, u32 width, u32 x) {
+    return width - 1 - across.Guest(across.Host(width) - 1 - x);
+}
+inline u32 ScreenRowOf(AxisScale down, u32 height, u32 q) {
+    const u32 shift = down.Host(1);
+    return q < shift ? 0 : height - down.Guest(down.Host(height) + shift - 1 - q);
+}
+// The host columns [first, second) of 1x column `x` in a picture `width` columns wide (ScreenColumnOf's run of it).
+inline std::pair<u32, u32> ScreenColumnRun(AxisScale across, u32 width, u32 x) {
+    return {across.Host(width) - across.Host(width - x), across.Host(width) - across.Host(width - x - 1)};
+}
 
 class ScaledScreens {
 public:

@@ -1373,7 +1373,7 @@ public:
     // The display's read-out takes its last column's top pixel from one pixel past the framebuffer (gpu_capture's
     // DisplayShadow::BuildScreen, Azahar's index): past what the transfer wrote, so the picture has black there. The same
     // pixel from guest memory, as on the memory path, unless a framebuffer still owed covers it (then black stays): the
-    // host pixels [y.Host(rows - 1), y.Host(rows)) across, [0, x.Host(1)) down.
+    // host pixels of its last column's run across (scaled_screens.h ScreenColumnRun), [0, x.Host(1)) down.
     void PutExtraPixel(u32 paddr, u32 format, u32 rows, std::vector<u8>& rgba) {
         const u32 bpp = gx::BytesPerPixel(format);
         for (const ScaledScreen& s : scaled_screens_) {
@@ -1398,8 +1398,9 @@ public:
         default: rgb[0] = c4((v >> 12) & 0xF), rgb[1] = c4((v >> 8) & 0xF), rgb[2] = c4((v >> 4) & 0xF); break;
         }
         const u64 width = scale_.y.Host(rows);
+        const auto [last, end] = ScreenColumnRun(scale_.y, rows, rows - 1);
         for (u64 y = 0; y < scale_.x.Host(1); ++y) {
-            for (u64 x = scale_.y.Host(rows - 1); x < width; ++x) {
+            for (u64 x = last; x < end; ++x) {
                 u8* out = rgba.data() + (y * width + x) * 4;
                 out[0] = rgb[0], out[1] = rgb[1], out[2] = rgb[2], out[3] = 0xFF;
             }

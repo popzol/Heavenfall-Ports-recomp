@@ -95,6 +95,9 @@ constexpr u32 kScreenOutput = kFcram + 0x400000;  // the display transfer's outp
 constexpr u32 kTargetBase = kVram + 0x10000;      // the targets of a case, kTargetStride apart
 constexpr u32 kTargetStride = 0x10000;
 constexpr u32 kScreenTarget = kVram + 0x100000;
+// The wide render's top screen (mh4n/port hooks): a 240 x 512 target transferred from its row 88, 424 rows.
+constexpr u32 kWideTarget = kVram + 0x200000, kWideOutput = kFcram + 0x500000;
+constexpr u32 kWideHeight = 512, kWideFirstRow = 88, kWideRows = 424;
 constexpr u32 kVramVaddr = 0x1F000000;  // VRAM's virtual address (FCRAM's physical addresses pass through as they are)
 
 constexpr u32 kRegCull = 0x40, kRegViewportSizeX = 0x41, kRegViewportSizeY = 0x43, kRegDepthScale = 0x4D, kRegDepthOffset = 0x4E;
@@ -387,7 +390,7 @@ struct Named {
 Named NameOf(const Colour& c) {
     if ((c[2] & 0xFE) != 0x80 || c[3] != 0xFF || c[0] >= kScreenWidth) return {};
     const u32 y = c[1] | (u32{c[2] & 1u} << 8);
-    return y < kScreenHeight ? Named{true, c[0], y} : Named{};
+    return y < kWideHeight ? Named{true, c[0], y} : Named{};  // (the wide target's rows too)
 }
 
 struct Planned {
@@ -440,6 +443,8 @@ struct Scene {
     bool screen_scale_matches = false;
     mh4n::gpu::ScaledScreens::ScreenRead screen_read = mh4n::gpu::ScaledScreens::ScreenRead::None;
     std::vector<u8> picture;  // RGBA8, upright, top row first
+    mh4n::gpu::ScaledScreens::ScreenRead wide_read = mh4n::gpu::ScaledScreens::ScreenRead::None;
+    std::vector<u8> wide_picture;  // the wide target's, kWideRows from its row kWideFirstRow
     u64 draws = 0, dropped = 0;  // the renderer's counters
 };
 
@@ -484,6 +489,31 @@ const Scene& SceneAt(RenderScale s) {
         scene->has_screens = screens->HasScreens();
         scene->screen_scale_matches = SameScale(screens->ScreenScale(), s);
         scene->screen_read = screens->ReadScaledScreen(kScreenOutput, 0, kScreenWidth * 4, kScreenHeight, scene->picture, true);
+        {
+            const Target wide{kWideTarget, kScreenWidth, kWideHeight, 0};
+            std::vector<u8> pattern(wide.Bytes());
+            for (u32 y = 0; y < wide.height; ++y) {
+                for (u32 x = 0; x < wide.width; ++x) {
+                    const std::vector<u8> px = PixelBytes(0, ScreenPattern(x, y));
+                    std::memcpy(pattern.data() + Offset(wide, x, y), px.data(), px.size());
+                }
+            }
+            sim.Write(wide.address, pattern);
+            DrawDesc w;  // (a draw, so that the renderer holds the target)
+            w.target = wide;
+            w.colour = kScreenDrawn;
+            w.quad = Box{0, 0, static_cast<s32>(kScreenDrawnColumns), static_cast<s32>(kWideHeight)};
+            sim.Draw(w);
+            mh4n::gpu::GxCommand t{};
+            t.words[0] = 3;
+            t.words[1] = wide.address + kWideFirstRow * kScreenWidth * 4 - kVram + kVramVaddr;
+            t.words[2] = kWideOutput;
+            t.words[3] = kScreenWidth | (kWideRows << 16);
+            t.words[4] = kScreenWidth | (kWideRows << 16);
+            t.words[5] = 0;
+            sim.gpu->Execute(t);
+            scene->wide_read = screens->ReadScaledScreen(kWideOutput, 0, kScreenWidth * 4, kWideRows, scene->wide_picture, true);
+        }
         sim.gpu->WriteBackColorBuffers();
         for (const Planned& p : Plan()) scene->written.push_back(sim.Memory(p.draw.target.address, p.draw.target.Bytes()));
         for (const mh4n::gpu::Counter& c : sim.gpu->PeekCounters()) {
@@ -546,8 +576,8 @@ void CheckGeometryAt1x(const Planned& p, const std::vector<u8>& got, F covered) 
 TEST_CASE("native_scale/a_load_then_a_write_back_keep_every_pixel_the_draw_leaves_alone_bit_exact") {
     if (!HaveDevice()) return;
     const Scene& at1x = SceneAt(RenderScale::Whole(1));
-    // every draw of the scene drawn (the planned ones and the screen target's)
-    CHECK(at1x.draws == Plan().size() + 1);
+    // every draw of the scene drawn (the planned ones and the two screen targets')
+    CHECK(at1x.draws == Plan().size() + 2);
     CHECK(at1x.dropped == 0);
     for (size_t i = kCaseA; i < kCaseA + kCaseACount; ++i) {
         const Planned& p = Plan()[i];
@@ -556,7 +586,7 @@ TEST_CASE("native_scale/a_load_then_a_write_back_keep_every_pixel_the_draw_leave
     }
     for (const RenderScale s : kScales) {
         const Scene& scene = SceneAt(s);
-        CHECK_MESSAGE(scene.draws == Plan().size() + 1, Name(s));
+        CHECK_MESSAGE(scene.draws == Plan().size() + 2, Name(s));
         CHECK_MESSAGE(scene.dropped == 0, Name(s));
         for (size_t i = kCaseA; i < kCaseA + kCaseACount; ++i) {
             const Planned& p = Plan()[i];
@@ -699,6 +729,37 @@ TEST_CASE("native_scale/a_display_transfer_gives_a_screen_picture_host_sized_on_
 // PICA row Guest_y(across - 1 - X) (the image's last host row first), every one of them; down the middle column, each PICA column
 // of the target shows on exactly Size_x of its host pixels (the first and last runs are not counted: the display's one-pixel shift
 // and the drawn columns cut them).
+// Catches the wide render's top screen (a 512-row target transferred from its row 88, 424 rows: every hunt with the wide
+// picture) taking another path or another place at a fraction: its picture is drawn by the renderer (not left to the slow
+// path from memory), Host_y(424) across and Host_x(240) down, and below the display's shifted first run each host pixel
+// shows the target's PICA pixel the shared mapping gives it (scaled_screens.h ScreenColumnOf, ScreenRowOf: the transfer's
+// row, the framebuffer's column), the places the 1x picture enlarged takes too.
+TEST_CASE("native_scale/the_wide_top_screen_from_row_88_is_drawn_on_the_gpu_with_each_pica_pixel_in_its_place") {
+    if (!HaveDevice()) return;
+    for (const RenderScale s : kScales) {
+        INFO(Name(s));
+        const Scene& scene = SceneAt(s);
+        REQUIRE(scene.wide_read == mh4n::gpu::ScaledScreens::ScreenRead::Ready);
+        const Picture picture{scene.wide_picture, s.y.Host(kWideRows), s.x.Host(kScreenWidth)};
+        REQUIRE(scene.wide_picture.size() == u64{picture.across} * picture.down * 4);
+        Failures wrong;
+        for (u32 q = s.x.Host(1); q < picture.down; ++q) {
+            const u32 column = kScreenWidth - mh4n::gpu::ScreenRowOf(s.x, kScreenWidth, q);  // (row 0's run is the shifted one)
+            for (u32 x = 0; x < picture.across; ++x) {
+                const Colour c = picture.At(x, q);
+                if (c == kScreenDrawn) continue;  // (the drawn columns)
+                const Named n = NameOf(c);
+                // (the target is stored bottom up: memory from its row 88 on holds the pattern's rows 423 down to 0)
+                const u32 row = kWideRows - 1 - mh4n::gpu::ScreenColumnOf(s.y, kWideRows, x);
+                if (!n.pattern || n.x != column || n.y != row) {
+                    wrong.Add(At(x, q) + " shows " + (n.pattern ? At(n.x, n.y) : "colour " + Hex(c.data(), 4)) + ", not " + At(column, row));
+                }
+            }
+        }
+        CHECK_MESSAGE(wrong.count == 0, wrong.Text());
+    }
+}
+
 TEST_CASE("native_scale/a_target_loaded_from_memory_shows_each_pica_pixel_on_the_host_pixels_the_mapping_gives_it") {
     if (!HaveDevice()) return;
     for (const RenderScale s : kScales) {
