@@ -151,6 +151,27 @@ public final class HeavenfallScreens {
 
     // ---- the dumps
 
+    /**
+     * (B563) The game folder screen's sentence for a game or update that is in the folder and cannot be used (encrypted,
+     * another version or region, cut short): Home's own reason, the file it is about and what to do. Null when both are
+     * usable or simply missing (the screen's own sentences say what is missing).
+     */
+    public static String dumpProblem(Context c, io.github.popzol.heavenfall.DumpScan.Found found) {
+        String[] subjects = {"game", "update"};
+        io.github.popzol.heavenfall.HomeModel.Source[] sources = {found.game, found.update};
+        File[] files = {found.gameFile, found.updateFile};
+        for (int i = 0; i < subjects.length; i++) {
+            io.github.popzol.heavenfall.HomeModel.Source s = sources[i];
+            if (s == io.github.popzol.heavenfall.HomeModel.Source.GOOD || s == io.github.popzol.heavenfall.HomeModel.Source.MISSING) continue;
+            io.github.popzol.heavenfall.HomeModel.Block b = io.github.popzol.heavenfall.HomeModel.sourceBlock(subjects[i], s,
+                    files[i] == null ? null : files[i].getName());
+            StringBuilder text = new StringBuilder(io.github.popzol.heavenfall.app.Texts.resolve(c, b.reason));
+            if (b.file != null) text.append('\n').append(io.github.popzol.heavenfall.app.Texts.resolve(c, b.fileLine()));
+            return text.append('\n').append(io.github.popzol.heavenfall.app.Texts.resolve(c, b.advice)).toString();
+        }
+        return null;
+    }
+
     /** What a dump file says of itself: the title it is, whether it is encrypted, a CIA's title version (-1 for none). */
     public static final class DumpFacts {
         public final long titleId;

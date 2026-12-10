@@ -135,6 +135,9 @@ public final class AssistantActivity extends ScreenActivity {
                         : HeavenfallScreens.CREAM, true);
                 reason.setId(R.id.hf_step_problem);
                 detail.addView(reason, wide(-1, 6));
+                if (current.problem.file != null) {   // the file it is about (B563: one of several copies)
+                    detail.addView(text(str(current.problem.fileLine()), 14, HeavenfallScreens.CREAM, false), wide(-1, 2));
+                }
                 TextView advice = text(str(current.problem.advice), 14, HeavenfallScreens.CREAM, false);
                 advice.setId(R.id.hf_step_advice);
                 detail.addView(advice, wide(-1, 2));

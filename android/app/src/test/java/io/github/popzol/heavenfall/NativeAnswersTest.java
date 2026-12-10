@@ -38,6 +38,15 @@ public class NativeAnswersTest {
     }
 
     @Test
+    public void aCopyCutShortIsRead() {
+        // Catches the native layer's whole=0 (a copy cut short, B563) being dropped: the cut copy would be taken as usable.
+        assertFalse(Identity.parse(identity("update", "usa", 0, SHA_A) + "whole=0\n").whole);
+        assertTrue(Identity.parse(identity("update", "usa", 0, SHA_A) + "whole=1\n").whole);
+        assertTrue("an answer without the key is whole", Identity.parse(identity("game", "usa", 0, SHA_A)).whole);
+        assertFalse(NativeIdentities.toScreens(Identity.parse(identity("game", "usa", 0, SHA_A) + "whole=0\n"), () -> -1).whole);
+    }
+
+    @Test
     public void anAnswerThatIsNoAnswerIsRefused() {
         // Catches a native answer that is cut, repeated or of another shape being taken as a file's identity.
         for (String bad : new String[] {null, "", "rc=0\n", "rc=0\nkind=banana\nregion=usa\nencrypted=0\ntitle=1\nrevision=\n",

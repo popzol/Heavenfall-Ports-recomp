@@ -38,6 +38,8 @@
 - A new install's first session already follows Heavenfall's page, such as Skip the prologue.
 - Hubs: the American and the European game play together in one list.
 - Import save offers the save the other region's game kept; Import DLC quests takes back its own copies.
+- Other copies in the game folder no longer hide the right update or game: another version or a cut copy never wins.
+- When a game file can't be used, the setup names that file, and says so when a copy was cut short.
 - Texture packs made for the game's update now sharpen Heavenfall's letters too.
 - Heavenfall's page has a new switch: Skip scenes (on).
 - Mipmaps, in Graphics (on): far textures are drawn from the game's own smaller copies.
@@ -934,6 +936,8 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - La primera sesión de una instalación nueva ya sigue la página de Heavenfall, como Saltar el prólogo.
 - Hubs: el juego americano y el europeo juegan juntos en una sola lista.
 - Importar partida ofrece la partida que guardó el juego de la otra región; Importar misiones DLC recupera sus propias copias.
+- Otras copias en la carpeta del juego ya no tapan la actualización o el juego correctos: otra versión o una copia cortada nunca gana.
+- Cuando un archivo del juego no sirve, la configuración nombra ese archivo, y avisa si la copia se cortó.
 - Los packs de texturas hechos para la actualización del juego ahora también afinan las letras de Heavenfall.
 - La página de Heavenfall tiene un interruptor nuevo: Saltar escenas (activado).
 - Mipmaps, en Gráficos (activado): las texturas lejanas se dibujan con las copias más pequeñas del propio juego.

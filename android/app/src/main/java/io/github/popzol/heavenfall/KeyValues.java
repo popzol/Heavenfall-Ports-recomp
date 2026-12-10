@@ -50,6 +50,11 @@ final class KeyValues {
         return integer(key) != 0;
     }
 
+    /** The flag, or {@code absent} when the answer has no such key. */
+    boolean flag(String key, boolean absent) {
+        return values.containsKey(key) ? flag(key) : absent;
+    }
+
     /** A SHA-256 as lower-case hex, or "" when the layer gave none. */
     String hash(String key) {
         String v = string(key);

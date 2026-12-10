@@ -76,6 +76,9 @@ public final class PhoneFacts {
         in.game = ready ? found.game : HomeModel.Source.MISSING;
         in.update = ready ? found.update : HomeModel.Source.MISSING;
         in.xx = ready ? found.xx : HomeModel.Source.MISSING;
+        in.gameFile = ready && found.gameFile != null ? found.gameFile.getName() : null;
+        in.updateFile = ready && found.updateFile != null ? found.updateFile.getName() : null;
+        in.xxFile = ready && found.xxFile != null ? found.xxFile.getName() : null;
         in.installed = installed;
         // (E3) the region of the files in the folder; with none known, the installed mod's (never a change the files do not say)
         in.region = found.region != null ? found.region : installed != null ? installed.region : Regions.USA;

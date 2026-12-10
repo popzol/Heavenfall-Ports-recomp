@@ -25,9 +25,10 @@ public final class HomeModel {
 
     /**
      * The game dump, the 1.3.0 update or the MH XX dump as the app found it. MH4G: the game is Monster Hunter 4G, which
-     * Heavenfall takes on an emulator only (a game's answer only; said as WRONG_VERSION of the other two).
+     * Heavenfall takes on an emulator only (a game's answer only; said as WRONG_VERSION of the other two). INCOMPLETE:
+     * the right file, cut short (a copy or a download that stopped half way, B563).
      */
-    public enum Source { MISSING, ENCRYPTED, WRONG_REGION, WRONG_VERSION, MH4G, GOOD }
+    public enum Source { MISSING, ENCRYPTED, WRONG_REGION, WRONG_VERSION, MH4G, INCOMPLETE, GOOD }
 
     /**
      * The code library on the phone: none, not known to be the one the last build left (no record of it, or another
@@ -109,6 +110,11 @@ public final class HomeModel {
         public Source game = Source.MISSING;
         public Source update = Source.MISSING;
         public Source xx = Source.MISSING;
+        /**
+         * The name of the file each of the three was judged by (null when none): a problem names it, so a folder with
+         * several copies shows which one is wrong (B563).
+         */
+        public String gameFile, updateFile, xxFile;
         /** What installed.json says, or null when nothing is installed. */
         public Installed installed;
         /**
@@ -185,15 +191,27 @@ public final class HomeModel {
     public static final class Block {
         public final Text reason;
         public final Text advice;
+        /** The file the reason is about, said under it ({@code hf_problem_file}); null when it is about none. */
+        public final String file;
 
         Block(Text reason, Text advice) {
+            this(reason, advice, null);
+        }
+
+        Block(Text reason, Text advice, String file) {
             this.reason = reason;
             this.advice = advice;
+            this.file = file;
+        }
+
+        /** The line that names the file, or null. */
+        public Text fileLine() {
+            return file == null ? null : new Text("hf_problem_file", file);
         }
 
         @Override
         public String toString() {
-            return reason + " / " + advice;
+            return reason + " / " + advice + (file == null ? "" : " / " + file);
         }
     }
 
@@ -454,15 +472,17 @@ public final class HomeModel {
         return new Text("hf_" + kind + "_" + subject + "_" + said.name().toLowerCase(java.util.Locale.ROOT).replace("wrong_", ""));
     }
 
-    private static Block sourceBlock(String subject, Source s) {
-        return new Block(problemText("problem", subject, s), problemText("advice", subject, s));
+    /** The problem of a dump and what to do, naming the file it was judged by ({@code file}, null: none). */
+    public static Block sourceBlock(String subject, Source s, String file) {
+        return new Block(problemText("problem", subject, s), problemText("advice", subject, s),
+                s == Source.MISSING ? null : file);
     }
 
-    private static Check sourceCheck(String subject, Source s, boolean required) {
+    private static Check sourceCheck(String subject, Source s, boolean required, String file) {
         Text label = new Text("hf_check_" + subject);
         if (s == Source.GOOD) return new Check(label, CheckStatus.OK, required, null);
         return new Check(label, s == Source.MISSING ? CheckStatus.MISSING : CheckStatus.PROBLEM, required,
-                sourceBlock(subject, s));
+                sourceBlock(subject, s, file));
     }
 
     private List<Check> checks(Input in) {
@@ -476,10 +496,10 @@ public final class HomeModel {
                 ? new Check(folder, CheckStatus.OK, true, null)
                 : new Check(folder, CheckStatus.MISSING, true, in.storage == Storage.NO_FOLDER
                         ? new Block(new Text("hf_problem_folder"), new Text("hf_advice_folder")) : null));
-        list.add(sourceCheck("game", in.game, true));
+        list.add(sourceCheck("game", in.game, true, in.gameFile));
         // the update's dump is always a setup need: the library's build and the game's start both read it, installed or not
-        list.add(sourceCheck("update", in.update, true));
-        list.add(sourceCheck("xx", in.xx, false));
+        list.add(sourceCheck("update", in.update, true, in.updateFile));
+        list.add(sourceCheck("xx", in.xx, false, in.xxFile));
         return list;
     }
 

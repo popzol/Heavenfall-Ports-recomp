@@ -36,17 +36,24 @@ public interface DumpIdentifier {
          * says (1.3.0's is {@link DumpScan#UPDATE_EXEFS_SHA256}); empty when not known (an encrypted copy, a game).
          */
         public final String exefsSha256;
+        /** False for a copy cut short (the file ends before the game its header names ends); see the native Identity. */
+        public final boolean whole;
 
         public Identity(Kind kind, Region region, boolean encrypted, int titleVersion) {
             this(kind, region, encrypted, titleVersion, "");
         }
 
         public Identity(Kind kind, Region region, boolean encrypted, int titleVersion, String exefsSha256) {
+            this(kind, region, encrypted, titleVersion, exefsSha256, true);
+        }
+
+        public Identity(Kind kind, Region region, boolean encrypted, int titleVersion, String exefsSha256, boolean whole) {
             this.kind = kind;
             this.region = region;
             this.encrypted = encrypted;
             this.titleVersion = titleVersion;
             this.exefsSha256 = exefsSha256 == null ? "" : exefsSha256;
+            this.whole = whole;
         }
     }
 }

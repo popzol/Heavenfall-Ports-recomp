@@ -36,6 +36,17 @@ public final class PhoneReader {
         identifier = replacement;
     }
 
+    /**
+     * The three dumps of {@code folder} as Home reads them (the same reader and the same choice of the best copy of
+     * each), for the game folder's own screen; reads files, so never on the main thread (B563).
+     */
+    public static DumpScan.Found scanFolder(Context context, File folder) {
+        Context c = context.getApplicationContext();
+        Wiring.install(c);
+        io.github.popzol.heavenfall.Installed installed = UpdateCheck.readInstalled(Locations.installedFile(c));
+        return DumpScan.scan(folder, identifier, installed == null ? null : installed.region);
+    }
+
     /** Called on the main thread; {@code done} runs on the main thread with the facts. */
     public interface Done {
         void onRead(PhoneFacts facts);

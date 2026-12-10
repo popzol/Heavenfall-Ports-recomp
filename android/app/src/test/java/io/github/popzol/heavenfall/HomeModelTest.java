@@ -114,11 +114,38 @@ public class HomeModelTest {
         assertTrue(out.more.contains(More.GAME_FOLDER));
     }
 
+    /**
+     * B563: a dump that is there and cannot be used names the file it was judged by, so a folder of several copies shows
+     * which one to take away; a missing or usable one names none.
+     */
+    @Test
+    public void aWrongDumpNamesItsFile() {
+        HomeModel.Input in = good();
+        in.gameFile = "Monster Hunter 4 Ultimate (USA).cci";
+        in.update = Source.WRONG_VERSION;
+        in.updateFile = "old update.cia";
+        HomeModel.Output out = run(in);
+        assertEquals(Action.SET_UP, out.action);
+        assertEquals("old update.cia", out.problems.get(0).file);
+        assertEquals(new Text("hf_problem_file", "old update.cia"), out.problems.get(0).fileLine());
+        for (HomeModel.Check c : out.checks) {
+            if (c.label.key.equals("hf_check_game")) assertNull("a usable game names nothing", c.problem);
+            if (c.label.key.equals("hf_check_update")) assertEquals("old update.cia", c.problem.file);
+        }
+        in.update = Source.MISSING;
+        in.updateFile = null;
+        assertNull(run(in).problems.get(0).file);
+        assertNull(run(in).problems.get(0).fileLine());
+        in.update = Source.INCOMPLETE;
+        in.updateFile = "update.cia";
+        assertEquals("update.cia", run(in).problems.get(0).file);
+    }
+
     /** Each way the game dump can be wrong has its own state line and advice. */
     @Test
     public void gameDumpProblems() {
         String[][] cases = {{"MISSING", "game_missing"}, {"ENCRYPTED", "game_encrypted"}, {"WRONG_REGION", "game_region"},
-                {"WRONG_VERSION", "game_version"}, {"MH4G", "game_mh4g"}};
+                {"WRONG_VERSION", "game_version"}, {"MH4G", "game_mh4g"}, {"INCOMPLETE", "game_incomplete"}};
         for (String[] c : cases) {
             HomeModel.Input in = good();
             in.installed = null;
@@ -137,7 +164,7 @@ public class HomeModelTest {
     @Test
     public void updateDumpProblems() {
         String[][] cases = {{"MISSING", "update_missing"}, {"ENCRYPTED", "update_encrypted"},
-                {"WRONG_REGION", "update_region"}, {"WRONG_VERSION", "update_version"}};
+                {"WRONG_REGION", "update_region"}, {"WRONG_VERSION", "update_version"}, {"INCOMPLETE", "update_incomplete"}};
         for (String[] c : cases) {
             for (boolean installed : new boolean[] {false, true}) {
                 HomeModel.Input in = good();

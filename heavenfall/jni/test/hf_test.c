@@ -119,6 +119,37 @@ static int copy_as_rebuilt_cia(const char *name, const char *as) {
     return OPEN_READ(to);
 }
 
+/* A fixture copied to the work folder with only its first `keep` bytes (a copy cut short), opened for reading; -1 when
+ * it cannot be made. */
+static int copy_cut(const char *name, const char *as, size_t keep) {
+    char from[1024], to[1024];
+    size_t len;
+    uint8_t *data;
+    FILE *f;
+    path_of(from, sizeof from, fixtures, name);
+    path_of(to, sizeof to, work, as);
+    data = slurp(from, &len);
+    if (!data || keep > len) {
+        free(data);
+        return -1;
+    }
+    f = fopen(to, "wb");
+    fwrite(data, 1, keep, f);
+    fclose(f);
+    free(data);
+    return OPEN_READ(to);
+}
+
+static size_t fixture_size(const char *name) {
+    char from[1024];
+    size_t len;
+    uint8_t *data;
+    path_of(from, sizeof from, fixtures, name);
+    data = slurp(from, &len);
+    free(data);
+    return data ? len : 0;
+}
+
 static void sha_hex(const uint8_t *data, size_t n, char hex[65]) {
     uint8_t digest[32];
     int i;
@@ -367,6 +398,38 @@ static void test_identify(void) {
         "update, with the set's own hash (B563: the same file read as 'not the 1.3.0 update')");
 
     begin();
+    {
+        static const char *const names[] = {"made_up_game.cxi.bin", "made_up_update.cia.bin", "made_up_update.cxi.bin",
+                                             "made_up_xx.cxi.bin"};
+        static const int kinds[] = {HF_KIND_GAME, HF_KIND_UPDATE, HF_KIND_UPDATE, HF_KIND_XX};
+        size_t i;
+        for (i = 0; i < sizeof names / sizeof names[0]; i++) {
+            size_t len = fixture_size(names[i]);
+            int fd;
+            id = identify(names[i]);
+            CHECK(id.rc == TITLE_OK && id.kind == kinds[i] && id.whole);      /* the fixtures are whole */
+            fd = copy_cut(names[i], "cut.bin", len / 2);                       /* the header kept, the end lost */
+            CHECK(fd >= 0);
+            hf_identify(fd, &id);
+            if (fd >= 0) CLOSE(fd);
+            CHECK(id.rc == TITLE_OK && id.kind == kinds[i] && id.has_revision && !id.whole);
+        }
+        {   /* a CIA cut in what follows its content (the meta section) still holds the whole game: not cut */
+            int fd = copy_cut("made_up_update.cia.bin", "cut.bin", fixture_size("made_up_update.cia.bin") - 0x100);
+            CHECK(fd >= 0);
+            hf_identify(fd, &id);
+            if (fd >= 0) CLOSE(fd);
+            CHECK(id.kind == HF_KIND_UPDATE && id.whole);
+        }
+        id = identify("made_up_update_locked.cia.bin");
+        CHECK(id.kind == HF_KIND_UPDATE && id.encrypted && id.whole);   /* nothing to tell by: not called cut */
+        id = identify("junk.bin");
+        CHECK(id.whole);
+    }
+    end("identify: a copy cut short (its header there, its end not) is said to be cut, the whole one whole, whatever its "
+        "kind (B563: a cut copy beside the whole one could be the one taken)");
+
+    begin();
     id = identify("made_up_update_locked.cia.bin");
     CHECK(id.kind == HF_KIND_UPDATE && id.encrypted && !id.has_revision);
     id = identify("junk.bin");
@@ -384,6 +447,7 @@ static void test_identify(void) {
         id = identify("made_up_update.cia.bin");
         n = hf_identify_text(&id, text, sizeof text);
         CHECK(n == strlen(text) && strstr(text, "kind=update\n") && strstr(text, "region=usa\n") && strstr(text, update_exefs));
+        CHECK(strstr(text, "whole=1\n") != NULL);
         n = hf_identify_text(&id, text, 10);
         CHECK(n < 10 && text[n] == 0);
         CHECK(hf_identify_text(&id, text, 0) == 0);
