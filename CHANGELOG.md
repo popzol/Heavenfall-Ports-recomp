@@ -4,7 +4,7 @@
 
 ## Heavenfall for PC
 
-### Unreleased
+### 1.2.0
 
 - MH4UHeavenfallPC.exe plays Heavenfall Beta on Windows 10 and 11, from its own zip.
 - It plays the European or the American game with its 1.1 update; a folder of the other region takes your save along.
@@ -31,7 +31,7 @@
 
 ## Heavenfall for Android
 
-### Unreleased
+### 1.2.0
 
 - The European game with its 1.1 update plays too; a folder of the other region takes your save along.
 - HUD size goes down to 50 %, and Heavenfall's Mod Settings has Autotarget again.
@@ -905,7 +905,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ## Heavenfall para PC
 
-### Sin publicar
+### 1.2.0
 
 - MH4UHeavenfallPC.exe juega Heavenfall Beta en Windows 10 y 11, desde su propio zip.
 - Juega el juego europeo o el americano con su actualización 1.1; una carpeta de la otra región se lleva tu partida.
@@ -932,7 +932,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ## Heavenfall para Android
 
-### Sin publicar
+### 1.2.0
 
 - También se juega el juego europeo con su actualización 1.1; una carpeta de la otra región se lleva tu partida.
 - El tamaño del HUD baja hasta el 50 %, y los Mod Settings de Heavenfall vuelven a tener Autotarget.
