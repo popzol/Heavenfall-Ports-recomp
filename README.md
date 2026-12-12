@@ -136,9 +136,9 @@ A release is made by GitHub Actions (`.github/workflows/build.yml`) in two jobs:
   it fails: it never signs with the debug key.
 
 Once, before the first release, the repository's owner sets the environment up: Settings, Environments, New
-environment `release`; under Deployment protection rules, Required reviewers (the people who approve each release) and,
-under Deployment branches and tags, the tags `v*` only; then the four secrets as the environment's secrets (and
-deleted from the repository's secrets). Each release then waits for a reviewer's approval before it is signed.
+environment `release`; under Deployment branches and tags, the tags `v*` only; then the four secrets as the environment's
+secrets (and deleted from the repository's secrets). No reviewer is set: a tag's release is signed and published by itself
+once both builds pass.
 
 The actions are pinned to their commits, the CI's CMake and Ninja to their wheels' hashes
 (`.github/ci-requirements.txt`), and the Gradle wrapper to its distribution's checksum (`distributionSha256Sum`); the

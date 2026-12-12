@@ -3,7 +3,7 @@ name: Build
 # Pushes and pull requests: the debug APK, the unit tests and the PC program (MH4UHeavenfallPC-windows.zip, an artifact).
 # A tag v<version> (the version in heavenfall/VERSION): the build job also builds the release APK, unsigned; it never
 # sees the signing key. The pc job builds the PC program on Windows; it never sees the key either. The release job then
-# runs in the environment "release" (its required reviewers approve it): only for a tag whose commit is on main, it
+# runs in the environment "release" (no reviewer: it starts by itself): only for a tag whose commit is on main, it
 # signs the APK with the key from the environment's secrets, checks it and creates ONE release on the tagged commit
 # with the signed APK, the build file, the PC zip (each with its .sha256) and both release files. A missing secret
 # fails it: it never signs with the debug key.
