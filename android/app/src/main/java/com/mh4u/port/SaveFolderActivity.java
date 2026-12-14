@@ -65,7 +65,7 @@ public class SaveFolderActivity extends Activity {
                 : (card ? "Keep your save in a folder of your choice: on this device, on its SD card, or in one a sync app shares "
                           + "with your other devices."
                         : "Keep your save in a folder of your choice: on this device, or in one a sync app shares with your other "
-                          + "devices."), 14, Look.CREAM, false);
+                          + "devices."), 14, Look.TEXT, false);
         intro.setGravity(Gravity.CENTER);
         intro.setPadding(0, Look.dp(this, 2), 0, Look.dp(this, 4));
         page.addView(intro);
@@ -97,10 +97,12 @@ public class SaveFolderActivity extends Activity {
         page.addView(columns);
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalFadingEdgeEnabled(true);  // (1.2: a page taller than a 4:3 screen fades out above the buttons)
+        scroll.setFadingEdgeLength(Look.dp(this, 28));
         scroll.addView(page);
         LinearLayout whole = new LinearLayout(this);
         whole.setOrientation(LinearLayout.VERTICAL);
-        whole.setBackgroundColor(Look.WINE);
+        whole.setBackgroundColor(Look.PAGE);
         whole.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         status = Look.text(this, "", 14, Look.GOLD, false);
         status.setGravity(Gravity.CENTER);
@@ -110,16 +112,17 @@ public class SaveFolderActivity extends Activity {
 
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER);
-        row.setPadding(0, 0, 0, Look.dp(this, 10));
+        row.setBaselineAligned(false);
+        row.setPadding(pad, Look.dp(this, 8), pad, Look.dp(this, 10));  // (1.2: a gap above: the page scrolls under it, it isn't cut by it)
         choose = Look.button(this, "", true);
         choose.setOnClickListener(v -> choose());
-        row.addView(choose, params(0));
+        row.addView(choose, params(choose, 1.3f));
         own = Look.button(this, es ? "Usar la carpeta propia del juego" : "Use the game's own folder", false);
         own.setOnClickListener(v -> backToOwn());
-        row.addView(own, params(0));
+        row.addView(own, params(own, 1.3f));
         Button leave = Look.button(this, es ? "Cancelar" : "Cancel", false);
         leave.setOnClickListener(v -> { if (gate) backToGate(); else finish(); });
-        row.addView(leave, params(120));
+        row.addView(leave, params(leave, 0.8f));
         whole.addView(row);
         whole.setOnApplyWindowInsetsListener((v, insets) -> {  // (the buttons stay above the system's bar)
             v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(),
@@ -131,9 +134,9 @@ public class SaveFolderActivity extends Activity {
         choose.requestFocus();  // (a console's pad: A presses it)
     }
 
-    private LinearLayout.LayoutParams params(int width) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(width > 0 ? Look.dp(this, width) : LinearLayout.LayoutParams.WRAP_CONTENT,
-                Look.dp(this, 46));
+    /** (1.2) A button's place that grows with its label (Look.fit: on a 4:3 screen a label of two lines was cut). */
+    private LinearLayout.LayoutParams params(Button b, float weight) {
+        LinearLayout.LayoutParams lp = Look.fit(this, b, weight > 0 ? 0 : LinearLayout.LayoutParams.WRAP_CONTENT, weight, 46);
         lp.setMargins(Look.dp(this, 6), 0, Look.dp(this, 6), 0);
         return lp;
     }
@@ -148,7 +151,7 @@ public class SaveFolderActivity extends Activity {
             c.setPadding(Look.dp(this, 18), 0, 0, 0);
         }
         c.addView(Look.text(this, title, 13, Look.GOLD, true));
-        TextView t = Look.text(this, body, 13, Look.CREAM, false);
+        TextView t = Look.text(this, body, 13, Look.TEXT, false);
         t.setPadding(0, Look.dp(this, 4), 0, 0);
         t.setLineSpacing(Look.dp(this, 1), 1);
         c.addView(t);
@@ -372,12 +375,55 @@ public class SaveFolderActivity extends Activity {
         check(a, then, false);
     }
 
+    /** 1.2 (GameActivity.onStart): what SaveFolder.back found, over the game. */
+    static void backNotice(Activity a, int what) {
+        boolean es = Look.es();
+        if (what == SaveFolder.BACK_OPEN)
+            Look.notice(a, es ? "LA PARTIDA ESTÁ ABIERTA EN OTRO DISPOSITIVO" : "THE SAVE IS OPEN ON ANOTHER DEVICE",
+                    es ? SaveFolder.otherDevice + " la abrió mientras el juego estaba en segundo plano. Juega en un dispositivo a la vez: "
+                         + "si guardas aquí y allá, se perderá una de las dos partidas."
+                       : SaveFolder.otherDevice + " opened it while the game was in the background. Play on one device at a time: if you "
+                         + "save here and there, one of the two saves will be lost.",
+                    new Look.Choice(es ? "Entendido" : "OK", true, null));
+        else if (what == SaveFolder.BACK_CHANGED)
+            Look.notice(a, es ? "LA PARTIDA CAMBIÓ EN OTRO DISPOSITIVO" : "THE SAVE CHANGED ON ANOTHER DEVICE",
+                    es ? "Mientras el juego estaba en segundo plano, otro dispositivo guardó la partida. Si guardas aquí, la pisarás: sal "
+                         + "del juego sin guardar y ábrelo de nuevo para seguir con la nueva."
+                       : "While the game was in the background, another device saved. If you save here you will overwrite that save: "
+                         + "quit without saving and open the game again to go on with the new one.",
+                    new Look.Choice(es ? "Entendido" : "OK", true, null));
+    }
+
     private static void check(Activity a, Runnable then, boolean ignoreInUse) {
         boolean es = Look.es();
         SaveFolder.Problem p = SaveFolder.check(a, ignoreInUse);
         if (p == null) {
+            // (1.2) before this device marks it: the save came from another device (a short notice over the game), and the
+            // sync app's copies of the save's folders (told once each, never deleted)
+            if (SaveFolder.updatedElsewhere(a)) {
+                SaveFolder.Info i = SaveFolder.describe(SaveFolder.chosen(a));
+                SaveFolder.inGame(a, "Save updated from another device (saved " + SaveFolder.when(i.time) + ").",
+                        "Partida actualizada desde otro dispositivo (guardada el " + SaveFolder.when(i.time) + ").");
+                android.util.Log.i("MH4U", "save folder: the save was updated from another device");
+            }
+            List<File> copies = SaveFolder.newSyncCopies(a);
             SaveFolder.started(a);
-            then.run();
+            SaveFolder.remember(a);
+            if (copies.isEmpty()) {
+                then.run();
+                return;
+            }
+            StringBuilder names = new StringBuilder();
+            String root = SaveFolder.chosen(a).getParent();
+            for (int k = 0; k < copies.size() && k < 5; k++)
+                names.append("\n• ").append(copies.get(k).getAbsolutePath().substring(root == null ? 0 : root.length() + 1));
+            if (copies.size() > 5) names.append("\n• ...");
+            Look.notice(a, es ? "COPIAS DE LA APP DE SINCRONIZACIÓN" : "THE SYNC APP'S COPIES",
+                    (es ? "Tu app de sincronización dejó copias de conflicto en la carpeta de partidas:" : "Your sync app left conflict copies in the save folder:")
+                    + names + "\n\n"
+                    + (es ? "No se borró nada: el juego sigue con la partida de siempre. Si alguna copia es la buena, revísala con tu app de sincronización."
+                          : "Nothing was deleted: the game goes on with the save as it is. If a copy is the right one, look at it with your sync app."),
+                    new Look.Choice(es ? "Continuar" : "Continue", true, then));
             return;
         }
         Runnable again = () -> check(a, then, ignoreInUse);

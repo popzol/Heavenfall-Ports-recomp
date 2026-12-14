@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <mutex>
 #include <string>
@@ -559,6 +560,14 @@ const char* FailureText(const char* stage) {
                  "La herramienta falló al crear el código. Vuelve a intentarlo: sigue desde donde quedó. Si tu antivirus "
                  "borró zig.exe, permite la carpeta builder de MH4U Heavenfall PC. Si vuelve a fallar, comparte builder_log.txt (junto a "
                  "MH4UHeavenfallPC.exe).");
+    if (s == "wine")  // (pc_builder.cpp: Zig can't find its own program under Wine)
+        return T("Zig, the builder's compiler, can't run here: under Proton or Wine (a Steam Deck) it can't find its own "
+                 "program. Make the game code on a Windows PC (this program, Build the game code) or on a phone (the Android "
+                 "app), then copy the code library and its .id file into the game folder here.",
+                 "Zig, el compilador del creador, no puede correr aquí: con Proton o Wine (una Steam Deck) no encuentra su "
+                 "propio programa. Crea el código del juego en una PC con Windows (este programa, Crear el código del juego) "
+                 "o en un teléfono (la app de Android), y copia la librería de código y su archivo .id a la carpeta del juego "
+                 "de aquí.");
     if (s == "install")
         return T("The game code couldn't be put in the game folder. Close the game if it is open in another window, check "
                  "the space and the access to the folder, and try again.",
@@ -1204,6 +1213,17 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
     return result;
 }
 
+// (1.2) pc_work_screen's work, while pc_message_screen shows it (the in-app update's download: pc_updates.cpp)
+const std::function<bool(std::string*, float*)>* g_work = nullptr;
+
+int pc_work_screen(const std::string& title, const std::string& text, const std::function<bool(std::string*, float*)>& poll,
+                   const std::vector<std::string>& pair, bool es, const char* shot) {
+    g_work = &poll;
+    const int answer = pc_message_screen(title, text, {}, pair, es, shot);
+    g_work = nullptr;
+    return answer;
+}
+
 int pc_message_screen(const std::string& title, const std::string& text, const std::vector<std::string>& wide,
                       const std::vector<std::string>& pair, bool es, const char* shot) {
     g_es = es;
@@ -1258,6 +1278,9 @@ int pc_message_screen(const std::string& title, const std::string& text, const s
         ImGui_ImplSDLRenderer3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
+        std::string work_line;  // (pc_work_screen: the work under the text, until it is over)
+        float work_fill = -1;
+        if (g_work != nullptr && !(*g_work)(&work_line, &work_fill)) answer = -2, running = false;
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(vp->Pos);
         ImGui::SetNextWindowSize(vp->Size);
@@ -1273,12 +1296,13 @@ int pc_message_screen(const std::string& title, const std::string& text, const s
                           GREEN_RULE);
         dl->AddText(ImVec2(vp->Pos.x + pad, vp->Pos.y + (band - fsz) * .5f), GOLD, title.c_str());
         // the buttons from the bottom: the pair side by side last, each wide one on a row of its own above it
-        const float bh = fsz * 2.2f, gap = pad * .5f;
+        const float bh = fsz * 2.2f, gap = pad * .5f, work_h = g_work != nullptr ? fsz * 2.6f : 0;
         const int rows = static_cast<int>(wide.size()) + (pair.empty() ? 0 : 1);
         const float top_buttons = vp->Size.y - pad - rows * bh - (rows - 1) * gap;
         if (frame == 2) {  // (the window as tall as its text and buttons need, 300 to 820 points, centred again)
             const float text_h = ImGui::CalcTextSize(text.c_str(), nullptr, false, w - st.WindowPadding.x * 2).y;
-            const float want = band + pad + text_h + st.WindowPadding.y * 2 + gap + rows * bh + (rows - 1) * gap + pad;
+            // (a line to spare: a text just over the lowest height got a scroll bar for its last line)
+            const float want = band + pad + text_h + st.WindowPadding.y * 2 + gap + work_h + rows * bh + (rows - 1) * gap + pad + fsz;
             int ww = 0, wh = 0, pw = 0, ph = 0;
             SDL_GetWindowSize(win, &ww, &wh);
             SDL_GetWindowSizeInPixels(win, &pw, &ph);
@@ -1291,11 +1315,20 @@ int pc_message_screen(const std::string& title, const std::string& text, const s
             }
         }
         ImGui::SetCursorPos(ImVec2(pad, band + pad));
-        ImGui::BeginChild("##text", ImVec2(w, top_buttons - gap - band - pad), ImGuiChildFlags_AlwaysUseWindowPadding);
+        ImGui::BeginChild("##text", ImVec2(w, top_buttons - gap - band - pad - work_h), ImGuiChildFlags_AlwaysUseWindowPadding);
         ImGui::PushTextWrapPos(0);
         Wrapped(text, TEXT);
         ImGui::PopTextWrapPos();
         ImGui::EndChild();
+        if (g_work != nullptr) {  // (the bar and its line, between the text and the buttons)
+            const float r = fsz * .35f, x0 = vp->Pos.x + pad, y0 = vp->Pos.y + top_buttons - gap - work_h + fsz * .4f;
+            const ImVec2 a(x0, y0), b(x0 + w, y0 + 2 * r);
+            dl->AddRectFilled(a, b, PLATE, r);
+            if (work_fill > 0) dl->AddRectFilled(a, ImVec2(x0 + std::max(2 * r, w * std::min(work_fill, 1.f)), b.y), GOLD, r);
+            dl->AddRect(a, b, GOLD, r, std::max(1.f, scale));  // (its thickness: Dear ImGui 1.92.8 has it before the flags)
+            const ImVec2 ts = ImGui::CalcTextSize(work_line.c_str());
+            dl->AddText(ImVec2(x0 + (w - ts.x) * .5f, b.y + fsz * .35f), DIM, work_line.c_str());
+        }
         float y = top_buttons;
         for (size_t i = 0; i < wide.size(); i++, y += bh + gap) {
             ImGui::SetCursorPos(ImVec2(pad, y));

@@ -300,10 +300,15 @@ void SDLCALL AskOnMain(void* ud) {
     if (!SDL_ShowMessageBox(&m, &a->answer)) a->answer = -1;
 }
 // A question with buttons (the first one the default, the last one Esc's), on the main thread; the button chosen, -1 none.
-// MH4U_TEST_ANSWER=<n> (a test) answers every question with button n, unasked
+// MH4U_TEST_ANSWER=<n> (a test) answers every question with button n, unasked; <n>;<m>;... one answer for each question
+// in turn (the last one for every question after it)
 int Ask(const std::string& title, const std::string& text, const std::vector<std::string>& buttons) {
     Log("asked: " + title + ": " + OneLine(text));
-    if (const std::string forced = TestEnv("MH4U_TEST_ANSWER"); !forced.empty()) {
+    if (std::string forced = TestEnv("MH4U_TEST_ANSWER"); !forced.empty()) {
+        if (const size_t cut = forced.find(';'); cut != std::string::npos) {
+            SetEnvironmentVariableA("MH4U_TEST_ANSWER", forced.c_str() + cut + 1);
+            forced.resize(cut);
+        }
         const int n = SDL_atoi(forced.c_str());
         Log("answered by MH4U_TEST_ANSWER: " + std::to_string(n));
         return n < static_cast<int>(buttons.size()) ? n : static_cast<int>(buttons.size()) - 1;
@@ -341,6 +346,44 @@ void SDLCALL Picked(void* ud, const char* const* list, int) {
     const std::string picked = list[0];
     Log("picked: " + picked);
     std::thread([d, picked] { d->then(picked); }).detach();
+}
+// (1.1, A9) Several files at once (Button images: a set of pictures to share), each given to `each` one after the other
+// on one thread, then `done` with how many went well of how many. MH4U_TEST_PICK (a test): the files, ';' between them
+struct DialogMany {
+    std::function<bool(const std::string&)> each;
+    std::function<void(int, int)> done;
+};
+void SDLCALL PickedMany(void* ud, const char* const* list, int) {
+    std::shared_ptr<DialogMany> d(static_cast<DialogMany*>(ud));
+    if (list == nullptr || list[0] == nullptr) return;  // (cancelled, or the dialog failed)
+    std::vector<std::string> picked;
+    for (int i = 0; list[i]; i++) picked.push_back(list[i]);
+    Log("picked: " + std::to_string(picked.size()) + " files");
+    std::thread([d, picked] {
+        int ok = 0;
+        for (const std::string& p : picked) ok += d->each(p) ? 1 : 0;
+        d->done(ok, (int)picked.size());
+    }).detach();
+}
+void PickFiles(const SDL_DialogFileFilter* filters, int n, std::function<bool(const std::string&)> each,
+               std::function<void(int, int)> done) {
+    auto* d = new DialogMany{std::move(each), std::move(done)};
+    const std::string forced = TestEnv("MH4U_TEST_PICK");
+    if (!forced.empty()) {
+        SetEnvironmentVariableA("MH4U_TEST_PICK", nullptr);
+        std::vector<std::string> files;
+        for (size_t at = 0, end; at <= forced.size(); at = end + 1) {
+            end = forced.find(';', at);
+            if (end == std::string::npos) end = forced.size();
+            if (end > at) files.push_back(forced.substr(at, end - at));
+        }
+        std::vector<const char*> list;
+        for (const std::string& f : files) list.push_back(f.c_str());
+        list.push_back(nullptr);
+        PickedMany(d, list.data(), 0);
+        return;
+    }
+    SDL_ShowOpenFileDialog(PickedMany, d, GameWindow(), filters, n, nullptr, true);
 }
 bool TestPick(Dialog* d) {
     std::string forced = TestEnv("MH4U_TEST_PICK");
@@ -614,8 +657,17 @@ void ImportMod(const std::string& picked, bool folder) {
 struct SaveInfo {
     bool valid = false;
     int hunters = 0;
+    uint64_t size = 0;  // (1.2: every file of its title folders and extra data)
+    std::string names;  // (1.2: the hunters' names where they read as plain text; none in MH4U's ciphered slots)
     fs::file_time_type time = fs::file_time_type::min();
 };
+uint64_t TreeSize(const fs::path& p) {
+    if (IsFile(p)) return SizeOf(p);
+    uint64_t n = 0;
+    for (const fs::path& f : Kids(p, false)) n += SizeOf(f);
+    for (const fs::path& d : Kids(p, true)) n += TreeSize(d);
+    return n;
+}
 SaveInfo DescribeSave(const fs::path& root) {
     SaveInfo i;
     for (const char* t : TITLES) {
@@ -625,8 +677,15 @@ SaveInfo DescribeSave(const fs::path& root) {
         i.time = std::max(i.time, TimeOf(d / "system"));
         for (int u = 1; u <= 3; u++)
             if (const fs::path f = d / ("user" + std::to_string(u)); SizeOf(f) > 0) i.hunters++, i.time = std::max(i.time, TimeOf(f));
+        i.size += TreeSize(d) + SizeOf(MetaFile(root, t)) + TreeSize(ExtDir(root, t));
     }
     return i;
+}
+std::string SizeText(uint64_t b) {
+    char s[32];
+    if (b >= (1u << 20)) std::snprintf(s, sizeof s, "%.1f MB", b / 1048576.0);
+    else std::snprintf(s, sizeof s, "%llu KB", static_cast<unsigned long long>(std::max<uint64_t>(1, (b + 1023) / 1024)));
+    return s;
 }
 std::string When(fs::file_time_type t) {
     if (t == fs::file_time_type::min()) return "?";
@@ -641,9 +700,41 @@ std::string When(fs::file_time_type t) {
 }
 std::string SaveLine(const SaveInfo& i, bool es) {
     if (!i.valid) return es ? "sin partida" : "no save";
-    const std::string who = es ? (i.hunters == 1 ? "1 cazador" : std::to_string(i.hunters) + " cazadores")
-                               : (i.hunters == 1 ? "1 hunter" : std::to_string(i.hunters) + " hunters");
-    return who + (es ? " · guardada el " : " · saved ") + When(i.time);
+    const std::string who = !i.names.empty() ? i.names
+                            : es ? (i.hunters == 1 ? "1 cazador" : std::to_string(i.hunters) + " cazadores")
+                                 : (i.hunters == 1 ? "1 hunter" : std::to_string(i.hunters) + " hunters");
+    return who + (es ? " · guardada el " : " · saved ") + When(i.time) + " · " + SizeText(i.size);
+}
+// ---- 1.2: a file's CRC-32 (the copy checked, and the save's fingerprint)
+uint32_t Crc32(const fs::path& p) {
+    static uint32_t table[256];
+    static const bool made = [] {
+        for (uint32_t n = 0; n < 256; n++) {
+            uint32_t c = n;
+            for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            table[n] = c;
+        }
+        return true;
+    }();
+    (void)made;
+    std::ifstream in(p, std::ios::binary);
+    uint32_t c = 0xFFFFFFFFu;
+    std::vector<char> buf(1 << 16);
+    while (in) {
+        in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+        for (std::streamsize i = 0; i < in.gcount(); i++) c = table[(c ^ static_cast<unsigned char>(buf[i])) & 0xFF] ^ (c >> 8);
+    }
+    return c ^ 0xFFFFFFFFu;
+}
+// Every file of `from`'s tree is in `to`, the same bytes; throws Fail
+void SameTree(const fs::path& from, const fs::path& to) {
+    if (IsDir(from)) {
+        for (const fs::path& f : Kids(from, false))
+            if (Name(f)[0] != '.') SameTree(f, to / f.filename());
+        for (const fs::path& d : Kids(from, true)) SameTree(d, to / d.filename());
+        return;
+    }
+    if (!IsFile(to) || SizeOf(from) != SizeOf(to) || Crc32(from) != Crc32(to)) throw Fail{"unwritable", "the copy of " + U(from) + " differs"};
 }
 // A copy of the save of root in save_backups/<date>-<what>/<title>/{data, extdata, 00000001.metadata}
 fs::path Backup(const fs::path& root, const std::string& what) {
@@ -694,6 +785,12 @@ void CopySave(const fs::path& from, const fs::path& to) {
     }
     DeleteTree(incoming);
     DeleteTree(old);
+    // (1.2) checked: every file of the save is there with the same bytes
+    for (const std::string& t : titles) {
+        SameTree(DataDir(from, t), DataDir(to, t));
+        if (IsFile(MetaFile(from, t))) SameTree(MetaFile(from, t), MetaFile(to, t));
+        if (IsDir(ExtDir(from, t))) SameTree(ExtDir(from, t), ExtDir(to, t));
+    }
 }
 
 // ---- Import save: what a folder holds
@@ -1140,6 +1237,7 @@ void ExportSave(const std::string& picked) {
 }
 
 // Save folder (SaveFolderActivity): a change waits in save_folder_pending.txt and is applied before the game starts again
+// (heavenfall B487: saves stay strictly isolated from upstream khorne-ports / %APPDATA%\MH4U)
 void SaveFolderChosen(const std::string& picked) {
     const bool es = Spanish();
     const std::string title = es ? "CARPETA DE PARTIDAS" : "SAVE FOLDER", ok = es ? "Entendido" : "OK";
@@ -1231,7 +1329,10 @@ std::string ApplySaveFolder() {
             if (Lower(U(to)) != Lower(U(from))) {
                 if (!keep_folder || !there.valid) {
                     if (there.valid) Backup(to, "folder");
-                    if (here.valid) CopySave(from, to);
+                    if (here.valid) {
+                        CopySave(from, to);     // (copied and checked: CopySave)
+                        Backup(from, "moved");  // (1.2: a copy of it kept too; only then the folder is used)
+                    }
                 } else if (here.valid) {
                     Backup(from, "device");
                 }
@@ -1956,19 +2057,27 @@ std::string PictureToPng(const fs::path& from, const fs::path& to, bool es) {
     if (SUCCEEDED(init)) CoUninitialize();
     return error;
 }
-void ImportPicture(const std::string& picked) {
-    const bool es = Spanish();
+// One picture copied as PNG into the images folder; "" or why not. (1.1, A9) What was copied is listed in the folder's
+// .batch: named after a button (attack.png, bow-fire.png), it goes on it by itself (touch.cpp pictures_batch_poll)
+std::string CopyPicture(const std::string& picked, std::string* name_out) {
     const fs::path dir = ImagesDir();
     std::error_code ec;
     fs::create_directories(dir, ec);
     const std::string name = PictureName(Name(P(picked)));
-    const std::string error = PictureToPng(P(picked), dir / P(name), es);
-    if (error.empty()) {
-        Log("picture: " + U(dir / P(name)));
+    const std::string error = PictureToPng(P(picked), dir / P(name), Spanish());
+    if (!error.empty()) return error;
+    Log("picture: " + U(dir / P(name)));
+    if (FILE* f = _wfopen((dir / L".batch").c_str(), L"ab")) std::fprintf(f, "%s\n", name.c_str()), std::fclose(f);
+    if (name_out) *name_out = name;
+    return "";
+}
+void ImportPicture(const std::string& picked) {
+    std::string name;
+    const std::string error = CopyPicture(picked, &name);
+    if (error.empty())
         Notice("Done: " + name + ". Pick it in the layout editor with Picture.", "Listo: " + name + ". Elígela en el editor con Imagen.");
-    } else {
+    else
         Notice("It couldn't be done: " + error, "No se pudo: " + error);
-    }
 }
 // (1.0.2) Controls > Control profiles > Export: the .zip touch.cpp made in profile_export/ (touch_profile_export_app: the
 // profile, its pictures and its combined buttons) copied into the folder the player picks, as Android's ProfileZipActivity
@@ -2050,9 +2159,21 @@ bool pc_files_action(const std::string& m) {
         PickFile(zip, 1, [](const std::string& p) { ImportMod(p, false); });
         return true;
     }
-    if (m == "importPictures") {  // (Button images, the layout editor's Add pictures: one picture at a time, as Android's)
+    if (m == "importPictures") {  // (Button images, the layout editor's Add pictures: one or many at once, 1.1 A9)
         static const SDL_DialogFileFilter pics[] = {{"Pictures", "png;jpg;jpeg;webp;bmp;gif"}, {"All files", "*"}};
-        PickFile(pics, 2, ImportPicture);
+        auto last = std::make_shared<std::string>(), why = std::make_shared<std::string>();
+        PickFiles(pics, 2, [last, why](const std::string& p) {
+            std::string name;
+            const std::string error = CopyPicture(p, &name);
+            if (error.empty()) *last = name;
+            else *why = Name(P(p)) + ": " + error;
+            return error.empty();
+        }, [last, why](int ok, int all) {
+            if (!why->empty()) Notice("It couldn't be done: " + *why, "No se pudo: " + *why);
+            else if (all > 1) Notice("Done: " + std::to_string(ok) + " pictures. Those named after a button are already on it.",
+                                     "Listo: " + std::to_string(ok) + " imágenes. Las que tienen el nombre de un botón ya están en él.");
+            else Notice("Done: " + *last + ". Pick it in the layout editor with Picture.", "Listo: " + *last + ". Elígela en el editor con Imagen.");
+        });
         return true;
     }
     if (m == "exportProfile") {  // (1.0.2: a control profile's .zip, into a folder the player picks)

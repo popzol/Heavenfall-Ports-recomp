@@ -120,3 +120,8 @@ int pc_crash_screen(const std::string& why, bool spanish);
 // pair's), -1 when the window was closed. shot (a test): the screen saved to that PNG after a few frames, then -1.
 int pc_message_screen(const std::string& title, const std::string& text, const std::vector<std::string>& wide,
                       const std::vector<std::string>& pair, bool spanish, const char* shot = nullptr);
+// (1.2) The same screen with work going on under its text (the in-app update's download): poll() each frame gives the
+// line under a bar and the bar's fill (0 to 1, below 0 none), and false once the work is over (then the answer is -2);
+// the pair of buttons stays (Cancel)
+int pc_work_screen(const std::string& title, const std::string& text, const std::function<bool(std::string*, float*)>& poll,
+                   const std::vector<std::string>& pair, bool spanish, const char* shot = nullptr);

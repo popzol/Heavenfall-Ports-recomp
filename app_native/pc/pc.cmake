@@ -28,7 +28,8 @@ set(MH4U_SHARED_SRC controls.cpp padmap.cpp ui.cpp touch.cpp town.cpp third_part
     app_live.cpp first_run.cpp chat_app.cpp cache_clear.cpp verify_files.cpp diag.cpp hunt_numbers.cpp hunt_bars.cpp
     quick_items.cpp)
 # (1.0.2: the Upscale filter's FSR 1, the Smithy's weapon tree, a control profile's .zip written for Export)
-list(APPEND MH4U_SHARED_SRC fsr1.cpp weapon_tree_ui.cpp weapon_tree_panel.cpp zipw.c)
+list(APPEND MH4U_SHARED_SRC fsr1.cpp vignette.cpp weapon_tree_ui.cpp weapon_tree_panel.cpp item_wheel_ui.cpp item_wheel_panel.cpp zipw.c
+     profile_port.cpp)  # (1.2: another port's control profile)
 # BEGIN heavenfall: Mod Settings in the app (the settings panel uses it; it does nothing without Heavenfall's mod)
 list(APPEND MH4U_SHARED_SRC heavenfall_modset_live.cpp)
 # END heavenfall
@@ -38,8 +39,9 @@ set(MH4U_PC_SRC pc/pc_main.cpp pc/pc_launcher.cpp pc/pc_screens.cpp pc/pc_platfo
 list(APPEND MH4U_PC_SRC pc/pc_net.cpp pc/pc_net_lan.cpp pc/pc_discord.cpp)
 add_executable(MH4U WIN32 ${MH4U_SHARED_SRC} ${MH4U_PC_SRC})
 # the builder (pc_builder.cpp), the settings' files and folders (pc_files.cpp) and the .zip reader they share (unzip.c)
-# the error screen when the game crashes (pc_crash.cpp) and the update notice (pc_updates.cpp)
+# the error screen when the game crashes (pc_crash.cpp) and the program's own update (pc_updates.cpp)
 target_sources(MH4U PRIVATE pc/pc_builder.cpp pc/pc_files.cpp pc/unzip.c pc/pc_crash.cpp pc/pc_updates.cpp)
+# (heavenfall uses its own self-updater in pc_selfupdate.cpp + pc_updates.cpp; upstream pc_update.cpp and MH4U-updater are disabled)
 # the port's chat (chat/, as the Android app's: its WebSocket through WinHTTP on Windows, chat_ws_win.cpp)
 set(CHAT_SRC chat/chat.cpp chat/chat_crypto.cpp chat/chat_json.cpp chat/chat_text.cpp chat/chat_overlay.cpp
              chat/chat_ws_android.cpp chat/chat_ws_win.cpp chat/chat_ws_none.cpp chat/chat_secp256k1.c)

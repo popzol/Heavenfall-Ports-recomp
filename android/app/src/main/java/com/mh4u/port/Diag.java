@@ -127,7 +127,8 @@ final class Diag {
                 StringWriter s = new StringWriter();
                 PrintWriter w = new PrintWriter(s);
                 w.println("Java crash, " + stamp(System.currentTimeMillis()) + ", " + versionName(app) + ", process "
-                          + processName(app) + ", thread \"" + thread.getName() + "\":");
+                          + processName(app) + ", thread \"" + thread.getName() + "\""
+                          + (sensorThreadBug(thread, error) ? " (Android's controller sensor thread: only it ended, the game went on)" : "") + ":");
                 error.printStackTrace(w);
                 // BEGIN heavenfall (1.1.2): the memory then and every other thread's stack, read now (JavaCrash)
                 try {
@@ -151,8 +152,22 @@ final class Diag {
                 line(io.github.popzol.heavenfall.JavaCrash.logLine(thread.getName(), error));
             } catch (Throwable ignored) {
             }
+            // (fix1208) Android's own input device sensor thread (a controller's gyro and accelerometer, which SDL asks
+            // for) dies when a controller goes away while it looks the device up: InputDeviceSensorManager reads
+            // InputDevice.getDevice(id), null by then, and the whole game closed with it (a player's XX, a PS4 pad).
+            // That thread only feeds the controllers' motion sensors: it is let end, noted above, and the game goes on.
+            if (sensorThreadBug(thread, error)) return;
             if (previous != null) previous.uncaughtException(thread, error);
         });
+    }
+
+    /** Android's InputDeviceSensorManager on its "SensorThread" reading a device that is gone (above). */
+    static boolean sensorThreadBug(Thread thread, Throwable error) {
+        if (!(error instanceof NullPointerException) || !"SensorThread".equals(thread.getName())) return false;
+        for (StackTraceElement e : error.getStackTrace()) {
+            if (e.getClassName().endsWith("InputDeviceSensorManager")) return true;
+        }
+        return false;
     }
 
     private static void noteVersion(Context c) {
@@ -885,6 +900,8 @@ final class Diag {
                 section(out, built, newest ? "the last code build" : "an earlier code build (" + built.getName() + ")", 64 << 10, newest ? 192 << 10 : 96 << 10);
             }
             // END heavenfall
+            File cutBuild = new File(home, "builder_log_prev.txt");  // (a build the app was closed in: BuilderService)
+            if (cutBuild.isFile()) section(out, cutBuild, "the code build before, cut with the app closed", 32 << 10, 64 << 10);
             List<String> sys = systemLog(c, 300, false);
             w(out, "\n===== the system log: this app's warnings and errors (logcat, the last " + sys.size() + ") =====\n");
             for (String l : sys) w(out, l + "\n");

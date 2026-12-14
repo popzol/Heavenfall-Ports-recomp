@@ -75,8 +75,9 @@ void ReportOwnerRuleBreach(OwnerRule rule, std::string message) {
 // screen, as MHGU for Android does), and every wait returns at once.
 void Backend::Impl::DeviceLost(const char* where, VkResult result) {
     if (device_lost.exchange(true)) return;
+    const TimelineValue completed = timeline != VK_NULL_HANDLE ? timeline_completed.load() : fence_completed.load();
     const std::string text = fmt::format("{} ({}) after submission {} of {}", where, static_cast<int>(result),
-                                         fence_completed.load(), last_submitted.load());
+                                         completed, last_submitted.load());
     MH4N_LOG(Critical, "RHI", "rhi: the device is lost: {}", text);
     core::HostDeviceLost(text);
 }
@@ -88,8 +89,10 @@ TimelineValue Backend::Impl::Completed() {
         u64 value = 0;
         if (const VkResult r = vkGetSemaphoreCounterValue(device->vk, timeline, &value); r != VK_SUCCESS) {
             if (r == VK_ERROR_DEVICE_LOST) DeviceLost("the timeline's value", r);
-            return fence_completed.load();
+            return timeline_completed.load();
         }
+        TimelineValue prev = timeline_completed.load(std::memory_order_relaxed);
+        while (value > prev && !timeline_completed.compare_exchange_weak(prev, value, std::memory_order_relaxed)) {}
         return value;
     }
     std::lock_guard lock(fence_mutex);
@@ -127,6 +130,9 @@ void Backend::Impl::WaitFor(TimelineValue value) {
             DeviceLost("a wait", result);
         } else if (result != VK_SUCCESS) {
             MH4N_LOG(Error, "RHI", "rhi: vkWaitSemaphores failed with {}", static_cast<int>(result));
+        } else {
+            TimelineValue prev = timeline_completed.load(std::memory_order_relaxed);
+            while (value > prev && !timeline_completed.compare_exchange_weak(prev, value, std::memory_order_relaxed)) {}
         }
         return;
     }

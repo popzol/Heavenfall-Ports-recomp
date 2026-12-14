@@ -86,6 +86,9 @@ struct Backend::Impl : std::enable_shared_from_this<Backend::Impl> {
     // over the render area). Off on an Adreno with a Vulkan 1.1 driver (ClearLoadOpsFor, device.cpp): there such a pass
     // loads its attachments, and its depth clear is a clear command inside it.
     bool clear_load_ops = true;
+    // Every pass's render area the whole of its attachments, its viewport and scissor still its own box (WholeRenderAreaFor,
+    // device.cpp: an Adreno on a Vulkan 1.1 driver, the bloom's small passes beside each other in one target)
+    bool whole_render_area = false;
     VkPhysicalDeviceLimits limits = {};
     VkPhysicalDevice physical_device = VK_NULL_HANDLE;
 
@@ -110,6 +113,7 @@ struct Backend::Impl : std::enable_shared_from_this<Backend::Impl> {
     std::deque<PendingFence> pending_fences;
     std::vector<std::unique_ptr<::plume::RenderCommandFence>> free_fences;
     std::atomic<TimelineValue> fence_completed{0};
+    std::atomic<TimelineValue> timeline_completed{0};
     // VK_ERROR_DEVICE_LOST was seen (DeviceLost, submit.cpp): the waits return at once from then on
     std::atomic<bool> device_lost{false};
     void DeviceLost(const char* where, VkResult result);

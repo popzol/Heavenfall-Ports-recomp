@@ -46,6 +46,11 @@ final class Notices {
         return true;
     }
 
+    /** Upstream's UpdateActivity result hook: disabled in Heavenfall (Heavenfall has its own updater). */
+    static boolean onResult(int request) {
+        return false;
+    }
+
     /** Before the game starts: nothing is due, so `then` runs at once. */
     static void beforeGame(Activity a, Runnable then) {
         then.run();

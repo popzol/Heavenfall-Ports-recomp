@@ -24,6 +24,7 @@
 #include "hooks.h"
 #include "mh4n/clock.h"
 #include "mh4n/cpu.h"
+#include "mh4n/kernel.h"
 #include "mh4n/local_wireless.h"
 #include "mh4n/log.h"
 #include "mh4n/options.h"
@@ -530,6 +531,21 @@ std::string NativePlatform::BackUpSave(const std::string& what, std::string* err
     return fs::BackUpGameSave(*fs::GetFsState(manager->Context()), what, error);
 }
 
+bool NativePlatform::Deterministic() {
+    return runtime_.GetOptions().Has("--deterministic");
+}
+
+bool NativePlatform::GuestThreadId(std::uint32_t handle, std::uint32_t* id) {
+    // as kernel/svc.cpp's GetThreadId: the calling thread for the current-thread handle, else the process's table
+    Kernel& kernel = runtime_.GetKernel();
+    const Object* object = handle == kHandleCurrentThread
+                               ? static_cast<const Object*>(kernel.CurrentThread())
+                               : kernel.CurrentProcess()->handle_table.PeekGeneric(handle);
+    if (object == nullptr || object->GetHandleType() != Thread::kHandleType) return false;
+    *id = static_cast<const Thread*>(object)->thread_id;
+    return true;
+}
+
 std::uint32_t NativePlatform::TopScreenRows() const {
     std::lock_guard lock(mutex_);
     return top_rows_;
@@ -801,9 +817,15 @@ void StartedStep(Runtime& runtime) {
                      "addresses: taken from the port's copy of the {} map (config/shifts):{}", from_map.size(),
                      library->GameVersion(), list);
         }
-        for (const u32 address : missing) {
-            MH4N_LOG(Warning, kLog, "the code library has no address for the port's 0x{:08X} (config/port_addresses.txt): "
-                     "USA v1.3.0's is used", address);
+        // (fix1208) one line, not one per address, as the MH3U and MHXX ports' runtimes (their libraries have none of
+        // MH4U's: 75 lines a session there); the port's code reads none of those unknown ones (GameAddr::Known)
+        if (!missing.empty()) {
+            std::string list;
+            for (size_t i = 0; i < missing.size() && i < 8; ++i) list += fmt::format(" 0x{:08X}", missing[i]);
+            if (missing.size() > 8) list += fmt::format(" (+{} more)", missing.size() - 8);
+            MH4N_LOG(Warning, kLog, "the code library has no address for {} of the port's addresses "
+                     "(config/port_addresses.txt; each keeps its MH4U USA v1.3.0 value, GameAddr::Known false):{}",
+                     missing.size(), list);
         }
         InstallHooks(library->Info());
     }

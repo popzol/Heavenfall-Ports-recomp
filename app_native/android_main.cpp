@@ -9,7 +9,7 @@
 //   code=<the game's code library, built on the player's PC>
 //   user=<the user folder: saves, extdata, mh4u.ini>
 // save_folder.txt beside it (Settings -> Save folder, SaveFolder.java): the folder that holds the save's sdmc/, given to
-// the runtime as --saves; there .mh4u-in-use says the save is open here (kept fresh, removed at a clean exit). Only
+// the runtime as --saves; there .mh4u-in-use says the save is open here (kept fresh, closed at a clean exit). Only
 // with the app's own user folder: a test run's launch.txt with a user folder of its own never plays with that save.
 // The library is copied into the app's internal storage first: Android runs no code from shared storage.
 // BEGIN heavenfall: in Heavenfall nothing is copied: the launcher builds the library into the internal storage and only
@@ -48,6 +48,7 @@
 
 #include "hooks.h"
 #include "app_jni.h"
+#include "app_palette.h"
 #include "app_live.h"
 #include "app_settings.h"
 #include "app_version.h"
@@ -62,6 +63,7 @@
 #include "first_run.h"
 #include "frame_gen.h"
 #include "fsr1.h"
+#include "vignette.h"
 #include "game_options.h"
 #include "gpu_driver.h"
 #include "perf_hint.h"
@@ -91,6 +93,7 @@
 #include "mh4n/rooms.h"
 #include "mh4n/runtime.h"
 
+extern std::atomic<uint64_t> g_pictures_presented;  // (perfstats.cpp, fix1208: the game's pictures the window presented)
 namespace {
 
 using mh4n::s16;
@@ -404,24 +407,45 @@ std::string FirstLine(const std::string& path) {
 
 // The save folder's in-use mark (SaveFolder.java's MARKER): this device has the game open with that save. Written at
 // the start (by the start gate, SaveFolder.started, and here at the first tick: every start marks it, whatever opened the
-// game), again every 5 minutes, removed at a clean exit; another device's start warns while it is younger than 15.
+// game), again every 5 minutes, closed (closed=) at a clean exit; another device's start warns while it is younger than 15.
 struct SaveFolderMark {
+    static const char* MarkName() { return "/.mh4u-in-use"; }
+    static const char* MarkFile() { return "/mh4u-in-use.txt"; }  // (1.2: the same, visible: Autosync's default leaves hidden files out)
     std::string folder, id, name;
     u64 next_ms = 0;
     void Write() {
         if (folder.empty() || id.empty()) return;
-        std::ofstream out(folder + "/.mh4u-in-use", std::ios::trunc);
-        out << "id=" << id << "\nname=" << name << "\ntime=" << static_cast<long long>(std::time(nullptr)) << "\n";
+        for (const char* n : {MarkFile(), MarkName()}) {
+            std::ofstream out(folder + n, std::ios::trunc);
+            out << "id=" << id << "\nname=" << name << "\ntime=" << static_cast<long long>(std::time(nullptr)) << "\n";
+        }
     }
+    // (1.2) closed= (as new as its time= or newer): the mark rewritten at a clean exit (Remove) or for the background
+    // (SaveFolder.unmark): nobody has the game open there; an open mark is there and not closed
+    static bool Closed(std::map<std::string, std::string> m) {
+        const long long c = std::atoll(m["closed"].c_str());
+        return c > 0 && c >= std::atoll(m["time"].c_str());
+    }
+    bool Open(const char* n) const { return FileExists(folder + n) && !Closed(ReadKeyValues(folder + n)); }
     void Tick(u64 now_ms) {
         if (folder.empty() || (next_ms != 0 && now_ms < next_ms)) return;
-        Write();
+        // (1.2) renewed only while it is there: in the background the app takes it out (SaveFolder.away), so a phone
+        // closed from there leaves none, and puts it back when the game is back (SaveFolder.back)
+        if (next_ms == 0 || Open(MarkFile()) || Open(MarkName())) Write();
         next_ms = now_ms + 5 * 60 * 1000;
     }
     void Remove() {
         if (folder.empty() || id.empty()) return;
-        auto kv = ReadKeyValues(folder + "/.mh4u-in-use");
-        if (kv["id"] == id) std::remove((folder + "/.mh4u-in-use").c_str());
+        // (1.2) the visible one rewritten with closed=, not taken out: a sync app (Autosync) uploads a change at once
+        // but a removal only at its next run, and meanwhile the other devices read the old mark as open; 1.1's taken out
+        const std::string v = folder + MarkFile(), h = folder + MarkName();
+        auto m = ReadKeyValues(v);
+        if (m["id"] == id && !Closed(m)) {
+            const long long now = static_cast<long long>(std::time(nullptr));
+            std::ofstream out(v, std::ios::trunc);
+            out << "id=" << id << "\nname=" << name << "\ntime=" << now << "\nclosed=" << now << "\n";
+        }
+        if (ReadKeyValues(h)["id"] == id) std::remove(h.c_str());
     }
 };
 
@@ -606,7 +630,7 @@ Layout ComputeLayout(int w, int h, u32 top_w, u32 top_h, u32 bot_w, u32 bot_h, b
 void ApplyFsr1() {
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
-    fsr1_set(!strcasecmp(app_setting("Graphics", "Upscale", "smooth").c_str(), "fsr1") && !ps1,
+    fsr1_set(ps1 ? UPSCALE_OFF : fsr1_mode_of(app_setting("Graphics", "Upscale", "smooth").c_str()),  // (v11: SGSR 1 too)
              std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100) / 100.0f);
 }
 
@@ -719,6 +743,12 @@ int main(int argc, char* argv[]) {
         auto device = ReadKeyValues(ext + "/device.txt");
         mark = SaveFolderMark{save_folder, device["id"], device["name"]};
         Logf("the save folder: %s%s", save_folder.c_str(), FileExists(save_folder + "/sdmc") ? "" : " (its sdmc folder is not there now)");
+    }
+    // (1.2) a notice the start gate left for the game's first pictures (SaveFolder.inGame: the save came from another device)
+    if (auto notice = ReadKeyValues(ext + "/start_notice.txt"); !notice["en"].empty()) {
+        std::remove((ext + "/start_notice.txt").c_str());
+        Logf("start notice: %s", notice["en"].c_str());
+        settings_panel_notice(notice["en"], notice["es"].empty() ? notice["en"] : notice["es"], 8);
     }
     // settings=<folder>: the app's own options (mh4u-app.ini) of this run, a test run's (the player's are in the external
     // files folder)
@@ -976,9 +1006,12 @@ int main(int argc, char* argv[]) {
         app_colour(&colour);
         shared_screens_set_colour(colour);
         shared_screens_set_ps1(app_setting_bool("Graphics", "Ps1Filter", false),  // (PS1 style, 1.0.1.1: off as it comes)
-                               app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK);
+                               app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK ||
+                                   app_setting("Graphics", "Upscale", "smooth") == "sharp");  // (v11: Sharp pixels)
         ApplyFsr1();  // (1.0.2: FSR 1 on the top screen, off as it comes)
         shared_screens_set_fast_top(app_setting_bool("Graphics", "FastTopScreen", false));  // (1.0.2: off as it comes)
+        vignette_set(app_setting_int("Colour", "Vignette", 0));  // (v11: off as it comes, vignette.h)
+        perf_hint_set_heat_limit(app_heat_limit());  // (v11, 1.2: the Heat limit, normal as it comes)
     }
 
     std::string problem;
@@ -1036,7 +1069,7 @@ int main(int argc, char* argv[]) {
                     args.push_back(std::to_string(std::clamp(std::atoi(value.c_str()), 0, 100)));
                 }
                 if (section == "Graphics" && key == "RenderScale") {  // the 3D resolution: % of the phone's, 0 the 3DS's
-                    render_percent = std::clamp(std::atoi(value.c_str()), 0, 100);
+                    render_percent = std::clamp(std::atoi(value.c_str()), 0, kRenderScaleMax);
                 }
                 if (section == "Graphics" && key == "RenderThread") {  // the renderer on a thread of its own (on|off)
                     render_thread = value == "off" ? "off" : "on";
@@ -1059,10 +1092,13 @@ int main(int argc, char* argv[]) {
                 std::fprintf(stderr, "[Info] App: 3D resolution %d %% of %dx%d (whole times): %s the 3DS's\n", render_percent,
                              screen_w, screen_h, mh4n::RenderScaleText(asked).c_str());
             if (adreno_fix_applies()) {
-                std::fprintf(stderr, "[Info] App: Adreno fix %s: %s on a Vulkan %u.%u.%u driver%s\n",
+                std::fprintf(stderr, "[Info] App: Adreno fix %s: %s on a Vulkan %u.%u.%u driver (V@%04d)%s\n",
                              app_adreno_fix() ? "auto" : "off", first_run_gpu_name().c_str(), (api >> 22) & 0x7Fu,
-                             (api >> 12) & 0x3FFu, api & 0xFFFu,
+                             (api >> 12) & 0x3FFu, api & 0xFFFu, first_run_qualcomm_driver(),
                              scale != asked ? ": drawn at 3x at least (it misdraws below 720 lines)" : "");
+            } else if (first_run_gpu_name().find("610") != std::string::npos && first_run_qualcomm_driver() >= 600) {
+                std::fprintf(stderr, "[Info] App: Adreno fix: %s on its driver V@%04d: no 3x floor (its lost devices came on V@0502)\n",
+                             first_run_gpu_name().c_str(), first_run_qualcomm_driver());
             }
             if (adreno_fix_scale(asked, app_adreno_fix()) != scale) {
                 std::fprintf(stderr, "[Info] App: 3D resolution: drawn at %s, the most this GPU can (its images go up to %u "
@@ -1118,6 +1154,31 @@ int main(int argc, char* argv[]) {
             Logf("PowerVR: %s", how);
             // (in log.txt too: what a shared log has to show, 4u-native #31)
             std::fprintf(stderr, "[Info] App: PowerVR (%s): %s\n", first_run_gpu_name().c_str(), how);
+            // A PowerVR GM9446 (Helio P90, P95) played on with the screen black: no Vulkan error, the renderer drawing and
+            // the shared buffers made and shown, with nothing on them (Discord: an Oppo Reno4 F on driver 1.13@5776728 and
+            // an Oppo Reno 3, MH4U 1.0 and 1.0.1). It gets the screens as pixels read back and uploaded, as every phone did
+            // before the shared buffers (the renderer asks WantsSharedPictures later, when it starts).
+            // MH4U_PRESENT_CPU=0: the shared buffers there too (a test aid; =1 the pixels on any GPU).
+            const char* cpu = std::getenv("MH4U_PRESENT_CPU");
+            if (g_want_shared && first_run_gpu_name().find("GM9446") != std::string::npos && !(cpu != nullptr && *cpu == '0')) {
+                g_want_shared = false;
+                Logf("screens: pixels read back and uploaded (a PowerVR GM9446: its shared buffers showed black)");
+                std::fprintf(stderr, "[Info] App: screens: pixels read back and uploaded (%s: its shared buffers showed black)\n",
+                             first_run_gpu_name().c_str());
+            }
+        }
+        // A Huawei Maleoon's compiler closed the game while three workers built pipelines at once (a Maleoon 910 on driver
+        // B236: a SIGSEGV in libbishenggpucompiler at 0:46 and at 3:44 into two sessions; Discord, MH4U 1.0.2.5): the saved
+        // list on one worker, and every driver compile, the renderer's own too, one at a time (mh4n's OneCompileAtATime
+        // takes a Maleoon as well). MH4U_MALEOON_WORKERS=<n>: n workers there (a test aid; launch.txt's env=).
+        if (first_run_gpu_name().find("Maleoon") != std::string::npos) {
+            const char* w = std::getenv("MH4U_MALEOON_WORKERS");
+            const std::string workers = w != nullptr && std::atoi(w) > 0 ? std::to_string(std::atoi(w)) : "1";
+            args.push_back("--pipeline-workers");
+            args.push_back(workers);
+            Logf("Maleoon: the saved list on %s worker(s), one driver compile at a time", workers.c_str());
+            std::fprintf(stderr, "[Info] App: Maleoon (%s): the saved list on %s worker(s), one driver compile at a time\n",
+                         first_run_gpu_name().c_str(), workers.c_str());
         }
         // the renderer's thread joins the performance-hint session as the game's does (it carries the frame as much;
         // PERF_SUBMIT would join only after reporting frame after frame)
@@ -1522,9 +1583,12 @@ int main(int argc, char* argv[]) {
             app_colour(&colour);
             shared_screens_set_colour(colour);
             shared_screens_set_ps1(app_setting_bool("Graphics", "Ps1Filter", false),  // (PS1 style's: the same)
-                                   app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK);
+                                   app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK ||
+                                       app_setting("Graphics", "Upscale", "smooth") == "sharp");  // (v11: Sharp pixels)
             ApplyFsr1();
             shared_screens_set_fast_top(app_setting_bool("Graphics", "FastTopScreen", false));
+            vignette_set(app_setting_int("Colour", "Vignette", 0));  // (v11: off as it comes, vignette.h)
+            perf_hint_set_heat_limit(app_heat_limit());  // (v11, 1.2: the Heat limit, normal as it comes)
         }
         {  // (the cutout's sides again now and then: the window's insets come after its first frames)
             static Uint64 cut_next = 0;
@@ -1618,6 +1682,7 @@ int main(int argc, char* argv[]) {
             // END heavenfall
             state.weapon_drawn = game.weapon_drawn;
             state.ranged = game.ranged;
+            state.weapon = game.weapon;  // (fix1208: the slide from R, touch.cpp)
             state.bow_type = game.bow_type;
             state.item_bar_shown = game.item_bar_shown;
             state.top_width = game.top_width;
@@ -1727,6 +1792,7 @@ int main(int argc, char* argv[]) {
                     made_view.width = static_cast<int>(fw), made_view.height = static_cast<int>(fh);
                     if (!fsr1_draw(renderer, made_view, top, win_w, win_h)) shared_screens_draw(made_view, top, win_w, win_h);
                 }
+                vignette_draw(renderer, layout.top);  // (v11: [Colour] Vignette, vignette.h)
                 if (layout.bottom_shown) {
                     if (town_large) {
                         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -1761,6 +1827,7 @@ int main(int argc, char* argv[]) {
             }
             if (!fsr1_draw(renderer, top_view, top, win_w, win_h)) shared_screens_draw(top_view, top, win_w, win_h);  // (FSR 1: fsr1.h)
         }
+        vignette_draw(renderer, layout.top);  // (v11: [Colour] Vignette, vignette.h)
         shared_screens_check(top_view, layout.top, win_w, win_h, ext.c_str());
         if (layout.bottom_shown) {
             if (town_large) {  // (the top screen dimmed under the town's large touch screen)
@@ -1795,9 +1862,9 @@ int main(int argc, char* argv[]) {
             const float s = 2.0f, w = static_cast<float>(std::strlen(text)) * 8 * s + 24, h = 8 * s + 16;
             const SDL_FRect band{(win_w - w) / 2, win_h - h - 12.0f, w, h};
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-            SDL_SetRenderDrawColor(renderer, 60, 14, 10, 220);
+            SDL_SetRenderDrawColor(renderer, pal::red(pal::PANEL), pal::green(pal::PANEL), pal::blue(pal::PANEL), 220);
             SDL_RenderFillRect(renderer, &band);
-            SDL_SetRenderDrawColor(renderer, 226, 182, 92, 255);
+            SDL_SetRenderDrawColor(renderer, pal::red(pal::GOLD), pal::green(pal::GOLD), pal::blue(pal::GOLD), 255);
             SDL_RenderRect(renderer, &band);
             SDL_SetRenderScale(renderer, s, s);
             SDL_RenderDebugText(renderer, (band.x + 12) / s, (band.y + 8) / s, text);
@@ -1807,7 +1874,7 @@ int main(int argc, char* argv[]) {
             const u64 start = SDL_GetTicksNS();
             shared_screens_frame_end();
             present_pacing_before_present(new_frame, perfstats_fps_cap());
-            if (new_frame) last_frame_present_ms = SDL_GetTicks(), thread_place_shown();
+            if (new_frame) last_frame_present_ms = SDL_GetTicks(), thread_place_shown(), g_pictures_presented.fetch_add(1, std::memory_order_relaxed);
             new_frame = false;
             mh4n::pacing::Mark(mh4n::pacing::kAppPresentIn);
             SDL_RenderPresent(renderer);

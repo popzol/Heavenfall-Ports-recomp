@@ -47,6 +47,7 @@
 #include "first_run.h"
 #include "frame_gen.h"
 #include "fsr1.h"
+#include "vignette.h"
 #include "present_pacing.h"
 #include "mh4n/pacing_trace.h"
 #include "game_options.h"
@@ -533,6 +534,66 @@ u32 ScriptClock(u32 game_frame) {
     return std::max(g_wall_from, 1u) + static_cast<u32>((SDL_GetTicksNS() - start_ns) * 60 / 1000000000ull);
 }
 
+// One step of the input script, "f<start>:<what>:...:f<frames>", its start counted from `from`: 1 a key's or the mouse's,
+// 2 a stick's or a button's of the test gamepad, 0 not understood
+int AddTestStep(const std::string& w, u32 from) {
+    std::vector<std::string> f;
+    std::stringstream parts(w);
+    std::string part;
+    while (std::getline(parts, part, ':')) f.push_back(part);
+    if (f.size() < 4 || f.front()[0] != 'f' || f.back()[0] != 'f') return 0;
+    KeyStep st;
+    st.start = from + static_cast<u32>(std::atol(f.front().c_str() + 1));
+    st.len = static_cast<u32>(std::atol(f.back().c_str() + 1));
+    if (f[1] == "KEY" && f.size() == 4) {
+        for (char& c : f[2])
+            if (c == '_') c = ' ';  // ("Left_Shift": SDL's "Left Shift")
+        const SDL_Scancode sc = SDL_GetScancodeFromName(f[2].c_str());
+        if (sc == SDL_SCANCODE_UNKNOWN) return 0;
+        st.kind = 0, st.code = sc;
+        g_key_steps.push_back(st);
+        return 1;
+    }
+    if ((f[1] == "CLICK" && f.size() == 6) || (f[1] == "MMOVE" && f.size() == 5) || (f[1] == "DRAG" && f.size() == 7) ||
+        (f[1] == "WHEEL" && f.size() == 6) || (f[1] == "RESIZE" && f.size() == 5) || (f[1] == "TOUCHSCREEN" && f.size() == 5) ||
+        (f[1] == "TEXT" && f.size() == 4)) {
+        MouseStep m;
+        m.start = st.start, m.len = std::max<u32>(1, st.len);
+        m.kind = f[1] == "CLICK" ? 0 : f[1] == "MMOVE" ? 1 : f[1] == "DRAG" ? 2 : f[1] == "WHEEL" ? 3 : f[1] == "RESIZE" ? 4
+                 : f[1] == "TEXT" ? 6 : 5;
+        if (m.kind == 6) {
+            m.text = f[2];
+            for (char& c : m.text)
+                if (c == '_') c = ' ';
+            g_mouse_steps.push_back(m);
+            return 1;
+        }
+        m.x0 = static_cast<float>(std::atof(f[2].c_str())), m.y0 = static_cast<float>(std::atof(f[3].c_str()));
+        if (m.kind == 0) m.button = f[4] == "right" ? SDL_BUTTON_RIGHT : f[4] == "middle" ? SDL_BUTTON_MIDDLE : SDL_BUTTON_LEFT;
+        if (m.kind == 2) m.x1 = static_cast<float>(std::atof(f[4].c_str())), m.y1 = static_cast<float>(std::atof(f[5].c_str()));
+        if (m.kind == 3) m.x1 = static_cast<float>(std::atof(f[4].c_str()));
+        g_mouse_steps.push_back(m);
+        return 1;
+    }
+    if (f[1] == "PADAXIS" && f.size() == 5) {
+        const SDL_GamepadAxis axis = SDL_GetGamepadAxisFromString(f[2].c_str());
+        if (axis == SDL_GAMEPAD_AXIS_INVALID) return 0;
+        st.kind = 1, st.code = axis, st.value = std::clamp(static_cast<float>(std::atof(f[3].c_str())), -1.f, 1.f);
+        g_key_steps.push_back(st);
+        return 2;
+    }
+    if (f[1] == "PADBUTTON" && f.size() == 4) {  // (a button of the test gamepad held for the frames: "rightstick", "a"...)
+        const SDL_GamepadButton button = SDL_GetGamepadButtonFromString(f[2].c_str());
+        if (button == SDL_GAMEPAD_BUTTON_INVALID) return 0;
+        st.kind = 2, st.code = button;
+        g_key_steps.push_back(st);
+        return 2;
+    }
+    return 0;
+}
+
+u32 g_test_clock = 0;  // (the input script's clock at the last turn of the loop: a live step's start counts from it)
+
 void LoadTestSteps() {
     const std::string script = Env("MH4U_TEST_INPUT");
     if (!script.empty()) {
@@ -546,52 +607,8 @@ void LoadTestSteps() {
             std::istringstream words(line);
             std::string w;
             while (words >> w) {
-                std::vector<std::string> f;
-                std::stringstream parts(w);
-                std::string part;
-                while (std::getline(parts, part, ':')) f.push_back(part);
-                if (f.size() < 4 || f.front()[0] != 'f' || f.back()[0] != 'f') continue;
-                KeyStep st;
-                st.start = static_cast<u32>(std::atol(f.front().c_str() + 1));
-                st.len = static_cast<u32>(std::atol(f.back().c_str() + 1));
-                if (f[1] == "KEY" && f.size() == 4) {
-                    for (char& c : f[2])
-                        if (c == '_') c = ' ';  // ("Left_Shift": SDL's "Left Shift")
-                    const SDL_Scancode sc = SDL_GetScancodeFromName(f[2].c_str());
-                    if (sc == SDL_SCANCODE_UNKNOWN) continue;
-                    st.kind = 0, st.code = sc, ++keys;
-                } else if ((f[1] == "CLICK" && f.size() == 6) || (f[1] == "MMOVE" && f.size() == 5) ||
-                           (f[1] == "DRAG" && f.size() == 7) || (f[1] == "WHEEL" && f.size() == 6) ||
-                           (f[1] == "RESIZE" && f.size() == 5) || (f[1] == "TOUCHSCREEN" && f.size() == 5) ||
-                           (f[1] == "TEXT" && f.size() == 4)) {
-                    MouseStep m;
-                    m.start = st.start, m.len = std::max<u32>(1, st.len);
-                    m.kind = f[1] == "CLICK" ? 0 : f[1] == "MMOVE" ? 1 : f[1] == "DRAG" ? 2 : f[1] == "WHEEL" ? 3 : f[1] == "RESIZE" ? 4
-                             : f[1] == "TEXT" ? 6 : 5;
-                    if (m.kind == 6) {
-                        m.text = f[2];
-                        for (char& c : m.text)
-                            if (c == '_') c = ' ';
-                        g_mouse_steps.push_back(m);
-                        ++keys;
-                        continue;
-                    }
-                    m.x0 = static_cast<float>(std::atof(f[2].c_str())), m.y0 = static_cast<float>(std::atof(f[3].c_str()));
-                    if (m.kind == 0) m.button = f[4] == "right" ? SDL_BUTTON_RIGHT : f[4] == "middle" ? SDL_BUTTON_MIDDLE : SDL_BUTTON_LEFT;
-                    if (m.kind == 2) m.x1 = static_cast<float>(std::atof(f[4].c_str())), m.y1 = static_cast<float>(std::atof(f[5].c_str()));
-                    if (m.kind == 3) m.x1 = static_cast<float>(std::atof(f[4].c_str()));
-                    g_mouse_steps.push_back(m);
-                    ++keys;
-                    continue;
-                } else if (f[1] == "PADAXIS" && f.size() == 5) {
-                    const SDL_GamepadAxis axis = SDL_GetGamepadAxisFromString(f[2].c_str());
-                    if (axis == SDL_GAMEPAD_AXIS_INVALID) continue;
-                    st.kind = 1, st.code = axis, st.value = std::clamp(static_cast<float>(std::atof(f[3].c_str())), -1.f, 1.f);
-                    ++axes;
-                } else {
-                    continue;
-                }
-                g_key_steps.push_back(st);
+                const int kind = AddTestStep(w, 0);
+                keys += kind == 1, axes += kind == 2;
             }
         }
         if (keys || axes) Logf("test script %s: %d key steps, %d stick steps", script.c_str(), keys, axes);
@@ -746,17 +763,19 @@ void RunMouseSteps(u32 frame, SDL_Window* window) {
 // The key steps' presses and releases as SDL events (they go where a key of the keyboard goes), and the test gamepad's
 // sticks, at the game frame `frame`
 void RunTestSteps(u32 frame, SDL_Window* window) {
+    g_test_clock = frame;
     if (!g_mouse_steps.empty()) RunMouseSteps(frame, window);
     if (g_key_steps.empty()) return;
-    static std::map<int, bool> key_down;
+    static std::map<int, bool> key_down, button_down;
     static std::map<int, float> axis_at;
     static SDL_Joystick* pad = nullptr;
-    std::map<int, bool> want_keys;
+    std::map<int, bool> want_keys, want_buttons;
     std::map<int, float> want_axes;
     for (KeyStep& st : g_key_steps) {
         const bool on = frame >= st.start && (frame < st.start + st.len || !st.pressed);
         if (on) st.pressed = true;
         if (st.kind == 0) want_keys[st.code] = want_keys[st.code] || on;
+        else if (st.kind == 2) want_buttons[st.code] = want_buttons[st.code] || on;
         else if (on) want_axes[st.code] = st.value;
         else want_axes.emplace(st.code, 0.0f);
     }
@@ -772,7 +791,7 @@ void RunTestSteps(u32 frame, SDL_Window* window) {
         e.key.down = down;
         SDL_PushEvent(&e);
     }
-    if (want_axes.empty()) return;
+    if (want_axes.empty() && want_buttons.empty()) return;
     if (pad == nullptr) {  // (controls.cpp's "Test Gamepad", MH4U_TEST_JOYSTICK=pad)
         int n = 0;
         if (SDL_JoystickID* ids = SDL_GetJoysticks(&n)) {
@@ -788,7 +807,25 @@ void RunTestSteps(u32 frame, SDL_Window* window) {
         axis_at[axis] = value;
         SDL_SetJoystickVirtualAxis(pad, axis, static_cast<Sint16>(std::lround(value * 32767.0f)));
     }
+    for (const auto& [button, down] : want_buttons) {
+        if (button_down[button] == down) continue;
+        button_down[button] = down;
+        SDL_SetJoystickVirtualButton(pad, button, down);
+    }
 }
+
+}  // namespace
+
+// (tests: pc_net.cpp's MH4U_TEST_LIVE) one step of the input script's words, its start counted from now; and the window
+// saved at the next frame, as MH4U_TEST_SHOTS does (into MH4U_TEST_SHOT_DIR, named by the script's clock)
+bool pc_test_live_step(const std::string& w) { return AddTestStep(w, g_test_clock) != 0; }
+void pc_test_live_shot(u32 after) {
+    MakeDirs(g_shot_dir);
+    const u32 at = g_test_clock + std::max(1u, after);  // (the shots before it are done: their frames have passed)
+    g_shot_frames.insert(std::upper_bound(g_shot_frames.begin(), g_shot_frames.end(), at), at);
+}
+
+namespace {
 
 // The window's picture (the whole of it: the game's screens and the overlay, as presented next) read back here, and
 // written as a PNG on a thread of its own: the PNG's encoding (100 to 300 ms at 2560x1440) no longer holds the window
@@ -1013,7 +1050,7 @@ void PresentStats(u32 game_frame) {
 void ApplyFsr1() {
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
-    fsr1_set(app_setting("Graphics", "Upscale", "smooth") == "fsr1" && !ps1,
+    fsr1_set(ps1 ? UPSCALE_OFF : fsr1_mode_of(app_setting("Graphics", "Upscale", "smooth").c_str()),  // (v11: SGSR 1 too)
              std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100) / 100.0f);
 }
 // The top screen into `dst` with FSR 1 (fsr1_draw), the middle of the picture when a narrower window shows that
@@ -1650,6 +1687,7 @@ int main(int argc, char* argv[]) {
         hooks.device_made = [](const mh4n::gpu::rhi::MadeDevice& d) {
             if (d.luid_valid) winstats_set_luid(d.luid);
         };
+        hooks.device_lost = [](const std::string& where) { crash_screen_device_lost(where.c_str()); };
         mh4n::gpu::rhi::SetDriverHooks(std::move(hooks));
     }
     pc_stats_apply();
@@ -1664,6 +1702,7 @@ int main(int argc, char* argv[]) {
         shared_screens_set_ps1(app_setting_bool("Graphics", "Ps1Filter", false),
                                app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK);
         ApplyFsr1();  // (1.0.2: FSR 1 on the top screen, off as it comes)
+        vignette_set(app_setting_int("Colour", "Vignette", 0));  // (v11: off as it comes, vignette.h)
     }
 
     // the game, on its own thread
@@ -1692,7 +1731,7 @@ int main(int argc, char* argv[]) {
             args.push_back(std::to_string(std::clamp(std::atoi(volume.c_str()), 0, 100)));
         }
         if (const std::string scale = app_setting("Graphics", "RenderScale"); !scale.empty())
-            render_percent = std::clamp(std::atoi(scale.c_str()), 0, 100);
+            render_percent = std::clamp(std::atoi(scale.c_str()), 0, kRenderScaleMax);
         if (app_setting("Graphics", "RenderThread", "on") == "off") render_thread = "off";
         const bool scale_fit = app_render_scale_fit();
         const mh4n::RenderScale scale = render_scale_used(render_percent, scale_fit, false);
@@ -2027,6 +2066,7 @@ int main(int argc, char* argv[]) {
             shared_screens_set_ps1(app_setting_bool("Graphics", "Ps1Filter", false),
                                    app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK);
             ApplyFsr1();
+            vignette_set(app_setting_int("Colour", "Vignette", 0));
         }
         layout = ComputeLayout(win_w, win_h, static_cast<u32>(top_view.width), static_cast<u32>(top_view.height),
                                static_cast<u32>(bottom_view.width), static_cast<u32>(bottom_view.height), bottom_shown, display);
@@ -2087,6 +2127,7 @@ int main(int argc, char* argv[]) {
             state.menu = game.menu;
             state.weapon_drawn = game.weapon_drawn;
             state.ranged = game.ranged;
+            state.weapon = game.weapon;  // (fix1208: the slide from R, touch.cpp)
             state.bow_type = game.bow_type;
             state.item_bar_shown = game.item_bar_shown;
             state.top_width = game.top_width;
@@ -2195,6 +2236,7 @@ int main(int argc, char* argv[]) {
                 } else {
                     shared_screens_draw(made_view, top, win_w, win_h);
                 }
+                vignette_draw(renderer, layout.top);  // (v11: [Colour] Vignette, vignette.h)
                 if (layout.bottom_shown) shared_screens_draw(bottom_view, layout.bottom, win_w, win_h, layout.bottom_alpha);
                 if (hdr) pc_hdr_overlay(renderer);
                 ui_frame(win_w, win_h, UiScreens{layout.top_full, layout.bottom, layout.bottom_shown}, true);
@@ -2222,6 +2264,7 @@ int main(int argc, char* argv[]) {
                 shared_screens_draw(top_view, top, win_w, win_h);
             }
         }
+        vignette_draw(renderer, layout.top);  // (v11: [Colour] Vignette, vignette.h)
         if (layout.bottom_shown) {
             if (town_large) {
                 SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -2238,7 +2281,7 @@ int main(int argc, char* argv[]) {
         }
         if (top_view.texture == nullptr) {
             // (no picture of the game's yet: the runtime starting, or a first start's shaders being built) a word that
-            // it is on its way, in the menus' gold on their dark wine, rather than a black window
+            // it is on its way, in the menus' gold on their wine, rather than a black window
             SDL_SetRenderDrawColor(renderer, 0x2A, 0x0A, 0x10, 255);
             SDL_RenderFillRect(renderer, nullptr);
             const char* title = kPcTitle;

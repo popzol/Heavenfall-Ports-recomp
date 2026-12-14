@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <new>
 #include <system_error>
 #include <thread>
 
@@ -221,17 +222,29 @@ struct HdTextures::Loader {
             lock.unlock();
             const auto t0 = Clock::now();
             Done done;
-            done.ok = ReadFile(job.path, job.ktx2, job.format, job.flip, job.width, job.height, done.rgba, done.error, job.half,
-                               job.recut);
+            try {
+                done.ok = ReadFile(job.path, job.ktx2, job.format, job.flip, job.width, job.height, done.rgba, done.error,
+                                   job.half, job.recut);
+            } catch (const std::bad_alloc&) {
+                done.ok = false;
+                done.rgba.clear();
+                done.rgba.shrink_to_fit();
+                done.error = "out of memory";
+            }
             done.at = Clock::now();
             const double ms = std::chrono::duration<double, std::milli>(done.at - t0).count();
             lock.lock();
             wanted.erase(job.file);
             ++decoded;
             decode_ms += ms;
-            ready_bytes += done.rgba.size();
-            ready_peak = std::max(ready_peak, ready_bytes);
-            ready[job.file] = std::move(done);
+            const u64 bytes = done.rgba.size();
+            try {
+                ready[job.file] = std::move(done);
+                ready_bytes += bytes;
+                ready_peak = std::max(ready_peak, ready_bytes);
+            } catch (const std::bad_alloc&) {
+                // (out of memory even for the map node: drop the decoded pixels rather than terminate the process)
+            }
         }
     }
 };
@@ -506,8 +519,16 @@ bool HdTextures::Pixels(const Replacement& r, std::vector<u8>& rgba) {
     const File& f = files_[r.file];
     std::string error;
     const auto t0 = std::chrono::steady_clock::now();
-    const bool ok = ReadFile(f.path, f.ktx2, f.format, f.flip, f.file_width, f.file_height, rgba, error, f.half,
-                             f.recut ? &*recut_ : nullptr);
+    bool ok = false;
+    try {
+        ok = ReadFile(f.path, f.ktx2, f.format, f.flip, f.file_width, f.file_height, rgba, error, f.half,
+                      f.recut ? &*recut_ : nullptr);
+    } catch (const std::bad_alloc&) {
+        rgba.clear();
+        rgba.shrink_to_fit();
+        error = "out of memory";
+        ok = false;
+    }
     ++sync_reads_;
     sync_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (!ok) {

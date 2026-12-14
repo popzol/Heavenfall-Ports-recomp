@@ -236,6 +236,8 @@ struct Capabilities {
     std::string driver_name;
     std::string device_name;
     u32 api_version = 0;
+    u32 driver_version = 0;                 // VkPhysicalDeviceProperties::driverVersion (the vendor's own encoding)
+    std::string driver_info;                // VkPhysicalDeviceDriverProperties::driverInfo (its build text; empty without it)
     float timestamp_period = 0.0f;          // nanoseconds per timestamp tick
     u32 max_texel_buffer_elements = 0;
     // From the device's limits: a uniform or storage buffer binding's offset is a multiple of the first, and

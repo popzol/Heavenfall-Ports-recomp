@@ -1636,7 +1636,20 @@ private:
 
         if (!Is(s, NetworkStatus::ConnectedAsHost) && !Is(s, NetworkStatus::ConnectedAsClient) &&
             !Is(s, NetworkStatus::ConnectedAsSpectator)) {
-            MH4N_LOG(Error, kLog, "Not connected yet.");
+            // (fix1208) MHXX keeps pulling while it has no session (after one ends, in a room's menus): 27,000 lines and
+            // 2.5 MB of a player's log. Told its first 3 times, then at 100, 1,000, 10,000... with the count, as
+            // srv's PublishToSubscriber (MH3U 1.0.2.1).
+            static std::atomic<u32> pulls_unconnected{0};
+            const u32 n = pulls_unconnected.fetch_add(1, std::memory_order_relaxed) + 1;
+            bool tell = n <= 3;
+            for (u32 p = 100; !tell && p != 0 && p <= n; p = p <= 0xFFFFFFFFu / 10 ? p * 10 : 0) {
+                tell = n == p;
+            }
+            if (n <= 3) {
+                MH4N_LOG(Error, kLog, "Not connected yet.");
+            } else if (tell) {
+                MH4N_LOG(Error, kLog, "Not connected yet. ({} times so far; told at 1-3, 100, 1000...)", n);
+            }
             request.MakeReply(1, 0).Push(kErrNotConnected);
             return;
         }

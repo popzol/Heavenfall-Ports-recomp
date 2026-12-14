@@ -3,10 +3,12 @@ package com.mh4u.port;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -21,15 +23,29 @@ import android.widget.TextView;
 import java.util.Locale;
 
 /**
- * The app's screens in the game's style (the colours and shapes of GameFolderActivity, SaveImportActivity and the rest):
- * wine-dark plates with a bronze edge, gold titles, cream text. notice() is the game-styled notice the new screens use
- * (the save folder, the official-build and update notices): it never comes out wider than the screen, and its buttons
- * stack when there are more than two, so a long label is never cut.
+ * The app's screens in the game's style (the colours and shapes of GameFolderActivity, SaveActivity and the rest):
+ * wine-dark plates with a bronze edge, gold titles, cream text. notice() is the game-styled notice the screens use:
+ * it never comes out wider than the screen, and its buttons stack when there are more than two, so a long label is
+ * never cut.
  */
 final class Look {
+    // Heavenfall palette (kept across upstream 1.2's palette names so every screen stays wine/bronze/cream/gold)
     static final int WINE = Color.rgb(38, 18, 14), PANEL = Color.rgb(26, 12, 9), CREAM = Color.rgb(240, 228, 200);
     static final int GOLD = Color.rgb(226, 182, 92), BRONZE = Color.rgb(62, 38, 22), EDGE = Color.rgb(196, 150, 70);
     static final int ALERT = Color.rgb(255, 150, 120);
+    // BEGIN heavenfall: a pad's focus ring (A22). The plate gets a thick gold edge and a lighter fill while it has the focus
+    // (the D-pad and the left stick move it, A presses): the default ring is lost with the plate's own background
+    static final int FOCUS_FILL = Color.rgb(96, 60, 30);
+    // END heavenfall
+
+    /** Upstream 1.2 palette aliases mapped to Heavenfall's palette. */
+    static final int PAGE = WINE;
+    static final int TEXT = CREAM;
+    static final int DIM = Color.rgb(186, 174, 152);
+    static final int BUTTON = BRONZE;
+    static final int BUTTON_LIT = FOCUS_FILL;
+    static final int GLOW = GOLD;
+    static final int OFF = Color.rgb(142, 130, 114);
 
     private Look() {}
 
@@ -49,17 +65,18 @@ final class Look {
     }
 
     static GradientDrawable plate(Context c, int fill, int radius) {
+        return plate(c, fill, radius, EDGE, 2);
+    }
+
+    static GradientDrawable plate(Context c, int fill, int radius, int edge, int width) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
-        d.setStroke(dp(c, 2), EDGE);
+        d.setStroke(dp(c, width), edge);
         d.setCornerRadius(dp(c, radius));
         return d;
     }
 
-    // BEGIN heavenfall: a pad's focus ring (A22). The plate gets a thick gold edge and a lighter fill while it has the focus
-    // (the D-pad and the left stick move it, A presses): the default ring is lost with the plate's own background
-    static final int FOCUS_FILL = Color.rgb(96, 60, 30);
-
+    // BEGIN heavenfall: a pad's focus ring (A22)
     static GradientDrawable focusPlate(Context c, int radius) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(FOCUS_FILL);
@@ -69,14 +86,31 @@ final class Look {
     }
 
     /** The button's background: its plate, and the focus ring and a pressed plate when it is in focus or held. */
-    static android.graphics.drawable.StateListDrawable buttonBackground(Context c) {
-        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+    static StateListDrawable buttonBackground(Context c) {
+        StateListDrawable states = new StateListDrawable();
         states.addState(new int[] {android.R.attr.state_focused}, focusPlate(c, 6));
         states.addState(new int[] {android.R.attr.state_pressed}, focusPlate(c, 6));
         states.addState(new int[0], plate(c, BRONZE, 6));
         return states;
     }
     // END heavenfall
+
+    /**
+     * A button's face in every state: bronze plate with the gold edge; held or focused, lit bronze with a gold edge;
+     * greyed while it does nothing. Call it after the label's colour is set.
+     */
+    static void dress(Button b, int radius) {
+        Context c = b.getContext();
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[] {-android.R.attr.state_enabled}, plate(c, BUTTON, radius, Color.argb(110, 196, 150, 70), 2));
+        s.addState(new int[] {android.R.attr.state_pressed}, plate(c, BUTTON_LIT, radius, GLOW, 2));
+        s.addState(new int[] {android.R.attr.state_focused}, plate(c, BUTTON_LIT, radius, GLOW, 3));
+        s.addState(new int[] {}, plate(c, BUTTON, radius));
+        b.setBackground(s);
+        b.setDefaultFocusHighlightEnabled(false);
+        b.setTextColor(new ColorStateList(new int[][] {{-android.R.attr.state_enabled}, {android.R.attr.state_pressed},
+                {android.R.attr.state_focused}, {}}, new int[] {OFF, TEXT, TEXT, b.getCurrentTextColor()}));
+    }
 
     static Button button(Context c, String s, boolean main) {
         Button b = new Button(c);
@@ -86,9 +120,22 @@ final class Look {
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         if (main) b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setBackground(buttonBackground(c));   // heavenfall: the plate with a focus ring (a pad)
+        b.setDefaultFocusHighlightEnabled(false);
         b.setFocusable(true);
         b.setPadding(dp(c, 18), 0, dp(c, 18), 0);
         return b;
+    }
+
+    /**
+     * (1.1) A button's place that grows with its label: at least minDp high, taller when the label takes two lines.
+     * With a weight, as high as the row's tallest (its row not baseline aligned).
+     */
+    static LinearLayout.LayoutParams fit(Context c, Button b, int width, float weight, int minDp) {
+        b.setMinHeight(dp(c, minDp));
+        b.setMinimumHeight(dp(c, minDp));
+        b.setPadding(b.getPaddingLeft(), dp(c, 6), b.getPaddingRight(), dp(c, 6));
+        return weight > 0 ? new LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.MATCH_PARENT, weight)
+                          : new LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT);
     }
 
     /** One button of a notice: its label, whether it is the main one (gold), and what it does (the notice closes first). */
@@ -127,6 +174,7 @@ final class Look {
         LinearLayout row = new LinearLayout(a);
         boolean stacked = choices.length > 2;
         row.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        row.setBaselineAligned(false);  // (its buttons as high as the tallest: Look.fit)
         row.setPadding(0, dp(a, 12), 0, 0);
         Button first = null;
         for (Choice ch : choices) {
@@ -135,9 +183,7 @@ final class Look {
                 d.dismiss();
                 if (ch.action != null) ch.action.run();
             });
-            LinearLayout.LayoutParams lp = stacked
-                    ? new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(a, 44))
-                    : new LinearLayout.LayoutParams(0, dp(a, 46), 1);
+            LinearLayout.LayoutParams lp = stacked ? fit(a, b, LinearLayout.LayoutParams.MATCH_PARENT, 0, 44) : fit(a, b, 0, 1, 46);
             lp.setMargins(stacked ? 0 : dp(a, 5), dp(a, stacked ? 3 : 0), stacked ? 0 : dp(a, 5), dp(a, stacked ? 3 : 0));
             row.addView(b, lp);
             if (first == null) first = b;
