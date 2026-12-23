@@ -70,7 +70,7 @@ public class MorePresenterTest {
         for (MorePresenter.Row r : groups.get(1).rows) game.add(r.entry);
         for (MorePresenter.Row r : groups.get(2).rows) app.add(r.entry);
         assertEquals(Arrays.asList(More.IMPORT_SAVE, More.EXPORT_SAVE, More.UNDO_IMPORT, More.SAVE_FOLDER, More.EVENT_QUESTS), save);
-        assertEquals(Arrays.asList(More.GAME_FOLDER, More.MH_XX, More.CHECK_UPDATES, More.REINSTALL, More.REBUILD), game);
+        assertEquals(Arrays.asList(More.GAME_FOLDER, More.MH_XX, More.MY_SONGS, More.CHECK_UPDATES, More.REINSTALL, More.REBUILD), game);
         assertEquals(Arrays.asList(More.LANGUAGE, More.CONTROLLERS, More.SHARE_LOG, More.CREDITS), app);
     }
 
@@ -103,6 +103,7 @@ public class MorePresenterTest {
         assertEquals(Command.EVENT_QUESTS, row(rows, More.EVENT_QUESTS).press());
         assertEquals(Command.CHOOSE_FOLDER, row(rows, More.GAME_FOLDER).press());
         assertEquals(Command.OPEN_XX, row(rows, More.MH_XX).press());
+        assertEquals(Command.OPEN_SONGS, row(rows, More.MY_SONGS).press());
         assertEquals(Command.CHECK_UPDATES, row(rows, More.CHECK_UPDATES).press());
         assertEquals(Command.CONFIRM_REINSTALL, row(rows, More.REINSTALL).press());
         assertEquals(Command.CONFIRM_REBUILD, row(rows, More.REBUILD).press());
@@ -127,6 +128,18 @@ public class MorePresenterTest {
         }
         assertEquals(Command.CHOOSE_LANGUAGE, row(rows, More.LANGUAGE).press());
         assertEquals(Command.SHARE_LOG, row(rows, More.SHARE_LOG).press());
+    }
+
+    /** Catches My songs offered under an open game (it has read its files' list), under a job or with no mod to play them. */
+    @Test
+    public void mySongsWaitForTheGameToClose() {
+        HomeModel.Input open = input(), job = input(), none = input();
+        open.gameOpen = true;
+        job.job = HomeModel.Job.RUNNING;
+        none.installed = null;
+        assertEquals("hf_more_why_game_open", row(rows(open), More.MY_SONGS).unavailable.key);
+        assertEquals("hf_more_why_job", row(rows(job), More.MY_SONGS).unavailable.key);
+        assertEquals("hf_more_why_not_installed", row(rows(none), More.MY_SONGS).unavailable.key);
     }
 
     /** Catches Reinstall and Build again giving no reason when nothing is installed, the dumps are wrong or offline. */

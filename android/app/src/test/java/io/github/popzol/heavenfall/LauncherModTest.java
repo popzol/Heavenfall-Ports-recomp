@@ -34,7 +34,7 @@ public class LauncherModTest {
         // Catches the sync of the game folder's mods/ replacing, removing or shadowing the launcher's mod through a mod
         // of the same name in any spelling, or through the folders the swap uses.
         for (String name : new String[] {"Heavenfall", "heavenfall", "HEAVENFALL", " Heavenfall ", ".heavenfall-staging",
-                ".heavenfall-old"}) {
+                ".heavenfall-old", "Heavenfall songs", "heavenfall SONGS"}) {
             assertTrue(name, LauncherMod.isReserved(name));
         }
         for (String name : new String[] {"Heavenfall2", "My mod", "", "0004000000126300", null}) {

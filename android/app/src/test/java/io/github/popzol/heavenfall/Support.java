@@ -30,6 +30,23 @@ final class Support {
         return read("src/main/assets/heavenfall/tuning.json");
     }
 
+    static String songsJson() {
+        return read("src/main/assets/" + SongSettings.ASSET_PATH);
+    }
+
+    static SongSettings songSettings() {
+        return SongSettings.parse(songsJson());
+    }
+
+    /** The folder of the app's own data files. */
+    static File assets() {
+        for (String up : new String[] {"", "app/", "android/app/"}) {
+            File f = new File(up + "src/main/assets/heavenfall");
+            if (f.isDirectory()) return f;
+        }
+        throw new IllegalStateException("no assets from " + new File(".").getAbsolutePath());
+    }
+
     static Editions editions() {
         return Editions.parse(editionsJson());
     }

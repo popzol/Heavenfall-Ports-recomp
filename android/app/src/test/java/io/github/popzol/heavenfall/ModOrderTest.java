@@ -55,4 +55,14 @@ public class ModOrderTest {
         }
         assertArrayEquals("left as it was", foreign, Files.readAllBytes(file.toPath()));
     }
+
+    /** Catches the page of the songs silent about their folder being off, or saying so of one that is on. */
+    @Test
+    public void whetherANameIsOff() throws IOException {
+        File mods = tmp.newFolder("off");
+        assertEquals(false, ModOrder.isOff(mods, "Heavenfall songs"));
+        Files.write(new File(mods, ModOrder.FILE).toPath(), "# off: Other\r\nHeavenfall songs\r\n".getBytes(StandardCharsets.UTF_8));
+        assertEquals(false, ModOrder.isOff(mods, "Heavenfall songs"));
+        assertEquals(true, ModOrder.isOff(mods, "Other"));
+    }
 }

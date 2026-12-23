@@ -84,6 +84,15 @@ public class TuningTest {
         refused(with("\"auto_resume_max\": 3", "\"auto_resume_max\": \"3\""));
     }
 
+    /** Catches the numbers of reading a song gone, or a source shorter than the songs it may hold. */
+    @Test
+    public void songsTable() {
+        Tuning.Songs s = Support.tuning().songs;
+        assertTrue(s.maxSourceSeconds >= Support.songSettings().maxSeconds && s.decoderStallMs >= 1000 && s.freeMarginBytes > 0);
+        refused(with("\"songs\"", "\"song\""));
+        refused(with("\"max_source_s\": 1200", "\"max_source_s\": 0"));
+    }
+
     /**
      * Catches a heat table that would hide a mistake: no table, a battery list out of order or of another length than its
      * shares, a share that rises with the heat, a share over 100, text for a number.
