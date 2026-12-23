@@ -33,7 +33,10 @@ static int audio_fits(int64_t frames, int64_t rate) {
 
 HF_EXPORT int hf_song_room(int64_t frames, int64_t rate, double max_seconds, int64_t *size) {
     if (!audio_fits(frames, rate) || !(max_seconds >= 0)) return HF_REFUSED;
-    int64_t samples = frames * HF_SONG_RATE / rate + 2 + HF_SONG_FRAME;
+    /* The loop's length is rounded to a whole sample (half a sample at most) and its start is moved by the rounded
+       ratio, so half a sample more for each length of the loop before it: with a loop of one sample at the end, half of
+       `frames`. Then the start's own rounding and the silence that puts it on a frame. */
+    int64_t samples = frames * HF_SONG_RATE / rate + frames / 2 + 2 + HF_SONG_FRAME;
     if (max_seconds * HF_SONG_RATE < (double)samples) samples = (int64_t)(max_seconds * HF_SONG_RATE);
     samples += HF_SONG_TAIL;
     *size = data_offset(samples) + data_size(samples);

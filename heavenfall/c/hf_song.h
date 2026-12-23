@@ -72,7 +72,8 @@ typedef struct {
 } hf_song_result;
 
 /* *size: bytes enough for the .mca of any part of `frames` samples at `rate` that max_seconds allows, whatever the
-   mode and the loop. */
+   mode and the loop: hf_song_make given that room never answers HF_SONG_NO_ROOM. It is more than most songs take (the
+   space of half of `frames` samples more, up to the longest song's), so keep result->size bytes of it. */
 HF_EXPORT int hf_song_room(int64_t frames, int64_t rate, double max_seconds, int64_t *size);
 
 /* The .mca of `frames` samples (of `channels`, 1 or 2, interleaved) at `rate`, into `out`, which has `room` bytes. With
