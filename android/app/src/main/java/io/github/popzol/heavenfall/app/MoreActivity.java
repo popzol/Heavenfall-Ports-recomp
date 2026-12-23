@@ -26,7 +26,7 @@ import io.github.popzol.heavenfall.StartChoice;
 
 /**
  * More, in three groups side by side, each under its title: Your save (Import save, Export save, Undo the import while
- * its copy is there, Save folder, DLC and event quests), Game and mod (the game folder, MH XX, Check for updates,
+ * its copy is there, Save folder, DLC and event quests), Game and mod (the game folder, MH XX, My songs, Check for updates,
  * Reinstall, Build again) and App (the language, the controllers, Share the log, Credits and licences). Only the
  * entries the home model enables take a tap; the others are drawn dim with why. Reinstall, Build again and Undo the
  * import ask first; the first two start the update job and leave the screen for Home's bar. Home may open it with a
@@ -169,6 +169,9 @@ public final class MoreActivity extends ScreenActivity {
                 break;
             case OPEN_XX:
                 startActivity(new Intent(this, XxActivity.class));
+                break;
+            case OPEN_SONGS:
+                startActivity(new Intent(this, SongsActivity.class));
                 break;
             case CONFIRM_REINSTALL:
             case CONFIRM_REBUILD:

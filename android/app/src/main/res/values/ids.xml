@@ -32,6 +32,9 @@
     <item name="hf_leave" type="id" />
     <item name="hf_more_list" type="id" />
     <item name="hf_back" type="id" />
+    <item name="hf_songs_list" type="id" />
+    <item name="hf_songs_state" type="id" />
+    <item name="hf_songs_add" type="id" />
     <item name="hf_xx_what" type="id" />
     <item name="hf_xx_where" type="id" />
     <item name="hf_xx_state" type="id" />

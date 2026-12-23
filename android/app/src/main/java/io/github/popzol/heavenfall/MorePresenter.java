@@ -11,7 +11,7 @@ import java.util.List;
  */
 public final class MorePresenter {
     public enum Command {
-        NONE, IMPORT_SAVE, EXPORT_SAVE, CONFIRM_UNDO_IMPORT, SAVE_FOLDER, EVENT_QUESTS, CHOOSE_FOLDER, OPEN_XX,
+        NONE, IMPORT_SAVE, EXPORT_SAVE, CONFIRM_UNDO_IMPORT, SAVE_FOLDER, EVENT_QUESTS, CHOOSE_FOLDER, OPEN_XX, OPEN_SONGS,
         /** Forgets a skipped update and asks for the latest releases again. */
         CHECK_UPDATES,
         CONFIRM_REINSTALL, CONFIRM_REBUILD, CHOOSE_LANGUAGE, OPEN_CONTROLLERS, SHARE_LOG, OPEN_CREDITS
@@ -106,6 +106,7 @@ public final class MorePresenter {
             case EVENT_QUESTS: return Command.EVENT_QUESTS;
             case GAME_FOLDER: return Command.CHOOSE_FOLDER;
             case MH_XX: return Command.OPEN_XX;
+            case MY_SONGS: return Command.OPEN_SONGS;
             case CHECK_UPDATES: return Command.CHECK_UPDATES;
             case REINSTALL: return Command.CONFIRM_REINSTALL;
             case REBUILD: return Command.CONFIRM_REBUILD;

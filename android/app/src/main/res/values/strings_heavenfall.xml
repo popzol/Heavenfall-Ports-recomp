@@ -348,4 +348,35 @@
     <string name="hf_note_save_moved_eur">Your save moved to the European game (a copy is in save_backups/region).</string>
     <string name="hf_note_save_moved_usa">Your save moved to the American game (a copy is in save_backups/region).</string>
     <string name="hf_note_save_each_own">Each game keeps its own save; More, Import save brings one into the other.</string>
+    <!-- More, My songs: the player's own songs -->
+    <string name="hf_more_my_songs">My songs</string>
+    <string name="hf_songs_count">%1$s of %2$s songs</string>
+    <string name="hf_songs_none">No songs yet. Add a song from an audio file or a video: you can play it in the Jukebox and in your hunts.</string>
+    <string name="hf_songs_next_start">A change is heard the next time you start the game.</string>
+    <string name="hf_songs_off">\"Heavenfall songs\" is off in the Mods page of the options: the game does not play your songs until you turn it on.</string>
+    <string name="hf_songs_full">All %1$s places have a song. Remove one to add another.</string>
+    <string name="hf_songs_add">Add a song</string>
+    <string name="hf_songs_rename">Rename</string>
+    <string name="hf_songs_remove">Remove</string>
+    <string name="hf_songs_save">Save</string>
+    <string name="hf_songs_broken">Its file is missing or damaged: remove it and add it again</string>
+    <string name="hf_songs_loop_title">How does it repeat?</string>
+    <string name="hf_songs_loop_text">The game plays a song over and over. The whole song goes back to its start when it ends. The loop found automatically looks for the part of the song that repeats, and goes back there without a pause.</string>
+    <string name="hf_songs_loop_whole">The whole song</string>
+    <string name="hf_songs_loop_auto">The loop found automatically</string>
+    <string name="hf_songs_reading">Reading the file…</string>
+    <string name="hf_songs_making">Making the song… A long one can take a minute.</string>
+    <string name="hf_songs_stopping">Stopping…</string>
+    <string name="hf_songs_remove_title">Remove this song?</string>
+    <string name="hf_songs_remove_text">\"%1$s\" leaves the game. Where you had chosen it, the game plays its own music. Your original file stays.</string>
+    <string name="hf_songs_no_picker">This phone has no app to choose files with</string>
+    <string name="hf_songs_added">\"%1$s\" was added.</string>
+    <string name="hf_songs_added_whole">\"%1$s\" was added. No part that repeats was found, so the whole song repeats.</string>
+    <string name="hf_songs_fail_long">That song is too long: %1$s minutes at most.</string>
+    <string name="hf_songs_fail_silent">That file has no sound in it.</string>
+    <string name="hf_songs_fail_short">That song is too short: it must last %1$s seconds at least.</string>
+    <string name="hf_songs_fail_unreadable">This phone cannot read the audio of that file. Try another format, such as MP3, M4A or WAV.</string>
+    <string name="hf_songs_fail_memory">There is not enough free memory to make that song. Close other apps and try again.</string>
+    <string name="hf_songs_fail_space">There is not enough free space to make that song. Free some space and try again.</string>
+    <string name="hf_songs_fail_other">That did not work. Try again; if it happens again, share the log from More.</string>
 </resources>

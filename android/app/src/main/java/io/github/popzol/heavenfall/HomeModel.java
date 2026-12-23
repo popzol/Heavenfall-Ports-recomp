@@ -79,6 +79,8 @@ public final class HomeModel {
         SAVE_FOLDER(MoreGroup.SAVE, "hf_more_save_folder"),
         EVENT_QUESTS(MoreGroup.SAVE, "hf_more_event_quests"),
         GAME_FOLDER(MoreGroup.GAME, "hf_more_game_folder"), MH_XX(MoreGroup.GAME, "hf_more_mh_xx"),
+        /** The player's own songs for the Jukebox and the fights. */
+        MY_SONGS(MoreGroup.GAME, "hf_more_my_songs"),
         /** Asks for the latest releases again and offers a skipped update again. */
         CHECK_UPDATES(MoreGroup.GAME, "hf_more_check_updates"),
         REINSTALL(MoreGroup.GAME, "hf_more_reinstall"), REBUILD(MoreGroup.GAME, "hf_more_rebuild"),
@@ -629,6 +631,9 @@ public final class HomeModel {
             case EVENT_QUESTS:   // (each restarts the app to apply what it brought: the open game would lose what was not saved)
                 if (in.gameOpen) return new Text("hf_more_why_game_open");
                 return in.storage == Storage.NO_PERMISSION ? new Text("hf_more_why_storage") : null;
+            case MY_SONGS:   // (the game has read its files' list: a song's file must not change under it)
+                if (in.gameOpen) return new Text("hf_more_why_game_open");
+                return in.installed == null ? new Text("hf_more_why_not_installed") : null;
             case GAME_FOLDER:
             case MH_XX:
                 return in.storage == Storage.NO_PERMISSION ? new Text("hf_more_why_storage") : null;

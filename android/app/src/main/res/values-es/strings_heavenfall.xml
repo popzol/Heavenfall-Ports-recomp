@@ -348,4 +348,35 @@
     <string name="hf_note_save_moved_eur">Tu partida pasó al juego europeo (hay una copia en save_backups/region).</string>
     <string name="hf_note_save_moved_usa">Tu partida pasó al juego americano (hay una copia en save_backups/region).</string>
     <string name="hf_note_save_each_own">Cada juego conserva su partida; Más, Importar partida lleva una al otro.</string>
+    <!-- More, My songs: the player's own songs -->
+    <string name="hf_more_my_songs">Mis canciones</string>
+    <string name="hf_songs_count">%1$s de %2$s canciones</string>
+    <string name="hf_songs_none">Aún no hay canciones. Añade una desde un archivo de audio o un vídeo: podrás ponerla en la Caja de música y en tus cacerías.</string>
+    <string name="hf_songs_next_start">Los cambios se oyen la próxima vez que inicies el juego.</string>
+    <string name="hf_songs_off">\"Heavenfall songs\" está desactivado en la página Mods de las opciones: el juego no pondrá tus canciones hasta que lo actives.</string>
+    <string name="hf_songs_full">Los %1$s huecos tienen canción. Quita una para añadir otra.</string>
+    <string name="hf_songs_add">Añadir canción</string>
+    <string name="hf_songs_rename">Renombrar</string>
+    <string name="hf_songs_remove">Quitar</string>
+    <string name="hf_songs_save">Guardar</string>
+    <string name="hf_songs_broken">Su archivo falta o está dañado: quítala y vuelve a añadirla</string>
+    <string name="hf_songs_loop_title">¿Cómo se repite?</string>
+    <string name="hf_songs_loop_text">El juego pone una canción una y otra vez. La canción entera vuelve al principio cuando acaba. El bucle automático busca la parte de la canción que se repite y vuelve a ella sin pausa.</string>
+    <string name="hf_songs_loop_whole">La canción entera</string>
+    <string name="hf_songs_loop_auto">El bucle automático</string>
+    <string name="hf_songs_reading">Leyendo el archivo…</string>
+    <string name="hf_songs_making">Preparando la canción… Una larga puede tardar un minuto.</string>
+    <string name="hf_songs_stopping">Cancelando…</string>
+    <string name="hf_songs_remove_title">¿Quitar esta canción?</string>
+    <string name="hf_songs_remove_text">\"%1$s\" sale del juego. Donde la tenías elegida, el juego pone su propia música. Tu archivo original se queda.</string>
+    <string name="hf_songs_no_picker">Este teléfono no tiene una aplicación para elegir archivos</string>
+    <string name="hf_songs_added">Se añadió \"%1$s\".</string>
+    <string name="hf_songs_added_whole">Se añadió \"%1$s\". No se encontró una parte que se repita, así que se repite la canción entera.</string>
+    <string name="hf_songs_fail_long">Esa canción es demasiado larga: %1$s minutos como máximo.</string>
+    <string name="hf_songs_fail_silent">Ese archivo no tiene sonido.</string>
+    <string name="hf_songs_fail_short">Esa canción es demasiado corta: debe durar %1$s segundos como mínimo.</string>
+    <string name="hf_songs_fail_unreadable">Este teléfono no puede leer el audio de ese archivo. Prueba con otro formato, como MP3, M4A o WAV.</string>
+    <string name="hf_songs_fail_memory">No hay memoria libre para preparar esa canción. Cierra otras aplicaciones y vuelve a intentarlo.</string>
+    <string name="hf_songs_fail_space">No hay espacio libre para preparar esa canción. Libera espacio y vuelve a intentarlo.</string>
+    <string name="hf_songs_fail_other">No funcionó. Vuelve a intentarlo; si se repite, comparte el registro desde Más.</string>
 </resources>

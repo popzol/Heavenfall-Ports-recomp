@@ -14,6 +14,8 @@ import java.util.zip.ZipInputStream;
 
 import io.github.popzol.heavenfall.BuildNeeds;
 import io.github.popzol.heavenfall.Editions;
+import io.github.popzol.heavenfall.SongFont;
+import io.github.popzol.heavenfall.SongSettings;
 import io.github.popzol.heavenfall.Tuning;
 
 /**
@@ -27,6 +29,8 @@ public final class Config {
     private static volatile Editions editions;
     private static volatile Tuning tuning;
     private static volatile BuildNeeds buildNeeds;
+    private static volatile SongSettings songs;
+    private static volatile SongFont songFont;
 
     private Config() {
     }
@@ -41,6 +45,26 @@ public final class Config {
         Tuning t = tuning;
         if (t == null) tuning = t = Tuning.parse(asset(c, Tuning.ASSET_PATH));
         return t;
+    }
+
+    public static SongSettings songs(Context c) {
+        SongSettings s = songs;
+        if (s == null) songs = s = SongSettings.parse(asset(c, SongSettings.ASSET_PATH));
+        return s;
+    }
+
+    /** The characters of the game this app plays, the European's and the American's alike. */
+    public static SongFont songFont(Context c) {
+        SongFont f = songFont;
+        if (f != null) return f;
+        String text = null;
+        try (InputStream in = c.getAssets().open(SongFont.ASSET_PATH)) {
+            text = new String(readAll(in), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            Log.w(TAG, "no " + SongFont.ASSET_PATH + ": the songs' names keep plain letters only");
+        }
+        songFont = f = SongFont.parse(text, SongFont.EUR);
+        return f;
     }
 
     /** The build's numbers from its own file in the APK's tools; {@link BuildNeeds#NONE} when it cannot be read. */
