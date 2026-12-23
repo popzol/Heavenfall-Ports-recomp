@@ -142,6 +142,20 @@ public class MorePresenterTest {
         assertEquals("hf_more_why_not_installed", row(rows(none), More.MY_SONGS).unavailable.key);
     }
 
+    /** Catches an entry that ends the app, or starts a job, open while a song is made; and My songs closed (its Cancel). */
+    @Test
+    public void whatEndsTheAppWaitsForASong() {
+        HomeModel.Input in = input();
+        in.undoImport = true;
+        in.songBusy = true;
+        List<MorePresenter.Row> rows = rows(in);
+        for (More m : new More[] {More.IMPORT_SAVE, More.UNDO_IMPORT, More.SAVE_FOLDER, More.EVENT_QUESTS, More.REINSTALL,
+                More.REBUILD}) {
+            assertEquals(m.name(), "hf_more_why_song", row(rows, m).unavailable.key);
+        }
+        assertTrue(row(rows, More.MY_SONGS).enabled);
+    }
+
     /** Catches Reinstall and Build again giving no reason when nothing is installed, the dumps are wrong or offline. */
     @Test
     public void reinstallAndRebuildSayWhy() {

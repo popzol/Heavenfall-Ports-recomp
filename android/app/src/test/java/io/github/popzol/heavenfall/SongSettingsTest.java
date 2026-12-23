@@ -42,12 +42,14 @@ public class SongSettingsTest {
     @Test
     public void theNativeCallsArraysAgree() {
         String jni = Support.readRepo("heavenfall/jni/hf_song_jni.c");
-        String java = Support.read("src/main/java/io/github/popzol/heavenfall/app/SongNative.java");
+        String java = Support.read("src/main/java/io/github/popzol/heavenfall/SongMaking.java");
         Matcher c = Pattern.compile("#define RESULT (\\d+)").matcher(jni);
         Matcher j = Pattern.compile("RESULT = (\\d+)").matcher(java);
         assertTrue(c.find() && j.find());
         assertEquals(c.group(1), j.group(1));
-        assertTrue(jni.contains("Java_io_github_popzol_heavenfall_app_SongNative_nativeMake"));
+        for (String call : new String[] {"nativePlan", "nativeMake"}) {
+            assertTrue(call, jni.contains("Java_io_github_popzol_heavenfall_app_SongNative_" + call + "("));
+        }
     }
 
     /** Catches a file outside the songs' folder, or a file this app does not understand read anyway. */
