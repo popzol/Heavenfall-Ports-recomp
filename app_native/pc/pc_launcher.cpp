@@ -38,6 +38,8 @@ namespace {
 // ---- what is in a folder -------------------------------------------------------------------------
 
 constexpr unsigned long long kUsa = 0x00126300ull, kEur = 0x00126100ull, kMh4g = 0x0011D700ull;
+// Temporary gate: European support is disabled in the ports; flip to true to re-enable.
+constexpr bool kAllowEur = false;
 
 // "game", "update" or "" for a file: by the title in it (an NCSD's partition 0, a CIA's content 0), as Dump.describe.
 // `unique` gets the title's own number (kUsa, kEur, kMh4g); heavenfall (B563): `facts` whether the copy is decrypted,
@@ -217,18 +219,21 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
     }
     const bool pair[2] = {!bases[0].empty() && !updates[0].empty(), !bases[1].empty() && !updates[1].empty()};
     // (both regions' pairs: the one Heavenfall is installed for, so that nothing changes by itself; else the American)
-    const int pick = pair[0] && pair[1] ? (hfhome::installed_region_in(hfopt::installed_dir()) == hfhome::kEur ? 1 : 0)
-                     : pair[0]          ? 0
-                     : pair[1]          ? 1
-                                        : -1;
+    const int pick = kAllowEur
+        ? (pair[0] && pair[1] ? (hfhome::installed_region_in(hfopt::installed_dir()) == hfhome::kEur ? 1 : 0)
+           : pair[0]          ? 0
+           : pair[1]          ? 1
+                              : -1)
+        : (pair[0] ? 0 : -1);
+    const bool eur_only_or_mixed = !kAllowEur && pick < 0 && (!bases[1].empty() || !updates[1].empty());
     // A game and an update of two regions (and no pair of one): neither is used. Else a lone game or update is kept, as
     // before, so that the screen names it and its region's missing half
-    const bool mixed = pick < 0 && ((!bases[0].empty() && !updates[1].empty()) || (!bases[1].empty() && !updates[0].empty()));
+    const bool mixed = kAllowEur && pick < 0 && ((!bases[0].empty() && !updates[1].empty()) || (!bases[1].empty() && !updates[0].empty()));
     if (pick >= 0) {
         f.base = bases[pick], f.update = updates[pick];
         f.region = pick == 1 ? hfhome::kEur : hfhome::kUsa;
-    } else if (!mixed) {
-        const int r = !bases[1].empty() || !updates[1].empty() ? 1 : 0;
+    } else if (!mixed && !eur_only_or_mixed) {
+        const int r = (kAllowEur && (!bases[1].empty() || !updates[1].empty())) ? 1 : 0;
         f.base = bases[r], f.update = updates[r];
         if (!f.base.empty() || !f.update.empty()) f.region = r == 1 ? hfhome::kEur : hfhome::kUsa;
     }
@@ -238,6 +243,13 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
     if (const char* lib = SDL_getenv("MH4U_CODE_LIBRARY"); f.library.empty() && lib != nullptr && *lib != 0) {
         std::error_code ec;
         if (fs::is_regular_file(mh4n::utf8::PathFromUtf8(lib), ec)) f.library = lib;
+    }
+    if (eur_only_or_mixed) {
+        f.problem = say("The European version is not supported right now: MH4U Heavenfall PC requires the American (USA) "
+                        "Monster Hunter 4 Ultimate (.3ds or .cci) and its 1.3.0 update (.cia), both decrypted.",
+                        "La versión europea no es compatible por ahora: MH4U Heavenfall PC requiere el Monster Hunter 4 "
+                        "Ultimate americano (USA, .3ds o .cci) y su actualización 1.3.0 (.cia), los dos descifrados.");
+        return f;
     }
     if (mixed) {
         const bool usa_game = !bases[0].empty();
@@ -258,19 +270,29 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
         return f;
     }
     if (mh4g && f.base.empty() && f.update.empty()) {
-        f.problem = say("This is Monster Hunter 4G, which MH4U Heavenfall PC does not play: it works with Monster Hunter 4 Ultimate, "
-                        "American or European (.3ds or .cci), and its update (.cia: 1.3.0 for the American game, 1.1.0 for the "
-                        "European one), both decrypted.",
-                        "Esto es Monster Hunter 4G, que MH4U Heavenfall PC no juega: funciona con Monster Hunter 4 Ultimate, "
-                        "americano o europeo (.3ds o .cci), y su actualización (.cia: la 1.3.0 del juego americano, la 1.1.0 del "
-                        "europeo), los dos descifrados.");
+        f.problem = kAllowEur
+            ? say("This is Monster Hunter 4G, which MH4U Heavenfall PC does not play: it works with Monster Hunter 4 Ultimate, "
+                  "American or European (.3ds or .cci), and its update (.cia: 1.3.0 for the American game, 1.1.0 for the "
+                  "European one), both decrypted.",
+                  "Esto es Monster Hunter 4G, que MH4U Heavenfall PC no juega: funciona con Monster Hunter 4 Ultimate, "
+                  "americano o europeo (.3ds o .cci), y su actualización (.cia: la 1.3.0 del juego americano, la 1.1.0 del "
+                  "europeo), los dos descifrados.")
+            : say("This is Monster Hunter 4G, which MH4U Heavenfall PC does not play: it requires the American (USA) "
+                  "Monster Hunter 4 Ultimate (.3ds or .cci) and its 1.3.0 update (.cia), both decrypted.",
+                  "Esto es Monster Hunter 4G, que MH4U Heavenfall PC no juega: requiere el Monster Hunter 4 Ultimate "
+                  "americano (USA, .3ds o .cci) y su actualización 1.3.0 (.cia), los dos descifrados.");
         return f;
     }
     if (f.base.empty() && f.update.empty()) {
-        f.problem = say("No game here: the folder needs your game, American or European (.3ds or .cci), and its update (.cia: "
-                        "1.3.0 for the American game, 1.1.0 for the European one), both decrypted.",
-                        "Aquí no hay juego: la carpeta necesita tu juego, americano o europeo (.3ds o .cci), y su actualización "
-                        "(.cia: la 1.3.0 del juego americano, la 1.1.0 del europeo), los dos descifrados.");
+        f.problem = kAllowEur
+            ? say("No game here: the folder needs your game, American or European (.3ds or .cci), and its update (.cia: "
+                  "1.3.0 for the American game, 1.1.0 for the European one), both decrypted.",
+                  "Aquí no hay juego: la carpeta necesita tu juego, americano o europeo (.3ds o .cci), y su actualización "
+                  "(.cia: la 1.3.0 del juego americano, la 1.1.0 del europeo), los dos descifrados.")
+            : say("No game here: the folder needs the American (USA) Monster Hunter 4 Ultimate (.3ds or .cci) and its "
+                  "1.3.0 update (.cia), both decrypted.",
+                  "Aquí no hay juego: la carpeta necesita el Monster Hunter 4 Ultimate americano (USA, .3ds o .cci) y su "
+                  "actualización 1.3.0 (.cia), los dos descifrados.");
         return f;
     }
     const bool eur = f.region == hfhome::kEur;
@@ -538,12 +560,18 @@ const char* FailureText(const char* stage) {
                  "No se puede escribir en la carpeta del juego. Elige una carpeta en la que puedas escribir (no dentro de "
                  "Archivos de programa).");
     if (s == "extract" || s == "version" || s == "mods")
-        return T("Your game files aren't the ones needed: the game (.3ds or .cci) and its update (.cia: 1.3.0 for the American "
-                 "game, 1.1.0 for the European one), both decrypted, from your own copy. A code mod in the folder's mods may "
-                 "not fit this version.",
-                 "Tus archivos del juego no son los que hacen falta: el juego (.3ds o .cci) y su actualización (.cia: la 1.3.0 "
-                 "del juego americano, la 1.1.0 del europeo), los dos descifrados, de tu propia copia. Un mod de código en la "
-                 "carpeta mods puede no servir para esta versión.");
+        return kAllowEur
+            ? T("Your game files aren't the ones needed: the game (.3ds or .cci) and its update (.cia: 1.3.0 for the American "
+                "game, 1.1.0 for the European one), both decrypted, from your own copy. A code mod in the folder's mods may "
+                "not fit this version.",
+                "Tus archivos del juego no son los que hacen falta: el juego (.3ds o .cci) y su actualización (.cia: la 1.3.0 "
+                "del juego americano, la 1.1.0 del europeo), los dos descifrados, de tu propia copia. Un mod de código en la "
+                "carpeta mods puede no servir para esta versión.")
+            : T("Your game files aren't the ones needed: the American (USA) game (.3ds or .cci) and its 1.3.0 update (.cia), "
+                "both decrypted, from your own copy. A code mod in the folder's mods may not fit this version.",
+                "Tus archivos del juego no son los que hacen falta: el juego americano (USA, .3ds o .cci) y su actualización "
+                "1.3.0 (.cia), los dos descifrados, de tu propia copia. Un mod de código en la carpeta mods puede no servir "
+                "para esta versión.");
     if (s == "memory")
         return T("The PC ran out of memory. Close other programs and try again: it goes on from where it stopped, with fewer "
                  "compilers.",
@@ -821,10 +849,13 @@ std::string pc_launcher(const PcGameFolder& current, bool es, bool open_builder)
             ImGui::PushTextWrapPos(pad + w);
             Wrapped(T("Choose the folder with your own copy of the game. It needs:",
                       "Elige la carpeta con tu propia copia del juego. Necesita:"), TEXT);
-            Wrapped(T("  - the game, American or European (.3ds or .cci), and its update (.cia: 1.3.0 for the American game, "
-                      "1.1.0 for the European one), both decrypted;",
-                      "  - el juego, americano o europeo (.3ds o .cci), y su actualización (.cia: la 1.3.0 del juego americano, "
-                      "la 1.1.0 del europeo), los dos descifrados;"), DIM);
+            Wrapped(kAllowEur
+                ? T("  - the game, American or European (.3ds or .cci), and its update (.cia: 1.3.0 for the American game, "
+                    "1.1.0 for the European one), both decrypted;",
+                    "  - el juego, americano o europeo (.3ds o .cci), y su actualización (.cia: la 1.3.0 del juego americano, "
+                    "la 1.1.0 del europeo), los dos descifrados;")
+                : T("  - the American (USA) game (.3ds or .cci) and its 1.3.0 update (.cia), both decrypted;",
+                    "  - el juego americano (USA, .3ds o .cci) y su actualización 1.3.0 (.cia), los dos descifrados;"), DIM);
             Wrapped(T("  - the game's code library, mh4u_code_native.dll with its .id, made once on this PC from your game "
                       "(Build the game code on this PC);",
                       "  - la librería de código del juego, mh4u_code_native.dll con su .id, que se crea una vez en esta PC con "

@@ -55,8 +55,8 @@
     <!-- La lista de preparación -->
     <string name="hf_check_permission">Acceso a tus archivos</string>
     <string name="hf_check_folder">Carpeta del juego</string>
-    <string name="hf_check_game">Monster Hunter 4 Ultimate (EE. UU. o Europa)</string>
-    <string name="hf_check_update">La actualización del juego (1.3.0 EE. UU., 1.1.0 Europa)</string>
+    <string name="hf_check_game">Monster Hunter 4 Ultimate (USA)</string>
+    <string name="hf_check_update">La actualización del juego (1.3.0 USA)</string>
     <string name="hf_check_xx">Monster Hunter XX (opcional)</string>
 
     <string name="hf_problem_permission">Heavenfall todavía no puede leer tus archivos</string>
@@ -65,27 +65,27 @@
     <string name="hf_advice_folder">Elige la carpeta donde tienes los archivos de tu Monster Hunter 4 Ultimate.</string>
 
     <string name="hf_problem_game_missing">No se encontró Monster Hunter 4 Ultimate</string>
-    <string name="hf_advice_game_missing">Copia en la carpeta tu propio juego americano o europeo descifrado (.3ds, .cci o .cxi).</string>
+    <string name="hf_advice_game_missing">Copia en la carpeta tu propio juego americano (USA) descifrado (.3ds, .cci o .cxi).</string>
     <string name="hf_problem_game_encrypted">Tu copia del juego está cifrada</string>
     <string name="hf_advice_game_encrypted">Vuelve a volcar el juego como una copia descifrada.</string>
-    <string name="hf_problem_game_region">Esta copia del juego no es ni la americana ni la europea</string>
-    <string name="hf_advice_game_region">Heavenfall necesita el Monster Hunter 4 Ultimate americano o el europeo.</string>
+    <string name="hf_problem_game_region">Esta copia del juego no es la versión americana (USA)</string>
+    <string name="hf_advice_game_region">Por ahora Heavenfall requiere el Monster Hunter 4 Ultimate americano (USA). La versión europea aún no es compatible.</string>
     <string name="hf_problem_game_version">Esto no es Monster Hunter 4 Ultimate</string>
-    <string name="hf_advice_game_version">Elige el Monster Hunter 4 Ultimate americano o el europeo.</string>
+    <string name="hf_advice_game_version">Elige el Monster Hunter 4 Ultimate americano (USA).</string>
     <string name="hf_problem_game_mh4g">Monster Hunter 4G solo funciona con Heavenfall en un emulador</string>
-    <string name="hf_advice_game_mh4g">Esta app necesita el Monster Hunter 4 Ultimate americano o europeo. Para Monster Hunter 4G, usa el programa de Windows o la web de Heavenfall.</string>
+    <string name="hf_advice_game_mh4g">Esta app necesita el Monster Hunter 4 Ultimate americano (USA). Para Monster Hunter 4G, usa el programa de Windows o la web de Heavenfall.</string>
     <string name="hf_problem_game_incomplete">Tu copia del juego está incompleta</string>
     <string name="hf_advice_game_incomplete">El archivo se cortó al copiarlo o descargarlo. Cópialo otra vez entero y espera a que termine la copia.</string>
     <string name="hf_problem_file">Archivo: %1$s</string>
 
     <string name="hf_problem_update_missing">No se encontró la actualización del juego</string>
-    <string name="hf_advice_update_missing">Copia en la carpeta la actualización del juego (.cia, descifrada: 1.3.0 para el juego americano, 1.1.0 para el europeo).</string>
+    <string name="hf_advice_update_missing">Copia en la carpeta la actualización 1.3.0 americana (USA, .cia descifrada).</string>
     <string name="hf_problem_update_encrypted">Tu copia de la actualización está cifrada</string>
     <string name="hf_advice_update_encrypted">Vuelve a volcar la actualización como una copia descifrada.</string>
-    <string name="hf_problem_update_region">Esta actualización no es del mismo juego: no se pueden mezclar archivos americanos y europeos</string>
-    <string name="hf_advice_update_region">Usa la actualización de tu juego: la americana con el juego americano, la europea con el europeo.</string>
+    <string name="hf_problem_update_region">Esta actualización no es la versión americana (USA)</string>
+    <string name="hf_advice_update_region">Por ahora Heavenfall requiere la actualización 1.3.0 americana (USA). La versión europea aún no es compatible.</string>
     <string name="hf_problem_update_version">Esta no es la actualización que Heavenfall necesita</string>
-    <string name="hf_advice_update_version">Usa la versión 1.3.0 de la actualización americana o la 1.1.0 de la europea.</string>
+    <string name="hf_advice_update_version">Usa la versión 1.3.0 de la actualización americana (USA).</string>
     <string name="hf_problem_update_incomplete">Tu copia de la actualización está incompleta</string>
     <string name="hf_advice_update_incomplete">El archivo se cortó al copiarlo o descargarlo. Cópialo otra vez entero y espera a que termine la copia.</string>
 
@@ -194,7 +194,7 @@
     <string name="hf_advice_download_again">No se usó el archivo. Vuelve a intentar descargarlo.</string>
     <string name="hf_advice_other_signer">Instala Heavenfall de nuevo desde su página oficial: esta copia viene de otra fuente.</string>
     <string name="hf_advice_install_by_hand">Toca Instalar la versión nueva: el instalador de Android te pedirá que lo confirmes.</string>
-    <string name="hf_advice_game_files">Comprueba que tu juego y su actualización son los descifrados de la misma región (americano 1.3.0 o europeo 1.1.0).</string>
+    <string name="hf_advice_game_files">Comprueba que tu juego y su actualización son las copias descifradas de la versión americana (USA 1.3.0).</string>
     <string name="hf_advice_share_log">Vuelve a intentarlo; si falla otra vez, comparte el registro desde Más.</string>
 
     <!-- Las notificaciones del trabajo de actualización -->
@@ -217,7 +217,7 @@
     <string name="hf_apply_game_damaged">Tu copia del juego está dañada</string>
     <string name="hf_apply_game_different">Tu copia del juego no es la que se usó para hacer este mod</string>
     <string name="hf_apply_update_other">Esta no es la actualización con la que se hizo este mod</string>
-    <string name="hf_advice_apply_update_other">Usa la actualización de tu juego: la 1.3.0 para el americano, la 1.1.0 para el europeo.</string>
+    <string name="hf_advice_apply_update_other">Usa la versión 1.3.0 de la actualización americana (USA).</string>
     <string name="hf_apply_xx_needed">Este mod necesita MH XX</string>
     <string name="hf_advice_apply_xx_needed">Copia tu propio Monster Hunter XX descifrado en la carpeta.</string>
     <string name="hf_apply_xx_damaged">Tu copia de MH XX está dañada</string>
@@ -274,8 +274,8 @@
     <string name="hf_btn_later">Más tarde</string>
     <string name="hf_help_permission">Heavenfall lee tu juego del almacenamiento del móvil, así que Android tiene que dejarle ver todos los archivos. No cambia nada ahí.</string>
     <string name="hf_help_folder">Elige la carpeta donde están (o estarán) los archivos de tu juego. Heavenfall los lee desde ahí; el código del juego que construye se queda dentro de la app.</string>
-    <string name="hf_help_game">Heavenfall se crea a partir de tu propia copia del Monster Hunter 4 Ultimate americano o europeo, en un archivo .3ds, .cci o .cxi.</string>
-    <string name="hf_help_update">También necesita la actualización del juego, en un archivo .cia, del mismo juego y región: la 1.3.0 para el americano, la 1.1.0 para el europeo.</string>
+    <string name="hf_help_game">Heavenfall se crea a partir de tu propia copia del Monster Hunter 4 Ultimate americano (USA), en un archivo .3ds, .cci o .cxi.</string>
+    <string name="hf_help_update">También necesita la actualización 1.3.0 americana (USA), en un archivo .cia descifrado.</string>
     <string name="hf_help_xx">Opcional: con tu propia copia de Monster Hunter XX en la misma carpeta, Heavenfall añade aspectos de equipo y materiales raros de ese juego. Puedes saltarte esto.</string>
     <string name="hf_help_where">Copia el archivo a la carpeta del juego con un cable USB o un administrador de archivos y toca Comprobar de nuevo.</string>
     <string name="hf_help_decrypt">Una copia descifrada es una que cualquier programa puede leer. Hazla con tu propio juego en tu 3DS con GodMode9: una copia cifrada no sirve.</string>
