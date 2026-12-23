@@ -40,6 +40,7 @@ public final class Tuning {
     public final int fullBuildMinPercent;     // a build that compiled this percent of the units or more is a "from zero" one (FullBuild)
     public final long bigDownloadMb;          // an update's download over this is a reason to skip it (UpdateCost)
     public final java.util.List<String> selfInstallByHandBrands;   // brands whose phones install the app's own update through Android's installer (SelfUpdateRules)
+    public final Songs songs;
 
     private Tuning(JSONObject o) {
         minFreeDownloadMb = range(o, "min_free_download_mb", 1, 1L << 24);
@@ -69,6 +70,24 @@ public final class Tuning {
         JSONObject k = Json.child(o, "keep_alive");
         if (k == null) throw new InvalidException("tuning.json: no keep_alive");
         keepAlive = new KeepAlive(k);
+        JSONObject s = Json.child(o, "songs");
+        if (s == null) throw new InvalidException("tuning.json: no songs");
+        songs = new Songs(s);
+    }
+
+    /**
+     * Reading the player's own songs ({@code "songs"}): the longest file worth decoding ({@code max_source_s}; an automatic
+     * loop may end long before its file does), the free space kept while it is decoded and how long a decoder that gives
+     * nothing is waited for. The songs' own limits are the mod's ({@link SongSettings}).
+     */
+    public static final class Songs {
+        public final long maxSourceSeconds, freeMarginBytes, decoderStallMs;
+
+        private Songs(JSONObject o) {
+            maxSourceSeconds = range(o, "max_source_s", 60, 4L * 3600);
+            freeMarginBytes = range(o, "free_margin_mb", 1, 1L << 20) * MB;
+            decoderStallMs = range(o, "decoder_stall_s", 1, 120) * 1000;
+        }
     }
 
     /**

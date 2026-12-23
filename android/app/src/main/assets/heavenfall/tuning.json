@@ -23,6 +23,11 @@
     "auto_resume_max": 3,
     "log_runs": 3
   },
+  "songs": {
+    "max_source_s": 1200,
+    "free_margin_mb": 200,
+    "decoder_stall_s": 20
+  },
   "skip": {
     "full_build_min_percent": 80,
     "big_download_mb": 200

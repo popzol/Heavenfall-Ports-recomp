@@ -20,6 +20,8 @@ public final class LauncherMod {
     public static final String NAME = "Heavenfall";
     public static final String STAGING = ".heavenfall-staging";
     public static final String OLD = ".heavenfall-old";
+    /** The mod folder of the player's own songs ({@link SongLibrary}): beside the mod's, so no update touches it. */
+    public static final String SONGS = "Heavenfall songs";
 
     private LauncherMod() {
     }
@@ -49,16 +51,21 @@ public final class LauncherMod {
         return new File(modsFolder(home), OLD);
     }
 
+    public static File songsDir(File home) {
+        return new File(modsFolder(home), SONGS);
+    }
+
     /** The folder's swap: staging, installed and the old one, all in the mods folder. */
     public static ModSwap swap(File home) {
         return new ModSwap(modDir(home), stagingDir(home), oldDir(home));
     }
 
-    /** A name in load/mods that is this mod's (the file systems of SD cards ignore the case, so the name does). */
+    /** A name in load/mods that is the launcher's, this mod's or the songs' (the file systems of SD cards ignore the case, so the name does). */
     public static boolean isReserved(String modName) {
         if (modName == null) return false;
         String n = modName.trim().toLowerCase(Locale.ROOT);
-        return n.equals(NAME.toLowerCase(Locale.ROOT)) || n.equals(STAGING) || n.equals(OLD);
+        return n.equals(NAME.toLowerCase(Locale.ROOT)) || n.equals(STAGING) || n.equals(OLD)
+                || n.equals(SONGS.toLowerCase(Locale.ROOT));
     }
 
     private static final String[] CODE_FILES = {"exefs/code.ips", "exefs/code.bps", "exefs/code.bin", "code.ips",

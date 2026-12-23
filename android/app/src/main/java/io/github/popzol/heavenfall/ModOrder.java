@@ -40,6 +40,14 @@ public final class ModOrder {
         return out;
     }
 
+    /** Whether the file in {@code mods} has {@code name} off; a name it does not have is on, as the game reads it. */
+    public static boolean isOff(File mods, String name) {
+        String text = Records.read(new File(mods, FILE));
+        if (text == null) return false;
+        for (String line : text.split("\n")) if (line.trim().equals(OFF + name)) return true;
+        return false;
+    }
+
     /** {@link #withOff} on the file in {@code mods}, written whole; an unreadable file is an error, never "empty". */
     public static void keepOff(File mods, String name, boolean turnOff) throws IOException {
         File file = new File(mods, FILE);
