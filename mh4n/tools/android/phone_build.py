@@ -77,7 +77,7 @@ import build_tuning  # noqa: E402
 from recomp import jobs as compile_jobs  # noqa: E402
 from recomp import objcache  # noqa: E402
 
-TITLE = "0004000000126300"
+STAGED = "mod"           # the staged mod's folder in load/mods: no title's id, which only that region's game would read
 LIBRARY = "libmh4u_code_native.so"
 CACHE = "object-cache"   # the objects' cache, beside the work folder (which --clean deletes)
 
@@ -470,9 +470,9 @@ class CompileProgress(threading.Thread):
 
 
 def stage_mod(mod: str, user_dir: str) -> str:
-    """The code mod as build_game.py reads it (load/mods/<title>, Azahar's layout), from the folder the player chose: a
-    mods folder with 0004000000126300 in it (or a mod's folder with it inside), or the mod's own folder (with exefs):
-    what the PC scripts beside this file take."""
+    """The code mod as build_game.py reads it (a folder of load/mods), from the folder the player chose: a
+    mods folder with 0004000000126300 or 0004000000126100 in it (or a mod's folder with it inside), or the mod's own
+    folder (with exefs): what the PC scripts beside this file take."""
     title = None
     for depth_dir in [mod] + sorted(os.path.join(mod, d) for d in os.listdir(mod) if os.path.isdir(os.path.join(mod, d))):
         for name in sorted(os.listdir(depth_dir)) if os.path.isdir(depth_dir) else []:
@@ -484,9 +484,9 @@ def stage_mod(mod: str, user_dir: str) -> str:
     if title is None and os.path.isdir(os.path.join(mod, "exefs")):
         title = mod
     if title is None:
-        raise SystemExit(f"there is no {TITLE} or exefs folder in {mod}")
+        raise SystemExit(f"there is no 0004000000126300, 0004000000126100 or exefs folder in {mod}")
     shutil.rmtree(user_dir, ignore_errors=True)
-    dest = os.path.join(user_dir, "load", "mods", TITLE)
+    dest = os.path.join(user_dir, "load", "mods", STAGED)
     os.makedirs(os.path.dirname(dest))
     shutil.copytree(title, dest)
     return title

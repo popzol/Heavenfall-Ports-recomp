@@ -3,6 +3,7 @@ translation's memory, each failing by name before the long part starts (no game 
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -13,7 +14,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "tools", "android"))
 
+import build_game  # noqa: E402
 import build_tuning  # noqa: E402
+import code_mods  # noqa: E402
 import phone_build  # noqa: E402
 
 
@@ -80,3 +83,18 @@ def test_the_tuning_file_is_checked(tmp_path):
     t = build_tuning.load()
     assert 0 < build_tuning.unit_bytes(t) and build_tuning.compile_mb(t, build_tuning.unit_bytes(t)) <= \
         t["compile"]["job_mb"] + 1
+
+
+@pytest.mark.parametrize("program_id", [0x0004000E00126300, 0x0004000E00126100], ids=["usa", "eur"])
+@pytest.mark.parametrize("inside", ["", "0004000000126100"], ids=["own_folder", "title_folder"])
+def test_the_staged_mod_is_built_in_whatever_the_games_region(tmp_path, program_id, inside):
+    """Staged under the American title, the European game's build left the mod out: the library was the unmodded game's
+    and the runtime refused it at every start (B761)."""
+    exefs = tmp_path / "Heavenfall" / inside / "exefs"
+    exefs.mkdir(parents=True)
+    (exefs / "code.bin").write_bytes(b"modded")
+    user = str(tmp_path / "work" / "mods")
+    phone_build.stage_mod(str(tmp_path / "Heavenfall"), user)
+    args = argparse.Namespace(no_mods=False, game_mods=None, mods=user, install=None, native=True)
+    code, used = code_mods.apply_folders(b"the game", build_game.mod_folders(args, program_id))
+    assert (code, len(used)) == (b"modded", 1)

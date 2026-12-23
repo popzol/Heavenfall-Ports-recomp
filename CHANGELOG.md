@@ -31,6 +31,10 @@
 
 ## Heavenfall for Android
 
+### Not released yet
+
+- The European game starts again after its code is built on the phone; the first start builds it once more.
+
 ### 1.2.0
 
 - The European game with its 1.1 update plays too; a folder of the other region takes your save along.
@@ -931,6 +935,10 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - El registro lista los volcados de la carpeta del juego, qué es cada uno y cuáles tomó el programa.
 
 ## Heavenfall para Android
+
+### Sin publicar
+
+- El juego europeo vuelve a arrancar tras compilar su código en el móvil; la primera vez se compila de nuevo.
 
 ### 1.2.0
 
