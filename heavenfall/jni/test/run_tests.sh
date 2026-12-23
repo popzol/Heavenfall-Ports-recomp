@@ -21,4 +21,18 @@ gcc -std=gnu99 -O1 -Wall -Wextra -Werror -I "$shared" -I "$here/.." "$here/hf_te
     -o "$build/hf_test"
 
 rm -rf "$build/work"
-"$build/hf_test" "$here/fixtures" "$build/work"
+failed=0
+"$build/hf_test" "$here/fixtures" "$build/work" || failed=$?
+
+# the player's songs: the kernel with the app's flags (../CMakeLists.txt), its file layer and their tests
+songs=""
+for name in song song_adpcm song_fft song_loop song_resample; do
+    gcc -std=c11 -O2 -Wall -Wextra -Werror -ffp-contract=off -fno-fast-math -fno-math-errno -I "$shared" \
+        -c "$shared/$name.c" -o "$build/$name.o"
+    songs="$songs $build/$name.o"
+done
+gcc -std=gnu11 -O2 -Wall -Wextra -Werror -I "$shared" -I "$here/.." "$here/hf_song_test.c" "$here/../hf_song_file.c" \
+    $songs -lm -o "$build/hf_song_test"
+mkdir -p "$build/songs"
+"$build/hf_song_test" "$build/songs" || failed=$((failed + $?))
+exit $failed

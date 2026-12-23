@@ -5,6 +5,8 @@ file with `-Wall -Wextra -Werror`, and runs `hf_test.c` over `fixtures/`. The ex
 failed. Gradle's `externalNativeBuild` builds the same files for the phone (`../CMakeLists.txt`); the JNI
 (`../hf_jni.c`) is built there only.
 
+`hf_song_test.c` is the same for the player's own songs: `../hf_song_file.c` over the song kernel, with synthetic audio.
+
 ## The fixtures
 
 Everything in `fixtures/` is made up: no game data. `make_fixtures.py <Heavenfall checkout> <fixtures> <scratch>` makes
