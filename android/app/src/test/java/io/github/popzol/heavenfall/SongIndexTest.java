@@ -68,12 +68,14 @@ public class SongIndexTest {
         assertEquals(16 + 128 * 64, SongIndex.build(new TreeMap<>(), 128).length);
     }
 
-    /** Catches an index the game refuses taken as good here, and one of a later tool with longer parts refused. */
+    /** Catches an index the game refuses taken as good here, and one of a later tool with longer entries refused. */
     @Test
     public void whatTheGameRefusesIsRefused() {
         byte[] good = index(1, 16, 64, entry("a", 1, 1));
         assertEquals(1, SongIndex.parse(good).size());
-        assertEquals("a", SongIndex.parse(index(1, 24, 72, Arrays.copyOf(entry("a", 1, 1), 72))).get(0).name);
+        assertEquals("a", SongIndex.parse(index(1, 16, 72, Arrays.copyOf(entry("a", 1, 1), 72))).get(0).name);
+        assertNull("a longer header", SongIndex.parse(index(1, 24, 64, entry("a", 1, 1))));
+        assertNull("bytes after its end", SongIndex.parse(Arrays.copyOf(good, good.length + 1)));
         assertNull("another version", SongIndex.parse(index(2, 16, 64, entry("a", 1, 1))));
         assertNull("cut", SongIndex.parse(Arrays.copyOf(good, good.length - 1)));
         assertNull("no header", SongIndex.parse(new byte[15]));
@@ -86,6 +88,7 @@ public class SongIndexTest {
         assertNull("another magic", SongIndex.parse(magic));
         byte[] longName = entry("a", 1, 1);
         longName[1] = 25;
-        assertNull("a name past its room", SongIndex.parse(index(1, 16, 64, longName)));
+        assertEquals("a name past its room is read as the room", SongIndex.NAME_UNITS,
+                SongIndex.parse(index(1, 16, 64, longName)).get(0).name.length());
     }
 }

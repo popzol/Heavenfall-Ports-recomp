@@ -60,21 +60,21 @@ public final class SongIndex {
     }
 
     /**
-     * The used slots of an index, or null for bytes the game would not take as one. A longer header or longer entries of a
-     * later version of the tools are read by their first fields.
+     * The used slots of an index, or null for bytes the game would not take as one: the game's own rule, part by part
+     * (Heavenfall's docs/music/custom_songs.md, "The rule for an index"). Longer entries of a later version of the tools
+     * are read by their first fields; a name's length past its room is read as the room.
      */
     public static SortedMap<Integer, Entry> parse(byte[] data) {
         if (data == null || data.length < HEADER) return null;
         ByteBuffer b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         int header = b.getShort(6) & 0xFFFF, size = b.getShort(8) & 0xFFFF, slots = b.getShort(10) & 0xFFFF;
-        if (b.getInt(0) != MAGIC || b.getShort(4) != VERSION || header < HEADER || size < ENTRY || slots > MAX_SLOTS
-                || data.length < header + (long) slots * size || (b.getInt(12) & U32) != crc(data, header)) return null;
+        if (b.getInt(0) != MAGIC || b.getShort(4) != VERSION || header != HEADER || size < ENTRY || slots > MAX_SLOTS
+                || data.length != header + (long) slots * size || (b.getInt(12) & U32) != crc(data, header)) return null;
         SortedMap<Integer, Entry> found = new TreeMap<>();
         for (int slot = 0; slot < slots; slot++) {
             int at = header + slot * size;
             if ((b.get(at) & USED) == 0) continue;
-            int units = b.get(at + 1) & 0xFF;
-            if (units > NAME_UNITS) return null;
+            int units = Math.min(b.get(at + 1) & 0xFF, NAME_UNITS);
             found.put(slot, new Entry(new String(data, at + 2, 2 * units, StandardCharsets.UTF_16LE),
                     b.getInt(at + 52) & U32, b.getInt(at + 56) & U32));
         }
