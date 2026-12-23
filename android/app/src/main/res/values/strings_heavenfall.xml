@@ -379,4 +379,12 @@
     <string name="hf_songs_fail_memory">There is not enough free memory to make that song. Close other apps and try again.</string>
     <string name="hf_songs_fail_space">There is not enough free space to make that song. Free some space and try again.</string>
     <string name="hf_songs_fail_other">That did not work. Try again; if it happens again, share the log from More.</string>
+    <string name="hf_state_song">One of your songs is being made. Wait until it is ready, or cancel it in More, My songs.</string>
+    <string name="hf_fail_song">One of your songs is being made</string>
+    <string name="hf_advice_song">Wait until it is ready, or cancel it in More, My songs.</string>
+    <string name="hf_more_why_song">Not while one of your songs is being made</string>
+    <string name="hf_songs_old_mod">Your Heavenfall is from before the songs of your own: the game plays them after you update it on Home.</string>
+    <string name="hf_songs_record_damaged">The list of your songs cannot be read, so nothing can be changed here and nothing is written over it. The game goes on with the songs it has. Share the log from More to get help.</string>
+    <string name="hf_songs_record_later">A newer version of this app made the list of your songs. Update the app to change it; the game goes on with the songs it has.</string>
+    <string name="hf_songs_cut">\"%1$s\" was not added: the app closed while the song was being made. Add it again.</string>
 </resources>

@@ -331,6 +331,7 @@ public class SaveFolderActivity extends Activity {
 
     /** The choice waits for the next start; the app restarts (the game must not save over what comes next). */
     private void commit(File folder, boolean keepFolder) {
+        if (io.github.popzol.heavenfall.app.SongGate.refuses(this)) return;  // BEGIN/END heavenfall: the restart would lose the song being made
         if (!SaveFolder.setPending(this, folder, keepFolder)) {
             say(es ? "No se pudo preparar el cambio. No se cambió nada." : "The change could not be prepared. Nothing was changed.", true);
             return;

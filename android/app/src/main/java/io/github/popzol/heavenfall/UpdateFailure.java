@@ -19,6 +19,8 @@ public enum UpdateFailure {
     UNEXPECTED("hf_fail_unexpected", "hf_advice_resume"),
     /** The game is open in its own task: no job starts until it is closed ({@link GameOpen}). */
     GAME_OPEN("hf_fail_game_open", "hf_advice_close_game"),
+    /** One of the player's songs is being made ({@link SongWork}). */
+    SONG("hf_fail_song", "hf_advice_song"),
     // the app's own update
     SELF_UNREADABLE("hf_fail_self_unreadable", "hf_advice_download_again"),
     SELF_OTHER_APP("hf_fail_self_other_app", "hf_advice_download_again"),

@@ -89,11 +89,11 @@ public final class SongSettings {
     }
 
     /**
-     * The memory the kernel holds for a source of {@code seconds}: 32 bits for each sample of two channels of the finished
-     * song, first the samples and then the encoder's statistics (Heavenfall's docs/music/custom_songs_kernel.md).
+     * The memory the kernel holds for a finished song of {@code samples}, as counted on the PC: its samples, 16 bits a
+     * channel, and the encoder's work on one channel, 32 bits (Heavenfall's docs/music/custom_songs_kernel.md).
      */
-    public long kernelBytes(double seconds) {
-        return (long) (Math.min(maxSeconds, seconds) * rate * 2 * 4);
+    public static long kernelBytes(long samples, int channels) {
+        return samples * (2 * channels + 4);
     }
 
     /** The kernel's tuning (hf_song_tuning, its fields in order). */

@@ -664,6 +664,7 @@ public class SaveActivity extends Activity {
 
     /** The save into save_import/<the game's title>/ (checked first), then the app starts again and the gate applies it. */
     private void stage(Source s) {
+        if (io.github.popzol.heavenfall.app.SongGate.refuses(this)) return;  // BEGIN/END heavenfall: the restart would lose the song being made
         record(this, true, "from " + s.data + " (" + s.label + "), the place says " + (s.title == null ? "nothing of the game" : s.title)
                 + ", the game is " + game + (s.ext != null ? ", extdata " + s.ext : ", no extdata"));
         if (s.problem != null) {
@@ -715,6 +716,8 @@ public class SaveActivity extends Activity {
      */
     static String stageUndo(Activity a) {
         boolean es = Look.es();
+        if (io.github.popzol.heavenfall.SongWork.isBusy())   // (the restart would lose the song being made)
+            return io.github.popzol.heavenfall.app.Texts.resolve(a, io.github.popzol.heavenfall.SongsPresenter.BUSY);
         File copy = io.github.popzol.heavenfall.SaveTransfer.undoCopy(SaveFolder.backups(a));
         if (copy == null) return es ? "No hay ninguna partida guardada de antes de importar." : "There is no save kept from before an import.";
         File staged = importDir(a);

@@ -93,35 +93,54 @@ static int holds(int fd, int64_t size) {
 #endif
 }
 
-int hf_song_file(int pcm_fd, int64_t frames, int64_t rate, int64_t channels, int64_t mode, const hf_song_limits *limits,
-                 const hf_song_tuning *tuning, int out_fd, hf_song_result *result, int64_t *faults) {
-    int64_t bytes, room = 0;
+/* The audio mapped, its size in *bytes; NULL with *status set when it cannot be. */
+static int16_t *map_audio(int fd, int64_t frames, int64_t channels, int64_t *bytes, int *status) {
+    int16_t *pcm;
+    *status = HF_SONG_REFUSED;
+    if (frames <= 0 || frames > INT64_MAX / 8 || (channels != 1 && channels != 2)) return NULL;
+    *bytes = frames * channels * 2;
+    *status = HF_SONG_NO_MEMORY;
+    if ((uint64_t)*bytes > SIZE_MAX / 2) return NULL;
+    *status = HF_SONG_FILE_ERROR;
+    pcm = holds(fd, *bytes) ? map(fd, *bytes, 0) : NULL;
+    if (pcm) *status = HF_DONE;
+    return pcm;
+}
+
+int hf_song_plan(int pcm_fd, int64_t frames, int64_t rate, int64_t channels, int64_t mode, const hf_song_limits *limits,
+                 const hf_song_tuning *tuning, hf_song_result *result) {
+    int64_t bytes;
+    int status;
+    int16_t *pcm = map_audio(pcm_fd, frames, channels, &bytes, &status);
+    memset(result, 0, sizeof *result);
+    if (!pcm) return status;
+    status = hf_song_make(pcm, frames, rate, channels, mode, 0, 0, limits, tuning, NULL, 0, result);
+    unmap(pcm_fd, pcm, bytes, 0);
+    return status == HF_SONG_NO_ROOM ? HF_DONE : status;
+}
+
+int hf_song_file(int pcm_fd, int64_t frames, int64_t rate, int64_t channels, int64_t mode, int64_t loop_start,
+                 int64_t loop_end, const hf_song_limits *limits, const hf_song_tuning *tuning, int out_fd, int64_t room,
+                 hf_song_result *result, int64_t *faults) {
+    int64_t bytes;
     int16_t *pcm;
     uint8_t *out;
     int status;
     memset(result, 0, sizeof *result);
     *faults = 0;
-    if (frames <= 0 || frames > INT64_MAX / 8 || (channels != 1 && channels != 2)) return HF_SONG_REFUSED;
-    bytes = frames * channels * 2;
-    if ((uint64_t)bytes > SIZE_MAX / 2) return HF_SONG_NO_MEMORY;
-    status = hf_song_room(frames, rate, limits->max_seconds, &room);
-    if (status != HF_DONE) return status;
-    if (!holds(pcm_fd, bytes)) return HF_SONG_FILE_ERROR;
-    status = fill(out_fd, room);
-    if (status != HF_DONE) {
-        (void)!TRUNCATE(out_fd, 0);
-        return status;
+    status = room > 0 && (uint64_t)room <= SIZE_MAX / 2 ? fill(out_fd, room) : HF_SONG_REFUSED;
+    pcm = status == HF_DONE ? map_audio(pcm_fd, frames, channels, &bytes, &status) : NULL;
+    if (pcm) {
+        out = map(out_fd, room, 1);
+        if (out) {
+            status = hf_song_make(pcm, frames, rate, channels, mode, loop_start, loop_end, limits, tuning, out, room, result);
+            if (status == HF_DONE && (hf_song_check(out, result->size, faults) != HF_DONE || *faults)) status = HF_SONG_FILE_BAD;
+            if (unmap(out_fd, out, room, status == HF_DONE) != 0 && status == HF_DONE) status = HF_SONG_FILE_ERROR;
+        } else {
+            status = HF_SONG_FILE_ERROR;
+        }
+        unmap(pcm_fd, pcm, bytes, 0);
     }
-    pcm = map(pcm_fd, bytes, 0);
-    out = pcm ? map(out_fd, room, 1) : NULL;
-    if (out) {
-        status = hf_song_make(pcm, frames, rate, channels, mode, 0, 0, limits, tuning, out, room, result);
-        if (status == HF_DONE && (hf_song_check(out, result->size, faults) != HF_DONE || *faults)) status = HF_SONG_FILE_BAD;
-        if (unmap(out_fd, out, room, status == HF_DONE) != 0 && status == HF_DONE) status = HF_SONG_FILE_ERROR;
-    } else {
-        status = HF_SONG_FILE_ERROR;
-    }
-    if (pcm) unmap(pcm_fd, pcm, bytes, 0);
     if (TRUNCATE(out_fd, status == HF_DONE ? result->size : 0) != 0 && status == HF_DONE) status = HF_SONG_FILE_ERROR;
     return status;
 }

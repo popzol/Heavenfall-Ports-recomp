@@ -394,6 +394,7 @@ public class ExtraImportActivity extends Activity {
     }
 
     private void confirm() {
+        if (io.github.popzol.heavenfall.app.SongGate.refuses(this)) return;  // BEGIN/END heavenfall: the restart would lose the song being made
         if (!found.dlc.isEmpty()) {
             main.setEnabled(false);
             leave.setEnabled(false);

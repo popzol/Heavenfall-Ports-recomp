@@ -15,7 +15,9 @@ public final class StartCheck {
         NO_LIBRARY("hf_state_build_needed"),
         LIBRARY_UNKNOWN("hf_state_rebuild_unknown"),
         OTHER_TOOLS("hf_state_rebuild_other_tools_noid"),
-        OTHER_MOD("hf_state_rebuild_other_mod");
+        OTHER_MOD("hf_state_rebuild_other_mod"),
+        /** One of the player's songs is being made in this process ({@link SongWork}). */
+        SONG("hf_state_song");
 
         /** What the player is told (the home screen then offers what fixes it). */
         public final Text text;

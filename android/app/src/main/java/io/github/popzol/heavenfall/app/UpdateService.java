@@ -100,6 +100,10 @@ public final class UpdateService extends Service {
                 publish(failed(new UpdateException(UpdateFailure.GAME_OPEN, "start")));
                 return false;
             }
+            if (io.github.popzol.heavenfall.SongWork.isBusy()) {   // (one of the player's songs: a build would take its memory)
+                publish(failed(new UpdateException(UpdateFailure.SONG, "start")));
+                return false;
+            }
             try {
                 request.save();
             } catch (UpdateException e) {

@@ -32,7 +32,7 @@ import io.github.popzol.heavenfall.StartChoice;
  * import ask first; the first two start the update job and leave the screen for Home's bar. Home may open it with a
  * request the options left ({@link #EXTRA_REQUEST}): that entry runs at once, as a tap on it.
  */
-public final class MoreActivity extends ScreenActivity {
+public final class MoreActivity extends ScreenActivity implements SongJob.Listener {
     /** The entry to run as the screen opens (a {@link HomeRequest.Kind}'s name). */
     static final String EXTRA_REQUEST = "io.github.popzol.heavenfall.MORE_REQUEST";
     private Snapshot snapshot;
@@ -74,7 +74,20 @@ public final class MoreActivity extends ScreenActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        SongJob.get().listen(this);
         refresh();
+    }
+
+    @Override
+    protected void onPause() {
+        SongJob.get().forget(this);
+        super.onPause();
+    }
+
+    /** A song being made holds back the entries that end the app: they come back when it is done. */
+    @Override
+    public void onSongJob() {
+        if (SongJob.get().stage() == SongJob.Stage.IDLE) refresh();
     }
 
     private void refresh() {

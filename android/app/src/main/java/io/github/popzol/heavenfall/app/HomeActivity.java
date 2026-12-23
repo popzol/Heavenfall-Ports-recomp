@@ -36,7 +36,7 @@ import io.github.popzol.heavenfall.Text;
  * way to the one bar (the step, the time left, Cancel) and the screen stays on. What is shown is
  * {@link HomePresenter}'s; this class reads the phone, draws, and runs the command a tap hands back.
  */
-public final class HomeActivity extends ScreenActivity implements UpdateService.Observer {
+public final class HomeActivity extends ScreenActivity implements UpdateService.Observer, SongJob.Listener {
     private final HomeModel.Input input = new HomeModel.Input();
     private PhoneFacts facts = new PhoneFacts();
     private HomeModel.Output output;
@@ -229,6 +229,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
             return;
         }
         resumed = true;
+        SongJob.get().listen(this);
         Actions.backFromTheInstaller(facts.appVersion);   // heavenfall (B367): a cancel in Android's installer is logged
         refresh();
         openRequest();   // heavenfall: what the options left for Home
@@ -242,6 +243,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
     @Override
     protected void onPause() {
         resumed = false;
+        SongJob.get().forget(this);
         super.onPause();
     }
 
@@ -256,6 +258,12 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
     protected void onDestroy() {
         destroyed = true;
         super.onDestroy();
+    }
+
+    /** One of the player's songs is done: the buttons it held back are looked at again. */
+    @Override
+    public void onSongJob() {
+        if (SongJob.get().stage() == SongJob.Stage.IDLE) refresh();
     }
 
     private void refresh() {
@@ -327,7 +335,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         if (UpdateService.running() || HomePresenter.asksToAllowInstalls(input, SelfUpdate.canInstall(this))) {
             return AutoResume.decide(HomeModel.Action.NONE, false, AutoResume.Stop.NONE, 0, 0, java.util.Collections.<HomeModel.Block>emptyList());
         }
-        return AutoResume.decide(output.action, input.gameOpen, facts.buildStop, KeepAliveState.autoResumes(this),
+        return AutoResume.decide(output.action, input.gameOpen || input.songBusy, facts.buildStop, KeepAliveState.autoResumes(this),
                 Config.tuning(this).keepAlive.autoResumeMax, model().buildStops(input));
     }
 

@@ -10,12 +10,19 @@ import android.util.Log;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import io.github.popzol.heavenfall.GameOpen;
 import io.github.popzol.heavenfall.LauncherMod;
+import io.github.popzol.heavenfall.Records;
 import io.github.popzol.heavenfall.SongLibrary;
+import io.github.popzol.heavenfall.SongMaking;
 import io.github.popzol.heavenfall.SongProblem;
 import io.github.popzol.heavenfall.SongSettings;
+import io.github.popzol.heavenfall.SongWork;
 import io.github.popzol.heavenfall.SongsPresenter;
 import io.github.popzol.heavenfall.Text;
 
@@ -25,26 +32,33 @@ import io.github.popzol.heavenfall.Text;
  * All of it is asked, answered and told on the main thread but the work.
  *
  * <p>Memory: the decoded audio and the song's file are mapped files, so what is held is the kernel's own
- * ({@link SongSettings#kernelBytes}): 157 MB for ten minutes.
+ * ({@link SongSettings#kernelBytes}): 157 MB for ten minutes in stereo.
+ *
+ * <p>While it runs {@link SongWork} says so to the rest of the app, which waits or refuses in words. What still ends the
+ * process (Android short of memory, the player closing the app) leaves {@link #MARK}: the page then says which song was
+ * lost ({@link #takeCut}).
  */
 final class SongJob {
     enum Stage { IDLE, READING, MAKING, STOPPING }
 
     interface Listener {
-        /** Something of the job changed: {@link #stage}, {@link #permille} or {@link #takeOutcome}. */
+        /** Something of the job changed: {@link #stage}, {@link #permille} or {@link #outcome}. */
         void onSongJob();
     }
 
     private static final String TAG = "Heavenfall";
     private static final String WORK = "songs_work";
+    /** There while a song is made: its number and its title. */
+    private static final String MARK = "songs_job.txt";
+    private static final Object WORK_LOCK = new Object();
     private static final SongJob INSTANCE = new SongJob();
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final List<Listener> listeners = new ArrayList<>();
     private Stage stage = Stage.IDLE;
     private int permille = -1;
     private Text outcome;
     private AtomicBoolean cancel;
-    private Listener listener;
 
     private SongJob() {
     }
@@ -53,9 +67,12 @@ final class SongJob {
         return INSTANCE;
     }
 
-    /** The screen that shows the job, or null when it goes. */
     void listen(Listener l) {
-        listener = l;
+        if (!listeners.contains(l)) listeners.add(l);
+    }
+
+    void forget(Listener l) {
+        listeners.remove(l);
     }
 
     Stage stage() {
@@ -67,21 +84,27 @@ final class SongJob {
         return permille;
     }
 
-    /** What the last job came to, once; null when there is nothing new to say. */
-    Text takeOutcome() {
-        Text t = outcome;
-        outcome = null;
-        return t;
+    /** What the last job came to, until the page is left or another job starts; null when there is nothing to say. */
+    Text outcome() {
+        return outcome;
     }
 
-    void start(Context context, Uri source, String title, boolean auto) {
-        if (stage != Stage.IDLE) return;
+    void say(Text t) {
+        outcome = t;
+    }
+
+    /** Starts the job; what keeps it from starting, or null. */
+    Text start(Context context, Uri source, String title, boolean auto) {
+        if (stage != Stage.IDLE) return SongsPresenter.BUSY;
+        if (GameOpen.isOpen()) return SongsPresenter.GAME_OPEN;
+        if (UpdateService.running()) return SongsPresenter.JOB_RUNS;
         Context c = context.getApplicationContext();
         AtomicBoolean stop = new AtomicBoolean();
         cancel = stop;
         outcome = null;
         permille = -1;
         stage = Stage.READING;
+        SongWork.started();
         Thread worker = new Thread(() -> {
             Text said = null;
             try {
@@ -93,21 +116,27 @@ final class SongJob {
                 said = e.problem.text(Config.songs(c));
             } catch (SongLibrary.FullException e) {
                 said = SongProblem.FULL.text(Config.songs(c));
-            } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
+            } catch (SongLibrary.DamagedException e) {
+                Log.w(TAG, "song: " + e.getMessage());
+                said = SongsPresenter.damaged(e.later);
+            } catch (IOException | RuntimeException | LinkageError | OutOfMemoryError e) {
                 Log.e(TAG, "song: not made", e);
                 boolean space = c.getFilesDir().getUsableSpace() < Config.tuning(c).songs.freeMarginBytes;
                 said = (space ? SongProblem.SPACE : SongProblem.FAILED).text(Config.songs(c));
             }
             clean(c);
+            Records.delete(mark(c));
             Text told = said;
             main.post(() -> {
                 stage = Stage.IDLE;
                 outcome = told;
+                SongWork.ended();
                 tell();
             });
         }, "song");
         worker.start();
         tell();
+        return null;
     }
 
     /** Stops the reading at once; the kernel ends by itself and its song is thrown away. */
@@ -119,7 +148,7 @@ final class SongJob {
     }
 
     private void tell() {
-        if (listener != null) listener.onSongJob();
+        for (Listener l : new ArrayList<>(listeners)) l.onSongJob();
     }
 
     private void show(Stage s, int at) {
@@ -137,7 +166,8 @@ final class SongJob {
             throws SongDecoder.ProblemException, SongDecoder.CancelledException, IOException {
         SongSettings settings = Config.songs(c);
         SongLibrary library = library(c);
-        if (SongsPresenter.full(library.list(), settings)) throw new SongDecoder.ProblemException(SongProblem.FULL, "no slot");
+        if (SongsPresenter.full(library.repair(), settings)) throw new SongDecoder.ProblemException(SongProblem.FULL, "no slot");
+        Records.write(mark(c), library.nextNumber() + "\n" + title);
         File work = clean(c);
         File pcm = new File(work, "decoded.pcm"), made = new File(work, "made.mca");
         int[] last = {-1};
@@ -146,49 +176,83 @@ final class SongJob {
             last[0] = at / 10;
             show(Stage.READING, at);
         });
-        needMemory(c, audio, settings);
-        if (stop.get()) throw new SongDecoder.CancelledException();
         show(Stage.MAKING, -1);
-        long[] result = new long[SongNative.RESULT];
-        int status;
+        SongMaking.Outcome song;
         try (ParcelFileDescriptor in = ParcelFileDescriptor.open(pcm, ParcelFileDescriptor.MODE_READ_ONLY);
              ParcelFileDescriptor out = ParcelFileDescriptor.open(made, ParcelFileDescriptor.MODE_READ_WRITE
                      | ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_TRUNCATE)) {
-            status = SongNative.make(in.getFd(), audio.frames, audio.rate, audio.channels,
-                    auto ? SongNative.AUTO : SongNative.WHOLE, settings.limits(), settings.tuning(), out.getFd(), result);
+            song = SongMaking.run(new SongNative(in.getFd(), out.getFd(), audio, settings), auto, audio.channels,
+                    need -> free(c, need), stop::get);
         }
-        if (stop.get()) throw new SongDecoder.CancelledException();
-        SongProblem problem = SongProblem.of(status);
-        if (problem != null) {
-            throw new SongDecoder.ProblemException(problem, "status " + status + ", faults " + result[SongNative.FAULTS]);
-        }
-        if (made.length() != result[SongNative.SIZE]) throw new IOException("the song's file is cut short");
-        SongLibrary.Song song = library.add(made, title);
-        Log.i(TAG, "song: slot " + song.slot + ", " + audio.frames + " samples at " + audio.rate + " Hz, " + song.size + " bytes");
-        return SongsPresenter.added(song, result[SongNative.FELL_BACK] != 0);
+        if (song.cancelled || stop.get()) throw new SongDecoder.CancelledException();
+        if (song.problem != null) throw new SongDecoder.ProblemException(song.problem, song.detail);
+        if (made.length() != song.size) throw new IOException("the song's file is cut short");
+        SongLibrary.Song added = library.add(made, title);
+        Log.i(TAG, "song: slot " + added.slot + ", " + audio.frames + " samples at " + audio.rate + " Hz, " + added.size + " bytes");
+        return SongsPresenter.added(added, song.fellBack);
     }
 
-    /** Refused here, in words, rather than by Android ending the app half way. */
-    private static void needMemory(Context c, SongDecoder.Decoded audio, SongSettings settings) throws SongDecoder.ProblemException {
-        long need = settings.kernelBytes(audio.frames / (double) audio.rate);
+    /** Whether Android has {@code need} bytes to give: refused in words, rather than by Android ending the app half way. */
+    private static boolean free(Context c, long need) {
         ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
         c.getSystemService(ActivityManager.class).getMemoryInfo(info);
-        if (info.availMem - info.threshold < need) {
-            throw new SongDecoder.ProblemException(SongProblem.MEMORY, "needs " + need + ", free " + info.availMem
-                    + ", the system's threshold " + info.threshold);
-        }
+        Log.i(TAG, "song: needs " + need + " bytes, free " + info.availMem + ", the system's threshold " + info.threshold);
+        return info.availMem - info.threshold >= need;
     }
 
     static SongLibrary library(Context c) {
-        return new SongLibrary(LauncherMod.songsDir(Locations.home(c)), Config.songs(c), Config.songFont(c));
+        return new SongLibrary(LauncherMod.songsDir(Locations.home(c)), new File(Locations.base(c), SongLibrary.RECORD),
+                Config.songs(c), Config.songFont(c));
+    }
+
+    // ---- what a job that was cut leaves
+
+    private static File mark(Context c) {
+        return new File(Locations.base(c), MARK);
+    }
+
+    /**
+     * With no job running: the work files of one that was cut go, and what it left in the library is put right
+     * ({@link SongLibrary#repair}); the songs. With the game open only the songs are read. Off the main thread.
+     */
+    static List<SongLibrary.Song> tidy(Context c) throws IOException {
+        if (GameOpen.isOpen() || SongWork.isBusy()) return library(c).list();
+        synchronized (WORK_LOCK) {
+            if (!SongWork.isBusy()) empty(new File(Locations.base(c), WORK));
+        }
+        return library(c).repair();
+    }
+
+    /** The song that was being made when the app was closed, once, in words; null when none was. After {@link #tidy}. */
+    static Text takeCut(Context c, List<SongLibrary.Song> songs) {
+        if (SongWork.isBusy()) return null;
+        String text = Records.read(mark(c));
+        if (text == null || !Records.delete(mark(c))) return null;
+        int cut = text.indexOf('\n');
+        String number = cut < 0 ? "" : text.substring(0, cut), title = text.substring(cut + 1);
+        for (SongLibrary.Song s : songs) if (String.valueOf(s.number).equals(number)) return SongsPresenter.added(s, false);
+        return SongsPresenter.cut(title);
     }
 
     /** The work folder, empty: its files are up to a hundred megabytes and more. */
     private static File clean(Context c) {
         File work = new File(Locations.base(c), WORK);
-        work.mkdirs();
-        File[] left = work.listFiles();
-        if (left != null) for (File f : left) if (!f.delete()) Log.w(TAG, "song: left behind: " + f);
+        synchronized (WORK_LOCK) {
+            work.mkdirs();
+            empty(work);
+        }
         return work;
+    }
+
+    private static void empty(File work) {
+        File[] left = work.listFiles();
+        if (left == null) return;
+        for (File f : left) {
+            try {
+                Files.deleteIfExists(f.toPath());
+            } catch (IOException e) {
+                Log.w(TAG, "song: left behind: " + e);
+            }
+        }
     }
 }

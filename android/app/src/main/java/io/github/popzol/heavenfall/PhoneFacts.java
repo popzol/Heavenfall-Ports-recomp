@@ -31,6 +31,8 @@ public final class PhoneFacts {
     public String appVersion = "";
     /** The game is open in its own task ({@link GameOpen}). */
     public boolean gameOpen;
+    /** One of the player's songs is being made in this process. */
+    public boolean songBusy;
     /**
      * How the builder's last run ended ({@link AutoResume#classify}) and what its record of a failure says ("compile 8");
      * read with the rest, off the main thread.
@@ -94,6 +96,7 @@ public final class PhoneFacts {
         in.charging = charging;
         in.job = job;
         in.gameOpen = gameOpen;
+        in.songBusy = songBusy;
         in.lastBuildFailure = lastBuildFailure;
         in.skipped = skipped;
         in.chosenVariant = options.variant();   // (A16)

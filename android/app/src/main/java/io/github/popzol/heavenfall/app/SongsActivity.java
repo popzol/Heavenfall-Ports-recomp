@@ -3,6 +3,7 @@ package io.github.popzol.heavenfall.app;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -30,6 +31,7 @@ import android.widget.Toast;
 import com.mh4u.port.HeavenfallScreens;
 import com.mh4u.port.R;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +41,7 @@ import java.util.concurrent.Executors;
 import io.github.popzol.heavenfall.GameOpen;
 import io.github.popzol.heavenfall.LauncherMod;
 import io.github.popzol.heavenfall.ModOrder;
+import io.github.popzol.heavenfall.ModSongs;
 import io.github.popzol.heavenfall.ScreenTexts;
 import io.github.popzol.heavenfall.SongLibrary;
 import io.github.popzol.heavenfall.SongNames;
@@ -54,13 +57,22 @@ import io.github.popzol.heavenfall.Text;
  */
 public final class SongsActivity extends ScreenActivity implements SongJob.Listener {
     private static final int PICK = 1;
+    private static final String PICKED = "picked", PICKED_TITLE = "picked_title", NAMING = "naming", TYPED = "typed";
     private static final ExecutorService LIBRARY = Executors.newSingleThreadExecutor();
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<Button> rowButtons = new ArrayList<>();
     private SongSettings settings;
     private List<SongLibrary.Song> songs;   // null until read
+    private Text damaged;                   // why the record of the songs cannot be read or changed; null when it can
+    private Boolean modPlays;               // whether the installed mod plays songs; null until read
     private boolean off, destroyed;
+    // what is being asked, kept when Android makes the page again (a dark theme, a font size, a language)
+    private Uri picked;                     // the file whose loop is asked
+    private String pickedTitle;
+    private int naming = -1;                // the slot whose title is typed
+    private EditText typed;
+    private Dialog asking;
 
     private TextView count, warning, state;
     private LinearLayout list, jobRow;
@@ -131,6 +143,19 @@ public final class SongsActivity extends ScreenActivity implements SongJob.Liste
         page.addView(buttons, wide(-1, 8));
         showPage(page);
         render();
+        if (saved == null) return;
+        Uri file = saved.getParcelable(PICKED);
+        if (file != null) askAbout(file, saved.getString(PICKED_TITLE));
+        else if (saved.getInt(NAMING, -1) >= 0) askName(saved.getInt(NAMING), saved.getString(TYPED));
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putParcelable(PICKED, picked);
+        out.putString(PICKED_TITLE, pickedTitle);
+        out.putInt(NAMING, naming);
+        if (typed != null) out.putString(TYPED, typed.getText().toString());
     }
 
     @Override
@@ -143,36 +168,65 @@ public final class SongsActivity extends ScreenActivity implements SongJob.Liste
 
     @Override
     protected void onPause() {
-        SongJob.get().listen(null);
+        SongJob.get().forget(this);
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
         destroyed = true;
+        if (asking != null) asking.dismiss();
+        if (isFinishing()) SongJob.get().say(null);
         super.onDestroy();
     }
 
     // ---- the list
 
-    /** Runs {@code change} (null: none) and reads the songs again, off the main thread. */
+    /**
+     * Runs {@code change} (null: none), puts right what a stop left ({@link SongJob#tidy}) and reads the songs again, off
+     * the main thread. No change with the game open: it may have been opened since the question.
+     */
     private void change(Change change) {
+        if (change != null && gameOpen()) return;
+        Context c = getApplicationContext();
+        Boolean plays = modPlays;
         LIBRARY.execute(() -> {
-            SongLibrary library = SongJob.library(getApplicationContext());
-            Text said = null;
+            SongLibrary library = SongJob.library(c);
+            Text said = null, unread = null, lost = null;
+            List<SongLibrary.Song> now;
             try {
                 if (change != null) said = change.run(library);
+            } catch (SongLibrary.DamagedException e) {
+                Log.w("Heavenfall", "songs: " + e.getMessage());   // (said by the page below)
             } catch (IOException | RuntimeException e) {
                 Log.e("Heavenfall", "songs: the change was not kept", e);
                 said = SongProblem.FAILED.text(settings);
             }
-            List<SongLibrary.Song> now = library.list();
-            boolean isOff = ModOrder.isOff(LauncherMod.modsFolder(Locations.home(this)), LauncherMod.SONGS);
-            Text told = said;
+            try {
+                now = SongJob.tidy(c);
+                lost = SongJob.takeCut(c, now);
+            } catch (SongLibrary.DamagedException e) {
+                Log.w("Heavenfall", "songs: " + e.getMessage());
+                unread = SongsPresenter.damaged(e.later);
+                now = library.played();
+            } catch (IOException | RuntimeException e) {
+                Log.e("Heavenfall", "songs: what a stop left was not put right", e);
+                said = SongProblem.FAILED.text(settings);
+                now = library.played();
+            }
+            File home = Locations.home(c);
+            boolean isOff = ModOrder.isOff(LauncherMod.modsFolder(home), LauncherMod.SONGS);
+            boolean modReads = plays != null ? plays : ModSongs.plays(LauncherMod.modDir(home), settings);
+            Text told = said, why = unread, cut = lost;
+            List<SongLibrary.Song> read = now;
             main.post(() -> {
+                if (cut != null && SongJob.get().stage() == SongJob.Stage.IDLE) SongJob.get().say(cut);
                 if (destroyed) return;
-                songs = now;
+                songs = read;
+                damaged = why;
                 off = isOff;
+                modPlays = modReads;
+                if (cut != null) showJob();
                 if (told != null) Toast.makeText(this, str(told), Toast.LENGTH_LONG).show();
                 render();
             });
@@ -187,11 +241,16 @@ public final class SongsActivity extends ScreenActivity implements SongJob.Liste
         List<SongLibrary.Song> shown = songs == null ? new ArrayList<>() : songs;
         count.setText(songs == null ? "" : str(SongsPresenter.count(shown, settings)));
         boolean full = SongsPresenter.full(shown, settings);
-        warning.setText(off ? str(SongsPresenter.OFF) : full ? str(SongProblem.FULL.text(settings)) : "");
-        warning.setVisibility(off || full ? View.VISIBLE : View.GONE);
-        if (songs != null && shown.isEmpty()) list.addView(text(str(SongsPresenter.NONE), 15, HeavenfallScreens.CREAM, false));
+        List<String> warnings = new ArrayList<>();
+        if (damaged != null) warnings.add(str(damaged));
+        if (modPlays != null && !modPlays) warnings.add(str(SongsPresenter.OLD_MOD));
+        if (off) warnings.add(str(SongsPresenter.OFF));
+        if (full) warnings.add(str(SongProblem.FULL.text(settings)));
+        warning.setText(String.join("\n", warnings));
+        warning.setVisibility(warnings.isEmpty() ? View.GONE : View.VISIBLE);
+        if (songs != null && shown.isEmpty() && damaged == null) list.addView(text(str(SongsPresenter.NONE), 15, HeavenfallScreens.CREAM, false));
         for (SongLibrary.Song song : shown) list.addView(songRow(song), wide(-1, 6));
-        enable(add, idle && songs != null && !full);
+        enable(add, idle && songs != null && damaged == null && !full);
         List<View> order = new ArrayList<>();
         if (focused >= 0 && focused < rowButtons.size()) order.add(rowButtons.get(focused));
         order.add(add);
@@ -209,8 +268,9 @@ public final class SongsActivity extends ScreenActivity implements SongJob.Liste
         if (song.broken) names.addView(text(str(SongsPresenter.BROKEN), 12, HeavenfallScreens.ALERT, false));
         else if (!song.title.equals(song.name)) names.addView(text(song.title, 12, HeavenfallScreens.CREAM, false));
         row.addView(names, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        if (damaged != null) return row;   // (nothing that would write over the record)
         Button rename = button(str(SongsPresenter.RENAME), false), remove = button(str(SongsPresenter.REMOVE), false);
-        rename.setOnClickListener(v -> askName(song));
+        rename.setOnClickListener(v -> askName(song.slot, song.title));
         remove.setOnClickListener(v -> askRemove(song));
         for (Button b : new Button[] {rename, remove}) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(130), dp(46));
@@ -231,7 +291,7 @@ public final class SongsActivity extends ScreenActivity implements SongJob.Liste
                 new HeavenfallScreens.Choice(str(ScreenTexts.CANCEL), false, null));
     }
 
-    private void askName(SongLibrary.Song song) {
+    private void askName(int slot, String title) {
         if (gameOpen()) return;
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -246,16 +306,16 @@ public final class SongsActivity extends ScreenActivity implements SongJob.Liste
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         name.setBackground(HeavenfallScreens.plate(this, HeavenfallScreens.PANEL, 6));
         name.setPadding(dp(10), dp(8), dp(10), dp(8));
-        name.setText(song.title);
+        name.setText(title);
         name.selectAll();
         box.addView(name, wide(-1, 10));
         LinearLayout buttons = row();
         Button save = button(str(SongsPresenter.SAVE), true), no = button(str(ScreenTexts.CANCEL), false);
         save.setOnClickListener(v -> {
             dialog.dismiss();
-            String title = name.getText().toString();
+            String now = name.getText().toString();
             change(library -> {
-                library.rename(song.slot, title);
+                library.rename(slot, now);
                 return null;
             });
         });
@@ -274,6 +334,14 @@ public final class SongsActivity extends ScreenActivity implements SongJob.Liste
                     WindowManager.LayoutParams.WRAP_CONTENT);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
+        naming = slot;
+        typed = name;
+        asking = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (destroyed) return;   // (the page is made again: what was typed is kept)
+            naming = -1;
+            typed = null;
+        });
         dialog.show();
         name.requestFocus();
     }
@@ -295,20 +363,38 @@ public final class SongsActivity extends ScreenActivity implements SongJob.Liste
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request != PICK || result != Activity.RESULT_OK || data == null || data.getData() == null) return;
-        Uri file = data.getData();
+        askAbout(data.getData(), null);
+    }
+
+    /** Asks how {@code file} repeats; {@code title} null: its name is read first. */
+    private void askAbout(Uri file, String title) {
+        picked = file;
+        pickedTitle = title;
+        if (title != null) {
+            askLoop(file, title);
+            return;
+        }
         LIBRARY.execute(() -> {
-            String title = SongNames.titleOfFile(nameOf(file));
+            String name = SongNames.titleOfFile(nameOf(file));
             main.post(() -> {
-                if (!destroyed) askLoop(file, title);
+                if (destroyed || !file.equals(picked)) return;
+                pickedTitle = name;
+                askLoop(file, name);
             });
         });
     }
 
     private void askLoop(Uri file, String title) {
-        HeavenfallScreens.notice(this, str(SongsPresenter.LOOP_TITLE), str(SongsPresenter.LOOP_TEXT),
-                new HeavenfallScreens.Choice(str(SongsPresenter.LOOP_WHOLE), true, () -> SongJob.get().start(this, file, title, false)),
-                new HeavenfallScreens.Choice(str(SongsPresenter.LOOP_AUTO), false, () -> SongJob.get().start(this, file, title, true)),
-                new HeavenfallScreens.Choice(str(ScreenTexts.CANCEL), false, null));
+        asking = HeavenfallScreens.notice(this, str(SongsPresenter.LOOP_TITLE), str(SongsPresenter.LOOP_TEXT),
+                new HeavenfallScreens.Choice(str(SongsPresenter.LOOP_WHOLE), true, () -> start(file, title, false)),
+                new HeavenfallScreens.Choice(str(SongsPresenter.LOOP_AUTO), false, () -> start(file, title, true)),
+                new HeavenfallScreens.Choice(str(ScreenTexts.CANCEL), false, () -> picked = null));
+    }
+
+    private void start(Uri file, String title, boolean auto) {
+        picked = null;
+        Text why = SongJob.get().start(this, file, title, auto);
+        if (why != null) Toast.makeText(this, str(why), Toast.LENGTH_LONG).show();
     }
 
     /** The file's name as its provider shows it; the address' last part when it gives none. */
@@ -323,6 +409,12 @@ public final class SongsActivity extends ScreenActivity implements SongJob.Liste
 
     @Override
     public void onSongJob() {
+        showJob();
+        if (SongJob.get().stage() == SongJob.Stage.IDLE) change(null);
+        else enable(add, false);
+    }
+
+    private void showJob() {
         SongJob job = SongJob.get();
         SongJob.Stage stage = job.stage();
         boolean idle = stage == SongJob.Stage.IDLE, known = stage == SongJob.Stage.READING && job.permille() >= 0;
@@ -334,14 +426,7 @@ public final class SongsActivity extends ScreenActivity implements SongJob.Liste
         if (stage == SongJob.Stage.READING) state.setText(str(SongsPresenter.READING));
         if (stage == SongJob.Stage.MAKING) state.setText(str(SongsPresenter.MAKING));
         if (stage == SongJob.Stage.STOPPING) state.setText(str(SongsPresenter.STOPPING));
-        if (idle) {
-            Text said = job.takeOutcome();
-            if (said != null) state.setText(str(said));
-            else if (state.getText().toString().equals(str(SongsPresenter.STOPPING))) state.setText("");
-            change(null);
-        } else {
-            enable(add, false);
-        }
+        if (idle) state.setText(job.outcome() == null ? "" : str(job.outcome()));
         state.setVisibility(state.length() == 0 ? View.GONE : View.VISIBLE);
     }
 

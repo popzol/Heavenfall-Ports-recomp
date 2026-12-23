@@ -10,6 +10,7 @@ import com.mh4u.port.HeavenfallBridge;
 import io.github.popzol.heavenfall.Installed;
 import io.github.popzol.heavenfall.LauncherMod;
 import io.github.popzol.heavenfall.ModCode;
+import io.github.popzol.heavenfall.SongWork;
 import io.github.popzol.heavenfall.StartCheck;
 import io.github.popzol.heavenfall.UpdateCheck;
 
@@ -25,11 +26,22 @@ public final class StartGate {
     public static StartCheck.Problem problem(Context context) {
         Context c = context.getApplicationContext();
         Wiring.install(c);
+        if (SongWork.isBusy()) return StartCheck.Problem.SONG;
         Installed installed = UpdateCheck.readInstalled(Locations.installedFile(c));
         String code = installed == null ? null : ModCode.digestOrNull(LauncherMod.modDir(Locations.home(c)));
         StartCheck.Problem p = StartCheck.check(installed, code, PhoneLibraryBuilder.stateOf(c), HeavenfallBridge.wantedId(c));
         if (p != null) android.util.Log.w(UpdateService.TAG, "start refused: " + p);
+        else putSongsRight(c);
         return p;
+    }
+
+    /** The game reads the songs' index at its start: it is made to say what the page says. Never a reason not to start. */
+    private static void putSongsRight(Context c) {
+        try {
+            SongJob.tidy(c);
+        } catch (java.io.IOException | RuntimeException e) {
+            android.util.Log.w(UpdateService.TAG, "the player's songs were left as they are: " + e);
+        }
     }
 
     /** The sentence for a refused start, in the app's language. */

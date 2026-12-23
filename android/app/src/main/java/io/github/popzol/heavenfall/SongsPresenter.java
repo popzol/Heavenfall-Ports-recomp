@@ -26,6 +26,11 @@ public final class SongsPresenter {
     public static final Text REMOVE_TITLE = new Text("hf_songs_remove_title");
     public static final Text NO_PICKER = new Text("hf_songs_no_picker");
     public static final Text GAME_OPEN = new Text("hf_more_why_game_open");
+    public static final Text JOB_RUNS = new Text("hf_more_why_job");
+    /** A song is being made: what would end the app or take its memory waits. */
+    public static final Text BUSY = new Text("hf_state_song");
+    /** The installed mod is from before the songs. */
+    public static final Text OLD_MOD = new Text("hf_songs_old_mod");
 
     private SongsPresenter() {
     }
@@ -40,6 +45,16 @@ public final class SongsPresenter {
 
     public static Text removeText(SongLibrary.Song song) {
         return new Text("hf_songs_remove_text", song.name);
+    }
+
+    /** The record of the songs cannot be read, or a later app wrote it: nothing is offered that would write over it. */
+    public static Text damaged(boolean later) {
+        return new Text(later ? "hf_songs_record_later" : "hf_songs_record_damaged");
+    }
+
+    /** The app was closed while the song was being made. */
+    public static Text cut(String title) {
+        return new Text("hf_songs_cut", title);
     }
 
     /** {@code fellBack}: the loop was to be found and none was, so the whole song repeats. */

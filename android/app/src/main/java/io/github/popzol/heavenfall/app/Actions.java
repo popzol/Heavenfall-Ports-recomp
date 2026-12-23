@@ -67,6 +67,7 @@ final class Actions {
      * ({@link #backFromTheInstaller}); when the app is replaced, {@code PackageReplacedReceiver} goes on with the job.
      */
     static void installByHand(Activity a, String runningVersion) {
+        if (SongGate.refuses(a)) return;   // (Android ends the app when it is replaced)
         Context app = a.getApplicationContext();
         new Thread(() -> {
             io.github.popzol.heavenfall.JobPaths.Places places = Locations.places(app);
@@ -195,6 +196,7 @@ final class Actions {
      * game folder runs its own checks and starts the game (it shows its page when something is wrong).
      */
     static void play(Activity a, PhoneFacts facts) {
+        if (SongGate.refuses(a)) return;
         DumpScan.Found found = facts.found;
         if (GameOpen.isOpen()) {   // the game screen is open (Home came over it): back to it. A game that started and closed is not (A14)
             a.finish();

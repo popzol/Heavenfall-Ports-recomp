@@ -379,4 +379,12 @@
     <string name="hf_songs_fail_memory">No hay memoria libre para preparar esa canción. Cierra otras aplicaciones y vuelve a intentarlo.</string>
     <string name="hf_songs_fail_space">No hay espacio libre para preparar esa canción. Libera espacio y vuelve a intentarlo.</string>
     <string name="hf_songs_fail_other">No funcionó. Vuelve a intentarlo; si se repite, comparte el registro desde Más.</string>
+    <string name="hf_state_song">Se está preparando una de tus canciones. Espera a que esté lista o cancélala en Más, Mis canciones.</string>
+    <string name="hf_fail_song">Se está preparando una de tus canciones</string>
+    <string name="hf_advice_song">Espera a que esté lista o cancélala en Más, Mis canciones.</string>
+    <string name="hf_more_why_song">No mientras se prepara una de tus canciones</string>
+    <string name="hf_songs_old_mod">Tu Heavenfall es anterior a las canciones propias: el juego las pondrá cuando lo actualices en el inicio.</string>
+    <string name="hf_songs_record_damaged">No se puede leer la lista de tus canciones, así que aquí no se puede cambiar nada y no se escribe encima. El juego sigue con las canciones que tiene. Comparte el registro desde Más para pedir ayuda.</string>
+    <string name="hf_songs_record_later">Una versión más nueva de esta aplicación hizo la lista de tus canciones. Actualiza la aplicación para cambiarla; el juego sigue con las canciones que tiene.</string>
+    <string name="hf_songs_cut">\"%1$s\" no se añadió: la aplicación se cerró mientras se preparaba la canción. Vuelve a añadirla.</string>
 </resources>

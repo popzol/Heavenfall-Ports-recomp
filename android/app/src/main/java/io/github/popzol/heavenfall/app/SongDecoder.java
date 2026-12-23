@@ -5,7 +5,6 @@ import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.net.Uri;
-import android.os.SystemClock;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -117,7 +116,9 @@ final class SongDecoder {
     private void pump(MediaExtractor extractor, MediaCodec codec, long durationUs) throws ProblemException, CancelledException {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         boolean read = false;
-        long moved = SystemClock.elapsedRealtime();
+        // the time waited for a decoder that gives nothing, as the empty waits add up: a clock would go on while the phone
+        // sleeps or Android freezes the app
+        long waitedUs = 0;
         while (true) {
             if (cancel.get()) throw new CancelledException();
             if (!read) {
@@ -132,11 +133,13 @@ final class SongDecoder {
                         codec.queueInputBuffer(in, 0, n, extractor.getSampleTime(), 0);
                         extractor.advance();
                     }
-                    moved = SystemClock.elapsedRealtime();
+                    waitedUs = 0;
                 }
             }
             int at = codec.dequeueOutputBuffer(info, WAIT_US);
-            if (at == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+            if (at == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                waitedUs += WAIT_US;
+            } else if (at == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 format(codec.getOutputFormat());
             } else if (at >= 0) {
                 if (info.size > 0) {
@@ -151,9 +154,9 @@ final class SongDecoder {
                 }
                 codec.releaseOutputBuffer(at, false);
                 if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) return;
-                moved = SystemClock.elapsedRealtime();
+                waitedUs = 0;
             }
-            if (SystemClock.elapsedRealtime() - moved > tuning.decoderStallMs) {
+            if (waitedUs > tuning.decoderStallMs * 1000) {
                 throw new ProblemException(SongProblem.UNREADABLE, "the decoder gives nothing");
             }
         }

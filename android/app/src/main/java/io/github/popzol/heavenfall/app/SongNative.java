@@ -1,32 +1,44 @@
 package io.github.popzol.heavenfall.app;
 
+import io.github.popzol.heavenfall.SongMaking;
+import io.github.popzol.heavenfall.SongSettings;
+
 /**
- * The song kernel in libheavenfall.so (heavenfall/jni/hf_song_jni.c): decoded audio in one file, the finished .mca in
- * another, both given as descriptors the library never closes. It takes up to a minute, reports no progress and cannot be
- * stopped: a worker thread's call.
+ * The song kernel in libheavenfall.so (heavenfall/jni/hf_song_jni.c) over one decoded file: its samples in one file, the
+ * finished .mca in another, both given as descriptors the library never closes. A call takes up to a minute, reports no
+ * progress and cannot be stopped: a worker thread's. A made file is checked before the answer says it is made.
  */
-final class SongNative {
+final class SongNative implements SongMaking.Kernel {
     static {
         System.loadLibrary("heavenfall");
     }
 
-    /** hf_song.h's modes. */
-    static final int WHOLE = 0, AUTO = 1;
-    /** The numbers {@link #make} fills: the .mca's size, its loop, the loop in the source, the fallback, the check. */
-    static final int RESULT = 7, SIZE = 0, FELL_BACK = 5, FAULTS = 6;
+    private final int pcmFd, outFd;
+    private final SongDecoder.Decoded audio;
+    private final double[] limits, tuning;
 
-    private SongNative() {
+    SongNative(int pcmFd, int outFd, SongDecoder.Decoded audio, SongSettings settings) {
+        this.pcmFd = pcmFd;
+        this.outFd = outFd;
+        this.audio = audio;
+        this.limits = settings.limits();
+        this.tuning = settings.tuning();
     }
 
-    /**
-     * {@code frames} samples of {@code channels} at {@code rate} (16 bits, interleaved) into {@code outFd}; the answer is
-     * {@link io.github.popzol.heavenfall.SongProblem#of}'s. The file is checked before the answer says it is made.
-     */
-    static int make(int pcmFd, long frames, int rate, int channels, int mode, double[] limits, double[] tuning, int outFd,
-                    long[] result) {
-        return nativeMake(pcmFd, frames, rate, channels, mode, limits, tuning, outFd, result);
+    @Override
+    public int plan(int mode, long[] result) {
+        return nativePlan(pcmFd, audio.frames, audio.rate, audio.channels, mode, limits, tuning, result);
     }
 
-    private static native int nativeMake(int pcmFd, long frames, int rate, int channels, int mode, double[] limits,
-                                         double[] tuning, int outFd, long[] result);
+    @Override
+    public int make(int mode, long loopStart, long loopEnd, long size, long[] result) {
+        return nativeMake(pcmFd, audio.frames, audio.rate, audio.channels, mode, loopStart, loopEnd, limits, tuning, outFd,
+                size, result);
+    }
+
+    private static native int nativePlan(int pcmFd, long frames, int rate, int channels, int mode, double[] limits,
+                                         double[] tuning, long[] result);
+
+    private static native int nativeMake(int pcmFd, long frames, int rate, int channels, int mode, long loopStart,
+                                         long loopEnd, double[] limits, double[] tuning, int outFd, long room, long[] result);
 }

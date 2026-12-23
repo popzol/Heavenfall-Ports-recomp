@@ -172,6 +172,8 @@ public final class HomeModel {
         public Job job = Job.NONE;
         /** The game is open in its own task ({@link GameOpen}): no job may start until it is closed. */
         public boolean gameOpen;
+        /** One of the player's songs is being made in this process ({@link SongWork}). */
+        public boolean songBusy;
         /**
          * What a build the phone cut leaves for Home ({@link AutoResume}): the builder's own record of its last failure
          * ("compile 8": it stopped compiling with 8 at once), "" for none.
@@ -536,6 +538,7 @@ public final class HomeModel {
      */
     private static void addGameOpen(Input in, List<Block> blocks) {
         if (in.gameOpen) blocks.add(new Block(new Text("hf_fail_game_open"), new Text("hf_advice_close_game")));
+        if (in.songBusy) blocks.add(new Block(new Text("hf_fail_song"), new Text("hf_advice_song")));
     }
 
     private static void addNetwork(Input in, List<Block> blocks) {
@@ -621,6 +624,9 @@ public final class HomeModel {
                 break;
         }
         if (in.job == Job.RUNNING) return new Text("hf_more_why_job");
+        // (what ends the app, or starts a job of an hour, would lose the song being made)
+        boolean waits = m != More.MY_SONGS && m != More.GAME_FOLDER && m != More.MH_XX && m != More.CHECK_UPDATES;
+        if (in.songBusy && waits) return new Text("hf_more_why_song");
         switch (m) {
             case CHECK_UPDATES:
                 return null;
