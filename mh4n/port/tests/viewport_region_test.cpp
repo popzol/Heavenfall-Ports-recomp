@@ -38,9 +38,9 @@ Out Place(Moved& moved, uint32_t viewport, uint32_t camera, uint32_t mode, uint3
 }
 
 /// The rows FUN_00aee0f0 writes for a rectangle (left, right) when the main view has `main_rows` rows.
-Rows Opened(uint32_t main_rows, uint32_t left, uint32_t right) {
-    const uint32_t y0 = main_rows - right;
-    return {y0, y0 + (right - left)};
+Rows Opened(uint32_t main_rows, int32_t left, int32_t right) {
+    const uint32_t y0 = main_rows - static_cast<uint32_t>(right);
+    return {y0, y0 + static_cast<uint32_t>(right - left)};
 }
 
 /// The screen pixels a region covers in a target of W rows: its left edge and its right edge.
@@ -72,6 +72,30 @@ void a_view_on_the_right_moves_the_same_way() {
     const Out out = Place(moved, 1, 0x1000, SUB_VIEW_MODE, w, Opened(w, 216, 392));
     const Span at = Screen(w, out.rows);
     report("W 536: a view at x 216..392 is drawn at x + 68, in its frame (not 68 the other way)", at.x0 == 216 + 68 && at.x1 == 392 + 68);
+}
+
+// Heavenfall's mod takes a frame at a side of the 400 pixels to that side of the picture shown, and its view's rectangle
+// with it (B900): `way` pixels, half of what the picture shown has past the 400 (a window narrower than the picture
+// drawn shows its middle, so the way is shorter than the extra rows' half).
+void a_view_goes_to_the_side_its_frame_went_to() {
+    struct Case {
+        uint32_t w;
+        int32_t way, left, right;
+    };
+    for (const Case c : {Case{424, 12, 8, 184}, Case{536, 68, 8, 184}, Case{576, 88, 8, 184}, Case{856, 228, 8, 184},
+                         Case{576, 88, 0, 174}, Case{576, 40, 8, 184}, Case{576, -88, 216, 392}, Case{576, -88, 226, 400}}) {
+        Moved moved;
+        const uint32_t shift = (c.w - 400) / 2;
+        const Out out = Place(moved, 1, 0x1000, SUB_VIEW_MODE, c.w, Opened(c.w, c.left - c.way, c.right - c.way));
+        const Span at = Screen(c.w, out.rows);
+        const uint32_t want = static_cast<uint32_t>(c.left - c.way + static_cast<int32_t>(shift));
+        char name[200];
+        std::snprintf(name, sizeof(name), "W %u: a preview at x %d..%d whose frame went %d to the left is drawn at x %u", c.w,
+                      c.left, c.right, c.way, want);
+        report(name, out.moved && at.x0 == want && at.x1 == want + static_cast<uint32_t>(c.right - c.left));
+        const Out again = Place(moved, 1, 0x1000, SUB_VIEW_MODE, c.w, out.rows);
+        report("  and stays there on the next call", !again.moved);
+    }
 }
 
 void a_moved_view_is_not_moved_again() {
@@ -138,6 +162,7 @@ void a_rectangle_that_is_not_ours_is_left() {
 int main() {
     forge_preview_follows_its_frame();
     a_view_on_the_right_moves_the_same_way();
+    a_view_goes_to_the_side_its_frame_went_to();
     a_moved_view_is_not_moved_again();
     a_reopened_view_is_moved_again();
     a_new_view_with_the_moved_rows_is_new();

@@ -1933,6 +1933,8 @@ const float MENU_GHOST = .35f;
 Rect menus_area() {
     if (!g_one_screen || g_s.edit || (g_game.menu != 1 && g_game.front_end != 1) || g_top.w <= 0 || g_top.h <= 0)
         return {0, 0, 0, 0, false};
+    // heavenfall: B900, its mod spreads the menus to the sides of the picture, so they take it all
+    if (Port::Yield::On()) return {g_top.x, g_top.y, g_top.x + g_top.w, g_top.y + g_top.h, true};
     const float half = std::min(g_top.w, g_top.h * 400.0f / 240.0f) * .5f, cx = g_top.x + g_top.w * .5f;
     return {cx - half, g_top.y, cx + half, g_top.y + g_top.h, true};
 }

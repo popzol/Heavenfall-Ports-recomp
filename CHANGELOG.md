@@ -8,6 +8,7 @@
 
 - Undo the import returns your save to the game you play now, European or American.
 - A mod with files for both regions uses those of your game.
+- On wide screens, menus now reach both sides instead of staying in the middle.
 - A new item wheel can use items from a ring; choose its place and size.
 - SGSR 1 can sharpen the picture, and the 3D resolution goes up to 200 %.
 - Public rooms can be searched, and the chat can invite friends to your room.
@@ -47,6 +48,7 @@
 - My songs, in More: add your own music from an audio file or a video.
 - Import save and Undo the import always use the region of your game.
 - With both regions' files in the game folder, the app takes the game that has its update.
+- On wide screens, menus now reach both sides instead of staying in the middle.
 - A new item wheel can use items from a ring; choose its place and size.
 - An auto-run button, and Back and Confirm buttons in menus, can be added to the touch controls.
 - Your pictures can go on every button, and change with your weapon.
@@ -936,6 +938,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 - Deshacer la importación devuelve tu partida al juego que usas ahora, europeo o americano.
 - Un mod con archivos para las dos regiones usa los de tu juego.
+- En pantallas anchas, los menús llegan ya a los dos lados en vez de quedarse en el centro.
 - Una rueda de objetos nueva puede usar objetos desde un anillo; elige su sitio y su tamaño.
 - SGSR 1 puede dar nitidez a la imagen, y la resolución 3D llega al 200 %.
 - Se pueden buscar las salas públicas, y el chat puede invitar a amigos a tu sala.
@@ -975,6 +978,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Mis canciones, en Más: añade tu propia música desde un archivo de audio o un vídeo.
 - Importar partida y Deshacer la importación usan siempre la región de tu juego.
 - Con archivos de las dos regiones en la carpeta del juego, la app toma el juego que tiene su actualización.
+- En pantallas anchas, los menús llegan ya a los dos lados en vez de quedarse en el centro.
 - Una rueda de objetos nueva puede usar objetos desde un anillo; elige su sitio y su tamaño.
 - A los controles táctiles se pueden añadir un botón de correr solo y los de Volver y Confirmar en los menús.
 - Tus imágenes pueden ir en todos los botones y cambiar con tu arma.

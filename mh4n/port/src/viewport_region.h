@@ -15,6 +15,10 @@
 // for a view in the left part of the screen): the weapon preview at the Smithy, Layered Gear's, the Felynes', the
 // quest's were drawn that far left of their frames (B171). The rows of an owner of another mode (10 or more) were never said to come from
 // the main view: they are taken for the console's 400 and go up, as before.
+//
+// Heavenfall's mod takes a frame at a side of the game's 400 pixels to that side of the wider picture, and the rectangle of
+// the view inside it with it (B900): the rectangle's x may then lie outside the 400, down to -(W - 400) / 2 at the left,
+// and the rows made from it past W. What must stay inside the picture is where the view ends up, not what it is made from.
 #pragma once
 
 #include <algorithm>
@@ -49,7 +53,7 @@ public:
         const uint32_t shift = (rows - TOP_ROWS) / 2;
         Rows moved{};
         if (mode == SUB_VIEW_MODE) {
-            if (now.y0 > now.y1 || now.y1 > rows || now.y0 < shift) {
+            if (now.y0 > now.y1 || now.y0 < shift || now.y1 - shift > rows) {
                 return false;  // not a rectangle of the wide picture's rows, or one that would leave the picture
             }
             moved = {now.y0 - shift, now.y1 - shift};

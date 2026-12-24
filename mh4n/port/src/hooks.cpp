@@ -10,6 +10,7 @@
 #include "swkbd_bridge.h"
 #include "gather.h"  // (gather everything in one press, 1.0.1)
 #include "hud_face.h"  // (where Heavenfall's HUD draws the target face, and the HUD size it was made with)
+#include "../../../heavenfall/c/app_groups.h"  // heavenfall: the HUD objects its mod leaves to the app (B900)
 #include "viewport_region.h"  // (where a 3D view framed by the HUD goes in the wide picture)
 #include "yield_table.h"  // heavenfall: the app's settings that yield to Heavenfall's code mod
 #include "online.h"  // (MHGU's online options: the monsters' health by the hunters, 1.0.3)
@@ -1145,7 +1146,10 @@ void UpdateRegion(RCtx* ctx, RFunc original) {
                     rd32(ctx, viewport + VIEWPORT_Y1));
         }
         const u32 cam = mode == 0 ? rd32(ctx, SCAMERA_INSTANCE) : 0;
-        if (cam != 0 && viewport == cam + SCAMERA_VIEWPORTS && rd32(ctx, viewport + VIEWPORT_Y0) == 0 &&
+        // (heavenfall, B900: not with Heavenfall's mod, which spreads the menus over the whole picture and grows their
+        // ground: they are drawn in this viewport too, and the 400 rows would cut them. The preview is a view of its own
+        // there, which viewport_region.h keeps in its frame from the main view's whole rows, B171)
+        if (cam != 0 && !Port::Yield::On() && viewport == cam + SCAMERA_VIEWPORTS && rd32(ctx, viewport + VIEWPORT_Y0) == 0 &&
             rd32(ctx, viewport + VIEWPORT_Y1) == TOP_ROWS && FullMenuOnTop(ctx)) {
             static bool told = false;  // (the main viewport under a shop's list: the console's 400 rows, centred)
             if (!told) {
@@ -1373,7 +1377,7 @@ constexpr HudGroup HUD_GROUPS[] = {
 };
 
 /// The layout's name hash: the CRC-32 of the name without its final inversion (makeNameKey 0x005ed628).
-u32 LayoutNameHash(std::string_view name) {
+constexpr u32 LayoutNameHash(std::string_view name) {
     u32 crc = 0xFFFFFFFF;
     for (const char c : name) {
         crc ^= static_cast<u8>(c);
@@ -1383,6 +1387,26 @@ u32 LayoutNameHash(std::string_view name) {
     }
     return crc;
 }
+
+// BEGIN heavenfall (B900): Heavenfall's mod places the menus on the wider picture and leaves these objects to the app. Both
+// sides keep one list, exported with the mod's C (heavenfall/c/app_groups.h): an object here and not there would be moved
+// twice, one there and not here by nobody
+constexpr bool HudObjectsAreTheModsList() {
+#define HF_APP_GROUP_HASH(name) LayoutNameHash(name),
+    constexpr u32 listed[] = {HF_APP_GROUPS(HF_APP_GROUP_HASH)};
+#undef HF_APP_GROUP_HASH
+    int named = 0;
+    for (const HudObject& o : HUD_OBJECTS) {
+        if (o.hash == 0) continue;  // (the maps' objects, by pattern)
+        ++named;
+        bool found = false;
+        for (const u32 hash : listed) found = found || hash == o.hash;
+        if (!found) return false;
+    }
+    return named == static_cast<int>(std::size(listed));
+}
+static_assert(HudObjectsAreTheModsList(), "HUD_OBJECTS and heavenfall/c/app_groups.h name the same objects (B900)");
+// END heavenfall
 
 /// The hashes of every area map's objects (sorted): ui<270-302>a<00-12>_l_ and the layers the code image names (area,
 /// area_1 .. area_6, icon, map1, map2, yaji, koware, suuji) and tsuta (the ivy), and the areas' objects named without
@@ -1502,6 +1526,24 @@ float PictureRows() {
     return WideRows() ? static_cast<float>(WideRows()) : static_cast<float>(TOP_ROWS);
 }
 
+// BEGIN heavenfall
+/// The part of that picture the frontend shows, in the same pixels (SetShownWidth).
+float ShownRows() {
+    const float fraction = shown_width.load(std::memory_order_relaxed);
+    return PictureRows() * (fraction > 0.0f && fraction < 1.0f ? fraction : 1.0f);
+}
+
+/// Whether Heavenfall's mod holds the object under the bowgun's scope (its scope_ammo.c, B900): one of the three groups the
+/// game moves there ("Reload", the siege mode's rounds, the loaded bullets), with a second translate, which is 0 elsewhere.
+bool UnderTheScope(RCtx* ctx, u32 object, u32 hash) {
+    constexpr u32 GROUP_SECOND_X = 0x34;
+    constexpr u32 SCOPE_GROUPS[] = {0x506257B6u /* ui202_reload */, 0x4C5C38E3u /* ui202_tamakazu30 */,
+                                    0xFBC91CF3u /* ui202_b_tama */};
+    return std::find(std::begin(SCOPE_GROUPS), std::end(SCOPE_GROUPS), hash) != std::end(SCOPE_GROUPS) &&
+           ReadF32(ctx, object + GROUP_SECOND_X) != 0.0f;
+}
+// END heavenfall
+
 /// A top-screen object drawn at `scale` about `anchor` (the 400x240 screen's pixels at the game's place) moved by (dx,
 /// dy), as the object itself is: the copy of the pass's constants that does it (OneScreen::ScaleObject).
 void ScaleAbout(RCtx* ctx, u32 object, u32 draw, float scale, const float* anchor, float dx, float dy) {
@@ -1577,7 +1619,10 @@ void LayoutObjectConstants(RCtx* ctx, RFunc original) {
         // face where it wants (hud_face.h), not where the static box was measured
         NoteTargetFace(object_index, ReadF32(ctx, constants), ReadF32(ctx, constants + 4));
     }
-    const float dx = HudFace::EdgeMove(HudSide(part), static_cast<float>(rows)) + options.hud_dx[part] -
+    // (heavenfall, B900: in the scope the mod keeps the bowgun's rounds under the crosshair, taking back the way to the
+    // edge of the picture shown: that whole way is given here, whatever the HUD's edges and its anchor say)
+    const float edge = Port::Yield::On() && UnderTheScope(ctx, object, hash) ? ShownRows() : static_cast<float>(rows);
+    const float dx = HudFace::EdgeMove(HudSide(part), edge) + options.hud_dx[part] -
                      (part == HUD_MAP ? TouchMapShift() : 0.0f);
     const float dy = options.hud_dy[part];
     if (dx != 0 || dy != 0) {
@@ -4886,9 +4931,7 @@ bool ExtraPadForced() { return extra_pad_forced.load(std::memory_order_relaxed);
 // BEGIN heavenfall (B366)
 HudPicture CurrentHudPicture() {
     HudPicture p;
-    float shown = PictureRows();
-    const float fraction = shown_width.load(std::memory_order_relaxed);
-    if (fraction > 0.0f && fraction < 1.0f) shown *= fraction;
+    const float shown = ShownRows();
     p.left = (TOP_ROWS - shown) / 2.0f, p.right = (TOP_ROWS + shown) / 2.0f;
     // as LayoutObjectConstants draws the map: its side's move (none: HUD_SIDE), the player's offset, the touch shift
     p.map_dx = HudFace::EdgeMove(HudSide(HUD_MAP), static_cast<float>(EdgeRows())) + options.hud_dx[HUD_MAP] -
