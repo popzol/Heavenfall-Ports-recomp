@@ -130,6 +130,10 @@ void Frame(mh4n::u32, mh4n::u64) {
                 }
             }
             if (write) f.runtime->Memory().WriteBlock(f.hud_request, ask.data(), kHudAskSize);
+            if (!write && held[kHudWideAt] != 1) {  // (B900: the menus may go to the sides of the picture)
+                const uint8_t wide = 1;
+                f.runtime->Memory().WriteBlock(f.hud_request + kHudWideAt, &wide, 1);
+            }
         }
     }
     if (!f.runtime->Memory().ReadBlock(box.data(), f.address, static_cast<size_t>(f.size))) return;

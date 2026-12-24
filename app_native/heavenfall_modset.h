@@ -58,6 +58,9 @@ inline constexpr int kHudViewSize = 16;
 // rows file's `hud_request` address: the app's part (serial, element, percent, 0, dx, dy), then the game's (applied,
 // shown, percent, installed, dx, dy, the box drawn: int16 left, top, right, bottom)
 inline constexpr int kHudRequestSize = 24, kHudAskSize = 8, kHudElements = 8;
+// B900: its byte 3 (`wide_menus`), 1 each frame: this app shows menus at the sides of its wider picture, whole and with
+// their previews. Without it the mod leaves them in the middle, as for the apps before 1.3.0
+inline constexpr int kHudWideAt = 3;
 // the app's files
 inline constexpr int kFileVersion = 1, kRequestSize = 132, kSnapshotSize = 60;
 inline constexpr size_t kRowsMax = 1u << 20;  // a rows file past this is not one
@@ -620,6 +623,7 @@ inline std::array<uint8_t, kHudAskSize> hud_ask_bytes(int serial, int element, i
     std::array<uint8_t, kHudAskSize> b{};
     b[0] = static_cast<uint8_t>(serial), b[1] = static_cast<uint8_t>(element | (a.exact ? exact_bit : 0));
     b[2] = static_cast<uint8_t>(a.percent < 0 ? 0 : a.percent > 255 ? 255 : a.percent);
+    b[kHudWideAt] = 1;
     const uint16_t x = static_cast<uint16_t>(hud_short(a.dx)), y = static_cast<uint16_t>(hud_short(a.dy));
     b[4] = static_cast<uint8_t>(x), b[5] = static_cast<uint8_t>(x >> 8);
     b[6] = static_cast<uint8_t>(y), b[7] = static_cast<uint8_t>(y >> 8);

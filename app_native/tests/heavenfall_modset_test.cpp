@@ -291,7 +291,7 @@ int main() {
         HudAsk a;
         a.percent = 80, a.dx = -50, a.dy = 300;
         std::array<uint8_t, kHudAskSize> b = hud_ask_bytes(7, 0, 128, a);
-        CHECK(b[0] == 7 && b[1] == 0 && b[2] == 80 && b[3] == 0);
+        CHECK(b[0] == 7 && b[1] == 0 && b[2] == 80 && b[kHudWideAt] == 1);  // (3: B900's, in every request)
         CHECK(static_cast<int16_t>(b[4] | b[5] << 8) == -50 && static_cast<int16_t>(b[6] | b[7] << 8) == 300);
         a.exact = true, a.percent = 999, a.dx = -40000;
         b = hud_ask_bytes(8, 0, 128, a);
