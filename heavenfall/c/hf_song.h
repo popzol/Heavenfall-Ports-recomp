@@ -1,4 +1,4 @@
-/* A song of the player's: decoded audio in, the `.mca` a slot of the game plays out (docs/music/custom_songs_kernel.md).
+/* A song of the player's: decoded audio in, the `.mca` a slot of the game plays out.
    The C twin of core/music/custom/make.py, for the PC program and for apps with no Python. Plain C11 over the C library
    and libm: no global state, no files, no threads; several songs may be made at once, each call in its own thread.
 

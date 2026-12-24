@@ -1,4 +1,4 @@
-/* Heavenfall's native kernels (docs/develop/native.md): pure functions over buffers, each the exact twin of a Python
+/* Heavenfall's native kernels: pure functions over buffers, each the exact twin of a Python
    function, loaded with ctypes by core/native/__init__.py. A kernel either does the whole job and returns HF_DONE, or
    returns HF_REFUSED before its result is used: for any input where the Python twin would raise or behave in a way
    the kernel does not reproduce (out of bounds, a division by zero, a value that is not finite). The caller then
