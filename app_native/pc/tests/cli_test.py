@@ -203,15 +203,14 @@ def main():
         ncch_file(usa / "update.cxi", 0x0004000E00126300)
         code, out = run(exe, ["--mount", "--game-folder", str(usa)], home, extra_env=EN)
         check(code == 3 and "close it first" in out, f"--mount while it runs: {code} {out!r}")
-        # the European game is temporarily refused before reaching the lock (the player is told to use USA)
+        # the European game with its update is a game folder too: --mount takes it and goes on to the lock (the network is
+        # never reached here)
         eur_ok = scratch / "eur_ok"
         eur_ok.mkdir()
         ncch_file(eur_ok / "game.cxi", 0x0004000000126100)
         ncch_file(eur_ok / "update.cxi", 0x0004000E00126100)
         code, out = run(exe, ["--mount", "--game-folder", str(eur_ok)], home, extra_env=EN)
-        check(code == 1 and "European version is not supported" in out and "American (USA)" in out, f"--mount of a European folder: {code} {out!r}")
-        code, out = run(exe, ["--mount", "--game-folder", str(eur_ok)], home, extra_env={"MH4UHF_LANG": "es"})
-        check(code == 1 and "versión europea no es compatible" in out and "americano (USA)" in out, f"--mount of a European folder, Spanish: {code} {out!r}")
+        check(code == 3 and "close it first" in out, f"--mount of a European folder while it runs: {code} {out!r}")
         check(not (home / "heavenfall" / "installed.json").exists(), "--mount made something while the program ran")
         check(current(home) == before and len(backups(home, "import")) == 2 and len(backups(home, "undo")) == 2, "a mode that found the lock held changed the saves")
     finally:
@@ -220,33 +219,33 @@ def main():
     check(code == 0 and current(home) == bytes([40, 41]), f"import after the lock was freed: {code} {out!r}")
     check(not (home / "heavenfall" / ".running").exists(), "the lock file stayed after the program ended")
 
-    # a game folder with European files (mixed or alone) and Monster Hunter 4G are refused by --mount with a clear line;
-    # nothing is made
+    # a game folder whose game and update are of two regions (no pair of one) is refused by --mount with a clear line, and so
+    # is Monster Hunter 4G; nothing is made
     mixed = scratch / "mixed"
     mixed.mkdir()
     ncch_file(mixed / "game.cxi", 0x0004000000126300)
     ncch_file(mixed / "update.cxi", 0x0004000E00126100)
     code, out = run(exe, ["--mount", "--game-folder", str(mixed)], home, extra_env=EN)
-    check(code == 1 and "European version is not supported" in out and "American (USA)" in out, f"--mount of a mixed folder: {code} {out!r}")
+    check(code == 1 and "of two regions" in out and "the game is the American one" in out, f"--mount of a mixed folder: {code} {out!r}")
     code, out = run(exe, ["--mount", "--game-folder", str(mixed)], home, extra_env={"MH4UHF_LANG": "es"})
-    check(code == 1 and "versión europea no es compatible" in out, f"--mount of a mixed folder, Spanish: {code} {out!r}")
+    check(code == 1 and "son de dos regiones" in out, f"--mount of a mixed folder, Spanish: {code} {out!r}")
     mixed2 = scratch / "mixed2"
     mixed2.mkdir()
     ncch_file(mixed2 / "game.cxi", 0x0004000000126100)
     ncch_file(mixed2 / "update.cxi", 0x0004000E00126300)
     code, out = run(exe, ["--mount", "--game-folder", str(mixed2)], home, extra_env=EN)
-    check(code == 1 and "European version is not supported" in out, f"--mount of the other mixed folder: {code} {out!r}")
+    check(code == 1 and "the game is the European one" in out, f"--mount of the other mixed folder: {code} {out!r}")
     mh4g = scratch / "mh4g"
     mh4g.mkdir()
     ncch_file(mh4g / "game.cxi", 0x000400000011D700)
     ncch_file(mh4g / "update.cxi", 0x0004000E0011D700)
     code, out = run(exe, ["--mount", "--game-folder", str(mh4g)], home, extra_env=EN)
     check(code == 1 and "Monster Hunter 4G" in out, f"--mount of MH4G: {code} {out!r}")
-    lone = scratch / "lone_eur"  # (the European game alone: refused, asking for USA)
+    lone = scratch / "lone_eur"  # (the European game alone: its own update is named)
     lone.mkdir()
     ncch_file(lone / "game.cxi", 0x0004000000126100)
     code, out = run(exe, ["--mount", "--game-folder", str(lone)], home, extra_env=EN)
-    check(code == 1 and "European version is not supported" in out, f"--mount of a European game alone: {code} {out!r}")
+    check(code == 1 and "European game's 1.1.0 update" in out, f"--mount of a European game alone: {code} {out!r}")
     check(not (home / "heavenfall" / "installed.json").exists(), "a refused mount made something")
 
     # B508: the installer runs --mount and then --import-save, with no window start between: the import goes into the game

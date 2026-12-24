@@ -19,8 +19,6 @@ import java.util.Locale;
  * of both are as good.
  */
 public final class DumpScan {
-    /** Temporary gate: European support is disabled in the ports; flip to true to re-enable. */
-    public static final boolean ALLOW_EUR = false;
     /** The title version of MH4U's 1.3.0 update (major 1, minor 3, micro 0 as the 3DS packs it: 1 &lt;&lt; 10 | 3 &lt;&lt; 4). */
     public static final int UPDATE_TITLE_VERSION = (1 << 10) | (3 << 4);
     /**
@@ -116,14 +114,12 @@ public final class DumpScan {
         switch (kind) {
             case GAME:
                 if (id.region == DumpIdentifier.Identity.Region.JPN) return HomeModel.Source.MH4G;   // emulator only
-                if (id.region == DumpIdentifier.Identity.Region.EUR && !ALLOW_EUR) return HomeModel.Source.WRONG_REGION;
                 if (id.region != DumpIdentifier.Identity.Region.USA && id.region != DumpIdentifier.Identity.Region.EUR) {
                     return HomeModel.Source.WRONG_VERSION;
                 }
                 return id.encrypted ? HomeModel.Source.ENCRYPTED : HomeModel.Source.GOOD;
             case UPDATE:
                 boolean usa = id.region == DumpIdentifier.Identity.Region.USA;
-                if (id.region == DumpIdentifier.Identity.Region.EUR && !ALLOW_EUR) return HomeModel.Source.WRONG_REGION;
                 if (!usa && id.region != DumpIdentifier.Identity.Region.EUR) return HomeModel.Source.WRONG_REGION;
                 if (id.encrypted) return HomeModel.Source.ENCRYPTED;
                 // the code decides alone when it is known: a decryptor that rebuilds the CIA often writes 0 or 1.0.0
@@ -235,10 +231,9 @@ public final class DumpScan {
                 xxSource, xx < 0 ? null : dumps.get(xx), region, seen, subfolders);
     }
 
-    /** The file is of a region the app plays. */
+    /** The file is of a region the app plays (the American or the European one). */
     private static boolean playsRegion(DumpIdentifier.Identity id) {
-        return id.region == DumpIdentifier.Identity.Region.USA
-                || (ALLOW_EUR && id.region == DumpIdentifier.Identity.Region.EUR);
+        return id.region == DumpIdentifier.Identity.Region.USA || id.region == DumpIdentifier.Identity.Region.EUR;
     }
 
     private static String regionOf(DumpIdentifier.Identity id) {

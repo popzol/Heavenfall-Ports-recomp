@@ -4,10 +4,6 @@
 
 ## Heavenfall for PC
 
-### Not released yet
-
-- European game copies are temporarily rejected with a message asking for the American (USA) 1.3.0 version.
-
 ### 1.2.0
 
 - MH4UHeavenfallPC.exe plays Heavenfall Beta on Windows 10 and 11, from its own zip.
@@ -37,7 +33,7 @@
 
 ### Not released yet
 
-- European game copies are temporarily rejected with a message asking for the American (USA) 1.3.0 version.
+- The European game starts again after its code is built on the phone; the first start builds it once more.
 
 ### 1.2.0
 
@@ -913,10 +909,6 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ## Heavenfall para PC
 
-### Sin publicar
-
-- Las copias europeas se rechazan temporalmente con un aviso que pide usar la versión americana (USA 1.3.0).
-
 ### 1.2.0
 
 - MH4UHeavenfallPC.exe juega Heavenfall Beta en Windows 10 y 11, desde su propio zip.
@@ -946,7 +938,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ### Sin publicar
 
-- Las copias europeas se rechazan temporalmente con un aviso que pide usar la versión americana (USA 1.3.0).
+- El juego europeo vuelve a arrancar tras compilar su código en el móvil; la primera vez se compila de nuevo.
 
 ### 1.2.0
 
