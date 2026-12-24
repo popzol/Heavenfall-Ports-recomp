@@ -86,6 +86,9 @@ bool region_known(const std::string& region);
 // The region's save title folder (00126300, 00126100) and extdata folder (00001263, 00001261)
 std::string region_save_title(const std::string& region);
 std::string region_extdata(const std::string& region);
+// The order a mod's folders are looked in for its files, the lowest first (Regions.modFolderRank): the title folder of
+// the game of `region`, its update's, the other region's two, a folder that is no title, another game's title
+int mod_folder_rank(const std::string& name, const std::string& region);
 
 // ---- the editions table (Editions.java): the app's editions.json, bundled in the program (pc.cmake makes a header of it)
 struct Edition {

@@ -56,7 +56,6 @@ namespace {
 const char* const TITLES[] = {"00126300", "00126100"};  // the USA game's save title, Europe's
 const char* const ZEROS = "00000000000000000000000000000000";
 constexpr const char* kTitle = "0004000000126300";
-constexpr const char* kUpdate = "0004000E00126300";
 constexpr uint64_t kSystemSize = 512, kUserSize = 81408, kUserMax = 512 * 1024, kMaxCheats = 4u << 20, kQuestMax = 1u << 20;
 // the save archive's format record (FormatSaveData's values for MH4U, the same in Citra, Azahar and here)
 const unsigned char kMetadata[16] = {0, 0, 4, 0, 0, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0};
@@ -488,20 +487,16 @@ fs::path FindGameFolders(const fs::path& d, int depth) {
         if (fs::path r = FindGameFolders(k, depth + 1); !r.empty()) return r;
     return {};
 }
-int Rank(const std::string& name) {
-    const std::string l = Lower(name);
-    return l == Lower(kTitle) ? 0 : l == Lower(kUpdate) ? 1 : IsTitle(name) ? 3 : 2;
-}
-fs::path FindRoot(const fs::path& d, int depth) {
+fs::path FindRoot(const fs::path& d, int depth, const std::string& region) {
     if (IsModRoot(d)) return d;
     if (depth >= 4) return {};
     std::vector<fs::path> kids = Kids(d, true);
-    std::stable_sort(kids.begin(), kids.end(), [](const fs::path& a, const fs::path& b) {
-        const int ra = Rank(Name(a)), rb = Rank(Name(b));
+    std::stable_sort(kids.begin(), kids.end(), [&region](const fs::path& a, const fs::path& b) {
+        const int ra = hfhome::mod_folder_rank(Name(a), region), rb = hfhome::mod_folder_rank(Name(b), region);
         return ra != rb ? ra < rb : Lower(Name(a)) < Lower(Name(b));
     });
     for (const fs::path& k : kids)
-        if (fs::path r = FindRoot(k, depth + 1); !r.empty()) return r;
+        if (fs::path r = FindRoot(k, depth + 1, region); !r.empty()) return r;
     return {};
 }
 // The parts' names as the runtime reads them (RomFS/ -> romfs/, ExeFS/ -> exefs/, Code.ips -> code.ips)
@@ -612,7 +607,8 @@ void ImportMod(const std::string& picked, bool folder) {
             if (Lower(shown).ends_with(".zip")) shown.resize(shown.size() - 4);
             Unpack(picked, tmp);
         }
-        fs::path root = FindRoot(tmp, 0);
+        // (of a mod with a folder for each region, the player's game's)
+        fs::path root = FindRoot(tmp, 0, GameTitle() == hfhome::region_save_title(hfhome::kEur) ? hfhome::kEur : hfhome::kUsa);
         if (root.empty()) {  // the game's own folders without a romfs/ around them: into one
             root = FindGameFolders(tmp, 0);
             if (root.empty()) throw Fail{"no_parts", ""};
@@ -1117,10 +1113,15 @@ std::string StageUndo(const fs::path& copy) {
     const fs::path staged = Home() / "save_import";
     DeleteTree(staged);
     try {
+        // (a copy with no save of the game played now was made before the game changed region, which moved the save: it
+        // goes into the game played now, or the player would not see it come back; SaveTransfer.undoPlace)
+        const std::string now = GameTitle();
+        const bool has_now = IsFile(copy / now / "data" / "system");
         for (const char* t : TITLES) {
             if (!IsFile(copy / t / "data" / "system")) continue;
-            CopyTree(copy / t / "data", staged / t / "data");
-            if (IsDir(copy / t / "extdata")) CopyTree(copy / t / "extdata", staged / t / "extdata");
+            const fs::path to = staged / (has_now ? std::string(t) : now);
+            CopyTree(copy / t / "data", to / "data");
+            if (IsDir(copy / t / "extdata")) CopyTree(copy / t / "extdata", to / "extdata");
         }
     } catch (const Fail& f) {
         DeleteTree(staged);

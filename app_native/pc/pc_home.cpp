@@ -287,6 +287,13 @@ std::string region_of_title(uint64_t id) {
 bool region_known(const std::string& region) { return region == kUsa || region == kEur; }
 std::string region_save_title(const std::string& region) { return region == kEur ? "00126100" : "00126300"; }
 std::string region_extdata(const std::string& region) { return region == kEur ? "00001261" : "00001263"; }
+int mod_folder_rank(const std::string& name, const std::string& region) {
+    if (name.size() != 16 || name.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) return 4;
+    const uint64_t id = std::strtoull(name.c_str(), nullptr, 16);
+    const std::string of = region_of_title(id);
+    if (of.empty()) return 5;
+    return (of == region ? 0 : 2) + ((id >> 32) == 0x0004000Eull ? 1 : 0);
+}
 
 // ---- the editions table -----------------------------------------------------------------------------------------
 

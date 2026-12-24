@@ -220,6 +220,13 @@ static void editions_and_variants() {
         CHECK(region_known(kUsa) && region_known(kEur) && !region_known("") && !region_known("jpn"));
         CHECK(region_save_title(kUsa) == "00126300" && region_save_title(kEur) == "00126100");
         CHECK(region_extdata(kUsa) == "00001263" && region_extdata(kEur) == "00001261");
+        // a mod with a folder for each region: the player's game's first (the American one's was, whatever the game)
+        const char* const of_eur[] = {"0004000000126100", "0004000e00126100", "0004000000126300", "0004000E00126300", "extras", "000400000011D700"};
+        const char* const of_usa[] = {"0004000000126300", "0004000E00126300", "0004000000126100", "0004000E00126100", "extras", "000400000011D700"};
+        for (int i = 1; i < 6; i++) {
+            CHECK(mod_folder_rank(of_eur[i - 1], kEur) < mod_folder_rank(of_eur[i], kEur));
+            CHECK(mod_folder_rank(of_usa[i - 1], kUsa) < mod_folder_rank(of_usa[i], kUsa));
+        }
     }
     CHECK(variant_known("") && !variant_known("HUD40") && !variant_known("../x"));
     CHECK(variant_set_key("usa", true, "HUD80") == "usa_xx.HUD80" && variant_set_key("usa", false, "") == "usa");

@@ -267,6 +267,24 @@ def main():
         check(not data_dir(home2 / "user", "00126300").exists(), f"{home2.name}: the import went into the American game's place")
         check((ext_dir(home2 / "user", "00126100") / "user" / "cardbox").exists(), f"{home2.name}: the extdata is not the European game's")
 
+    # an import's copy made with the American game, undone once the port plays the European one: the save comes back in the
+    # game played now, not in the other region's place
+    home3 = scratch / "home_undo_eur"
+    kept = home3 / "save_backups" / "2026-12-01_10-00-00-import" / "00126300"
+    (kept / "data").mkdir(parents=True)
+    (kept / "data" / "system").write_bytes(bytes([60]) * 512)
+    (kept / "data" / "user1").write_bytes(bytes([61]) * 64)
+    (kept / "extdata" / "user").mkdir(parents=True)
+    (kept / "extdata" / "user" / "cardbox").write_bytes(bytes([62]) * 16)
+    (home3 / "heavenfall").mkdir()
+    shutil.copy(scratch / "home_eur_fresh" / "heavenfall" / "installed.json", home3 / "heavenfall" / "installed.json")
+    code, out = run(exe, ["--undo-import"], home3)
+    eur = data_dir(home3 / "user", "00126100")
+    check(code == 0 and (eur / "user1").exists() and (eur / "user1").read_bytes()[:1] == bytes([61]),
+          f"undo after a change of region: not in the European game's place: {code} {out!r}")
+    check((ext_dir(home3 / "user", "00126100") / "user" / "cardbox").exists(), "undo after a change of region: no extdata")
+    check(not data_dir(home3 / "user", "00126300").exists(), "undo after a change of region: in the American game's place")
+
     print("cli_test:", "all passed" if not failures else f"{failures} FAILED")
     return failures
 
