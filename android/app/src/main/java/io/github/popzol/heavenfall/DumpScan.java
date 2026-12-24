@@ -160,7 +160,8 @@ public final class DumpScan {
 
     /**
      * The same; when the folder holds the files of both regions and they are as good, {@code preferRegion} (the region
-     * the installed mod was made for; null: none) decides which pair is the one used.
+     * the installed mod was made for; null: none) decides which pair is the one used. A region with both its files usable
+     * goes before one that lacks either (the PC program's folder screen does the same).
      */
     public static Found scan(File folder, DumpIdentifier identifier, String preferRegion) {
         File[] files = folder == null ? null : folder.listFiles(File::isFile);
@@ -189,6 +190,8 @@ public final class DumpScan {
                 if (inside != null && inside.length > 0) subfolders.add(d.getName() + "/ (" + inside.length + ")");
             }
         }
+        boolean usaPair = pairOf(Regions.USA, ids), eurPair = pairOf(Regions.EUR, ids);
+        if (usaPair != eurPair) preferRegion = usaPair ? Regions.USA : Regions.EUR;
         // the game first: its region is the one the update must be of
         int game = -1;
         HomeModel.Source gameSource = HomeModel.Source.MISSING;
@@ -229,6 +232,17 @@ public final class DumpScan {
         if (region == null && update >= 0 && playsRegion(ids.get(update))) region = regionOf(ids.get(update));
         return new Found(gameSource, game < 0 ? null : dumps.get(game), updateSource, update < 0 ? null : dumps.get(update),
                 xxSource, xx < 0 ? null : dumps.get(xx), region, seen, subfolders);
+    }
+
+    /** Both files of a region are there and usable. */
+    private static boolean pairOf(String region, List<DumpIdentifier.Identity> ids) {
+        boolean game = false, update = false;
+        for (DumpIdentifier.Identity id : ids) {
+            if (!playsRegion(id) || !regionOf(id).equals(region)) continue;
+            game |= sourceOf(id, DumpIdentifier.Identity.Kind.GAME) == HomeModel.Source.GOOD;
+            update |= sourceOf(id, DumpIdentifier.Identity.Kind.UPDATE) == HomeModel.Source.GOOD;
+        }
+        return game && update;
     }
 
     /** The file is of a region the app plays (the American or the European one). */

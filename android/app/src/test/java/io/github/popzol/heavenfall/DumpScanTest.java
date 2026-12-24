@@ -243,6 +243,25 @@ public class DumpScanTest {
         assertEquals("a_usa.cia", usa.updateFile.getName());
     }
 
+    /**
+     * Catches a complete pair hidden by the other region's game beside it: with both games and one update, the pair that
+     * can be played is taken, whatever the names and the installed mod's region (the PC program's folder screen too).
+     */
+    @Test
+    public void aCompletePairWinsOverAGameWithoutItsUpdate() throws IOException {
+        known.put("a_usa.3ds", game(Identity.Region.USA, false));
+        known.put("b_eur.3ds", game(Identity.Region.EUR, false));
+        known.put("b_eur.cia", update(Identity.Region.EUR, false, EUR_V));
+        File dir = folderWith("a_usa.3ds", "b_eur.3ds", "b_eur.cia");
+        for (String prefer : new String[] {null, Regions.USA, Regions.EUR}) {
+            DumpScan.Found f = DumpScan.scan(dir, identifier, prefer);
+            assertEquals("b_eur.3ds", f.gameFile.getName());
+            assertEquals("b_eur.cia", f.updateFile.getName());
+            assertEquals(Source.GOOD, f.update);
+            assertEquals(Regions.EUR, f.region);
+        }
+    }
+
     /** With no game in the folder, the update says the region (a folder being filled in). */
     @Test
     public void anUpdateAloneSaysItsRegion() throws IOException {
