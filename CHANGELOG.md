@@ -4,6 +4,16 @@
 
 ## Heavenfall for PC
 
+### 1.3.0
+
+- Undo the import returns your save to the game you play now, European or American.
+- A mod with files for both regions uses those of your game.
+- A new item wheel can use items from a ring; choose its place and size.
+- SGSR 1 can sharpen the picture, and the 3D resolution goes up to 200 %.
+- Public rooms can be searched, and the chat can invite friends to your room.
+- Control profiles can have names, and come from khorne-hub's other ports.
+- The game's code builds once more after this update.
+
 ### 1.2.0
 
 - MH4UHeavenfallPC.exe plays Heavenfall Beta on Windows 10 and 11, from its own zip.
@@ -31,9 +41,22 @@
 
 ## Heavenfall for Android
 
-### Not released yet
+### 1.3.0
 
-- The European game starts again after its code is built on the phone; the first start builds it once more.
+- The European game starts after its code is built, and it builds once more after this update.
+- My songs, in More: add your own music from an audio file or a video.
+- Import save and Undo the import always use the region of your game.
+- With both regions' files in the game folder, the app takes the game that has its update.
+- A new item wheel can use items from a ring; choose its place and size.
+- An auto-run button, and Back and Confirm buttons in menus, can be added to the touch controls.
+- Your pictures can go on every button, and change with your weapon.
+- Control profiles can have names, and come from khorne-hub's other ports.
+- SGSR 1 can sharpen the picture, and the 3D resolution goes up to 200 %.
+- Heat limit can be raised for devices with a fan.
+- Public rooms can be searched, and the chat can invite friends to your room.
+- While your save is in the app's own folder, the app keeps a daily copy outside it.
+- Fixed crashes with Sync small monsters, a controller removed while playing, and the keyboard on Android 10 and 11.
+- Fixed picture faults on several Adreno, PowerVR and Maleoon phones.
 
 ### 1.2.0
 
@@ -909,6 +932,16 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ## Heavenfall para PC
 
+### 1.3.0
+
+- Deshacer la importación devuelve tu partida al juego que usas ahora, europeo o americano.
+- Un mod con archivos para las dos regiones usa los de tu juego.
+- Una rueda de objetos nueva puede usar objetos desde un anillo; elige su sitio y su tamaño.
+- SGSR 1 puede dar nitidez a la imagen, y la resolución 3D llega al 200 %.
+- Se pueden buscar las salas públicas, y el chat puede invitar a amigos a tu sala.
+- Los perfiles de controles pueden tener nombre y venir de los otros ports de khorne-hub.
+- El código del juego se construye de nuevo una vez tras esta actualización.
+
 ### 1.2.0
 
 - MH4UHeavenfallPC.exe juega Heavenfall Beta en Windows 10 y 11, desde su propio zip.
@@ -936,9 +969,22 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ## Heavenfall para Android
 
-### Sin publicar
+### 1.3.0
 
-- El juego europeo vuelve a arrancar tras compilar su código en el móvil; la primera vez se compila de nuevo.
+- El juego europeo arranca tras construir su código, y se construye de nuevo una vez tras esta actualización.
+- Mis canciones, en Más: añade tu propia música desde un archivo de audio o un vídeo.
+- Importar partida y Deshacer la importación usan siempre la región de tu juego.
+- Con archivos de las dos regiones en la carpeta del juego, la app toma el juego que tiene su actualización.
+- Una rueda de objetos nueva puede usar objetos desde un anillo; elige su sitio y su tamaño.
+- A los controles táctiles se pueden añadir un botón de correr solo y los de Volver y Confirmar en los menús.
+- Tus imágenes pueden ir en todos los botones y cambiar con tu arma.
+- Los perfiles de controles pueden tener nombre y venir de los otros ports de khorne-hub.
+- SGSR 1 puede dar nitidez a la imagen, y la resolución 3D llega al 200 %.
+- El límite de calor se puede subir en dispositivos con ventilador.
+- Se pueden buscar las salas públicas, y el chat puede invitar a amigos a tu sala.
+- Mientras tu partida esté en la carpeta de la app, la app guarda fuera una copia diaria.
+- Arreglados los cierres con Sincronizar monstruos chicos, al quitar un mando jugando y con el teclado en Android 10 y 11.
+- Arreglados fallos de imagen en varios teléfonos con Adreno, PowerVR y Maleoon.
 
 ### 1.2.0
 
