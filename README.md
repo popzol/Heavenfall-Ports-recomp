@@ -71,7 +71,7 @@ free space and memory: the app says so before it starts if the phone has too lit
 
 **Options.** Options, on the first screen (or the gear in the game), opens the settings without starting the game, on
 the section you left them on; Search options finds a setting by its name, and Changed by you lists what you changed,
-each with a way back. The **Heavenfall** section, the first one, has Single Screen Mode, the HUD size (100 to 60 %),
+each with a way back. The **Heavenfall** section, the first one, has Single Screen Mode, the HUD size (100 to 50 %),
 Layered Gear, the Jukebox and the Cheats (the last three change at the game's next start), and a page for each group
 of the game's Mod Settings. Back to the game, Restart, Back to Home and Exit game are at the foot of every page. The app's own settings that Heavenfall also has
 are left out (Heavenfall's own decide), and the app's cheat codes page is hidden while Heavenfall is installed. In the

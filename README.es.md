@@ -76,7 +76,7 @@ espacio libre y memoria: la app avisa antes de empezar si el teléfono tiene poc
 **Opciones.** Opciones, en la primera pantalla (o la rueda dentada en el juego), abre los ajustes sin arrancar el
 juego, en la sección donde los dejaste; Buscar opciones encuentra un ajuste por su nombre, y Cambiado por ti lista lo que
 cambiaste, cada uno con su vuelta atrás. La sección **Heavenfall**, la primera, tiene el Modo de pantalla única, el
-tamaño del HUD (100 a 60 %), Equipo superpuesto, la Gramola y los Trucos (los tres últimos cambian al siguiente arranque
+tamaño del HUD (100 a 50 %), Equipo superpuesto, la Gramola y los Trucos (los tres últimos cambian al siguiente arranque
 del juego), y una página por cada grupo de los Ajustes del mod del juego. Volver al juego, Reiniciar, Volver al inicio y
 Salir del juego están al pie de cada página. Los ajustes de la
 app que Heavenfall también tiene no están (deciden los de Heavenfall), y la página de códigos de trucos de la
