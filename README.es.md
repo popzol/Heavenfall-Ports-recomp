@@ -21,11 +21,22 @@ sus versiones publicadas: todo se hace en tu teléfono a partir de tu propia cop
 **Qué pide la primera vez.** Una guía te acompaña, y puedes dejarla y volver:
 
 1. Dejar que la app lea archivos, y elegir la carpeta de tu teléfono donde están (o estarán) los archivos de tu juego.
-2. Tu propia copia sin cifrar del juego americano, Monster Hunter 4 Ultimate (un archivo `.3ds`, `.cci` o `.cxi`).
-3. Tu propia copia sin cifrar de la actualización 1.1 del juego (un archivo `.cia`). Es la única actualización del juego;
-   algunos programas la muestran como versión 1.3.0.
+2. Tu propia copia sin cifrar de Monster Hunter 4 Ultimate, europeo o americano (un archivo `.3ds`, `.cci` o `.cxi`).
+3. Tu propia copia sin cifrar de la actualización 1.1 de ese mismo juego (un archivo `.cia`). Es la única actualización
+   del juego.
 4. Opcional: tu propia copia sin cifrar de Monster Hunter XX, para sumar sus aspectos de equipo y materiales raros. Puedes
    omitirla.
+
+**Qué juego sirve.** Funcionan el Monster Hunter 4 Ultimate europeo y el americano, en Android y en Windows. Cada uno
+necesita su propia actualización 1.1, de la misma región: un juego europeo con una actualización americana, o al revés, no
+sirve. Algunos programas muestran la actualización europea como versión 1.1.0 y la americana como 1.3.0; las dos son la
+actualización 1.1. Monster Hunter 4G, el juego japonés, no funciona en esta app.
+
+**Si tu juego europeo nunca arrancó en la versión 1.2.0 en Android** (armaba el código del juego y se cerraba al tocar
+Jugar, siempre): el fallo era de la app, y tus archivos y tu partida están bien. Actualiza la app, ábrela y toca el botón
+de la primera pantalla: arma el código del juego otra vez, una sola vez, y después Jugar arranca el juego. Deja el
+teléfono enchufado, porque puede tardar tanto como la primera vez. No desinstales la app: eso borra la partida que guarda.
+Si no están tus cazadores, Más, Tu partida, Importar partida ofrece la partida que quedó en el lugar de la otra región.
 
 Copia los archivos a la carpeta con un cable USB o un administrador de archivos, y toca Comprobar de nuevo. Las copias
 cifradas no sirven: vuelca tu propio juego sin cifrar desde tu 3DS (por ejemplo con GodMode9). La app revisa cada archivo

@@ -21,10 +21,20 @@ in its releases: everything is made on your phone from your own copy of the game
 **What the first run asks for.** A guide walks you through it, and you can leave it and come back:
 
 1. Let the app read files, and choose the folder on your phone where your game files are (or will be).
-2. Your own decrypted copy of the American game, Monster Hunter 4 Ultimate (a `.3ds`, `.cci` or `.cxi` file).
-3. Your own decrypted copy of the game's 1.1 update (a `.cia` file). It is the game's only update; some programs show it
-   as version 1.3.0.
+2. Your own decrypted copy of Monster Hunter 4 Ultimate, European or American (a `.3ds`, `.cci` or `.cxi` file).
+3. Your own decrypted copy of that same game's 1.1 update (a `.cia` file). It is the game's only update.
 4. Optional: your own decrypted copy of Monster Hunter XX, to add its gear looks and rare materials. You can skip it.
+
+**Which game works.** The European and the American Monster Hunter 4 Ultimate both do, on Android and on Windows. Each one
+needs its own 1.1 update, of the same region: a European game with an American update, or the reverse, does not work. Some
+programs show the European update as version 1.1.0 and the American one as 1.3.0; both are the 1.1 update. Monster Hunter
+4G, the Japanese game, does not work in this app.
+
+**If your European game never started in version 1.2.0 on Android** (it built the game's code and closed on Play, every
+time): the fault was the app's, and your files and your save are fine. Update the app, open it and tap the button on the
+first screen: it builds the game's code again, once, and then Play starts the game. Keep the phone plugged in, as it can
+take as long as the first time. Don't uninstall the app: that deletes the save kept in it. If your hunters are not there,
+More, Your save, Import save lists the save the other region's place kept.
 
 Copy the files into the folder with a USB cable or a file manager, then tap Check again. Encrypted copies cannot be used:
 dump your own game decrypted from your 3DS (for example with GodMode9). The app checks each file and says what is wrong.
