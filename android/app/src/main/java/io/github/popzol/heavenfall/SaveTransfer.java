@@ -48,6 +48,16 @@ public final class SaveTransfer {
         return best;
     }
 
+    /**
+     * The title Undo the import puts {@code copy}'s save of {@code title} back in: its own, unless the game changed region
+     * since the copy was made ({@link RegionSave} moved the save then): a copy with no save of the game played now
+     * ({@code gameTitle}) goes into that game's place, or the player would not see it come back.
+     */
+    public static String undoPlace(File copy, String title, String gameTitle) {
+        if (title.equals(gameTitle) || holds(copy, gameTitle)) return title;
+        return gameTitle;
+    }
+
     /** What a copy of the save replaced is named after: an undo's, or an import's. */
     public static String backupKind(boolean undo) {
         return undo ? "undo" : "import";
@@ -62,8 +72,10 @@ public final class SaveTransfer {
     }
 
     private static boolean holdsSave(File copy) {
-        for (String t : new String[] {USA, EUR})
-            if (new File(copy, t + "/data/system").isFile()) return true;
-        return false;
+        return holds(copy, USA) || holds(copy, EUR);
+    }
+
+    private static boolean holds(File copy, String title) {
+        return new File(copy, title + "/data/system").isFile();
     }
 }

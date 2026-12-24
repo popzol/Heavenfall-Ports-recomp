@@ -100,11 +100,23 @@ final class SaveFolder {
     }
 
     /**
-     * The game the app runs, as its save's title folder is named (USA 00126300, Europe 00126100): the program id of the
-     * game folder's exheader.bin (an update's counts as the game's), else the one with a save in the save folder, else
-     * the USA one. A save goes there whatever region its own place names (an import checks that first).
+     * The game the app runs, as its save's title folder is named (USA 00126300, Europe 00126100). heavenfall: the region
+     * of the mod installed, else of the game in the game folder (io.github.popzol.heavenfall.Regions.saveTitleFor: Play
+     * alone makes exheader.bin); then the program id of the game folder's exheader.bin (an update's counts as the
+     * game's), else the one with a save in the save folder, else the USA one. A save goes there whatever region its own
+     * place names (an import checks that first).
      */
     static String gameTitle(Context c) {
+        io.github.popzol.heavenfall.Installed installed = io.github.popzol.heavenfall.UpdateCheck
+                .readInstalled(io.github.popzol.heavenfall.app.Locations.installedFile(c));
+        String withSave = null;
+        for (String t : TITLES) if (withSave == null && new File(dataDir(active(c), t), "system").isFile()) withSave = t;
+        return io.github.popzol.heavenfall.Regions.saveTitleFor(installed == null ? null : installed.region,
+                installed == null ? HeavenfallScreens.folderRegion(c) : null, lastPlayed(c), withSave);
+    }
+
+    /** The title of the game folder's exheader.bin (the game last prepared to play), or null. */
+    private static String lastPlayed(Context c) {
         try (java.io.FileInputStream in = new java.io.FileInputStream(new File(c.getFilesDir(), "game/exheader.bin"))) {
             byte[] e = new byte[0x208];
             int n = 0;
@@ -117,8 +129,7 @@ final class SaveFolder {
             }
         } catch (IOException ignored) {
         }
-        for (String t : TITLES) if (new File(dataDir(active(c), t), "system").isFile()) return t;
-        return TITLES[0];
+        return null;
     }
 
     static File chosen(Context c) {

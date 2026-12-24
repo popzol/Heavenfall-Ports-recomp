@@ -528,10 +528,10 @@ public class SaveActivity extends Activity {
                         + "like that. Back the save up with Checkpoint or JKSM on the console and import that folder.";
         if (ext)
             return es ? "Ahí están los datos extra (tarjetas de gremio, misiones de evento, Felyne), pero no la partida. La partida está "
-                        + "en title/00040000/00126300/data/00000001 (Azahar, Citra) o en la copia \"saves\" de Checkpoint. Las misiones "
+                        + "en title/00040000/00126300/data/00000001 (juego de EE. UU.) o 00126100 (europeo) en Azahar y Citra, o en la copia \"saves\" de Checkpoint. Las misiones "
                         + "de evento se traen con Importar DLC y misiones de evento."
                       : "That holds the extra data (guild cards, event quests, Palico), not the save. The save is in "
-                        + "title/00040000/00126300/data/00000001 (Azahar, Citra) or in Checkpoint's \"saves\" backup. Event quests "
+                        + "title/00040000/00126300/data/00000001 (USA game) or 00126100 (European) in Azahar and Citra, or in Checkpoint's \"saves\" backup. Event quests "
                         + "come in with Import DLC and event quests.";
         String base = es ? "En esa carpeta no hay una partida de MH4U. Elige la que tiene system y user1, o la carpeta sdmc de tu emulador."
                          : "There is no MH4U save in that folder. Choose the one with system and user1, or your emulator's sdmc folder.";
@@ -725,12 +725,14 @@ public class SaveActivity extends Activity {
         SaveFolder.deleteTree(staged);
         try {
             int titles = 0;
+            String now = SaveFolder.gameTitle(a);
             for (String t : SaveFolder.TITLES) {
                 File data = new File(copy, t + "/data");
                 if (!new File(data, "system").isFile()) continue;
-                SaveFolder.copyTree(data, new File(staged, t + "/data"));
+                String to = io.github.popzol.heavenfall.SaveTransfer.undoPlace(copy, t, now);   // (the game changed region since)
+                SaveFolder.copyTree(data, new File(staged, to + "/data"));
                 File ext = new File(copy, t + "/extdata");
-                if (ext.isDirectory()) SaveFolder.copyTree(ext, new File(staged, t + "/extdata"));
+                if (ext.isDirectory()) SaveFolder.copyTree(ext, new File(staged, to + "/extdata"));
                 titles++;
             }
             if (titles == 0) throw new IOException("no save in " + copy.getName());

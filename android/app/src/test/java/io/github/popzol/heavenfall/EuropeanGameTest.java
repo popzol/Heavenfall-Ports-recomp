@@ -55,6 +55,33 @@ public class EuropeanGameTest {
         assertEquals(Regions.EUR, Regions.orUsa("eur"));
     }
 
+    /**
+     * Catches a save imported before the first Play going into the American game's place (B508 on the phone): the game's
+     * small files are made only by Play, so until then they are missing, or the other region's after a change of region.
+     */
+    @Test
+    public void theSavesGameIsTheInstalledOneThenTheFoldersThenTheLastPlayed() {
+        assertEquals("00126100", Regions.saveTitleFor(Regions.EUR, null, null, null));
+        assertEquals("the last game played is of the region before", "00126100",
+                Regions.saveTitleFor(Regions.EUR, null, "00126300", "00126300"));
+        assertEquals("nothing installed yet: the game in the folder", "00126100",
+                Regions.saveTitleFor(null, Regions.EUR, null, null));
+        assertEquals("00126100", Regions.saveTitleFor(null, null, "00126100", "00126300"));
+        assertEquals("00126100", Regions.saveTitleFor(null, null, null, "00126100"));
+        assertEquals("00126300", Regions.saveTitleFor(null, null, null, null));
+    }
+
+    /** Catches a mod with a folder for each region brought in with the other region's files. */
+    @Test
+    public void aModsFolderOfTheGamesOwnRegionComesFirst() {
+        String[] eur = {"0004000000126100", "0004000e00126100", "0004000000126300", "0004000E00126300", "extras", "000400000011D700"};
+        String[] usa = {"0004000000126300", "0004000E00126300", "0004000000126100", "0004000E00126100", "extras", "000400000011D700"};
+        for (int i = 1; i < eur.length; i++) {
+            assertTrue(eur[i], Regions.modFolderRank(eur[i - 1], Regions.EUR) < Regions.modFolderRank(eur[i], Regions.EUR));
+            assertTrue(usa[i], Regions.modFolderRank(usa[i - 1], Regions.USA) < Regions.modFolderRank(usa[i], Regions.USA));
+        }
+    }
+
     // ---- installed.json
 
     /** A record written before the European game has no region: it is the American one, and nothing else changes. */

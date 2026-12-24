@@ -294,6 +294,11 @@ public final class UpdateService extends Service {
                 note(p);
             }).run(request, c);
             if (timedOut && end.phase == JobProgress.Phase.CANCELLED) end = end.interrupted();
+            // the game's small files for the game this job was for: the options and the saves' pages read its region from
+            // them before the first Play (which makes them again, and says why, when they are not current)
+            if (end.phase == JobProgress.Phase.DONE && request.paths.gameDump != null && request.paths.updateDump != null) {
+                HeavenfallScreens.prepareGame(app, request.paths.gameDump, request.paths.updateDump);
+            }
         } catch (RuntimeException e) {
             Log.e(TAG, "update", e);
             end = failed(new UpdateException(UpdateFailure.UNEXPECTED, e.getClass().getSimpleName(), e));

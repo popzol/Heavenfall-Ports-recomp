@@ -83,4 +83,19 @@ public class SaveTransferTest {
         assertEquals("undo", SaveTransfer.backupKind(true));
         assertEquals("import", SaveTransfer.backupKind(false));
     }
+
+    /**
+     * Catches Undo the import putting the save back in the other region's game: a copy made before the game changed region
+     * goes into the game played now; a copy with both games' saves gives each its own.
+     */
+    @Test
+    public void undoAfterAChangeOfRegionGoesIntoTheGamePlayed() throws IOException {
+        File copy = copy(tmp.newFolder("save_backups"), "2026-11-24_10-00-00-import", false);
+        assertEquals(EUR, SaveTransfer.undoPlace(copy, USA, EUR));
+        assertEquals(USA, SaveTransfer.undoPlace(copy, USA, USA));
+        assertTrue(new File(copy, EUR + "/data").mkdirs());
+        Files.write(new File(copy, EUR + "/data/system").toPath(), new byte[512]);
+        assertEquals(USA, SaveTransfer.undoPlace(copy, USA, EUR));
+        assertEquals(EUR, SaveTransfer.undoPlace(copy, EUR, EUR));
+    }
 }

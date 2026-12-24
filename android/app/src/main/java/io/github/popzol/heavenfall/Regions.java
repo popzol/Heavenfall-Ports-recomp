@@ -54,4 +54,29 @@ public final class Regions {
     public static String extdataOf(String region) {
         return EUR.equals(region) ? "00001261" : "00001263";
     }
+
+    /**
+     * The title folder ({@code 00126300} / {@code 00126100}) of the save the game uses, for the pages that import, export
+     * or undo one. The region of the mod installed decides first: the game's small files, whose title is {@code lastPlayed},
+     * are made only by Play, so before the first one they are missing, or the other region's after a change of region
+     * (Heavenfall's docs/bugs B508, the PC program's GameTitle). With nothing installed, the region of the game in the
+     * game folder; then the last game played, the one with a save, and the American one. Any may be null.
+     */
+    public static String saveTitleFor(String installedRegion, String folderRegion, String lastPlayed, String withSave) {
+        if (isKnown(installedRegion)) return saveTitleOf(installedRegion);
+        if (isKnown(folderRegion)) return saveTitleOf(folderRegion);
+        if (lastPlayed != null) return lastPlayed;
+        if (withSave != null) return withSave;
+        return saveTitleOf(USA);
+    }
+
+    /**
+     * The order a mod's folders are looked in for its files (the lowest first): the title folder of the game of
+     * {@code region}, its update's, the other region's two, a folder that is no title, another game's title.
+     */
+    public static int modFolderRank(String name, String region) {
+        String t = TitleIds.normalize(name), of = ofTitle(t);
+        if (of != null) return (of.equals(region) ? 0 : 2) + (t.equals(titleOf(of)) ? 0 : 1);
+        return t.matches("[0-9A-F]{16}") ? 5 : 4;
+    }
 }

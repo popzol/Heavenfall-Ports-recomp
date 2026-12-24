@@ -49,7 +49,7 @@ import java.util.zip.ZipInputStream;
  *   - a mod: its .zip, unpacked, or its folder, copied, to user/load/mods/<name>/ (romfs/ and/or exefs/ in it). The folder
  *     with those parts is found up to four levels down (MyMod/0004000000126300/romfs: the 3DS emulators' layout;
  *     MyMod v1/luma/titles/0004000000126300/romfs: Luma3DS's in a wrapping folder); of the title folders
- *     0004000000126300 is taken before the update's 0004000E00126300, which mods carry as a copy. The parts' names in
+ *     the player's game's is taken first, before its update's, which mods carry as a copy, and the other region's. The parts' names in
  *     any capitals (RomFS/ is romfs/). A mod with no romfs/ but the game's own folders (data/, eng/data/...: the files as
  *     the RomFS has them) gets them put in a romfs/, as the PC tools' mod manager does. A mod that changes the game's
  *     code starts off (load_order.txt): the code library must be made with it first.
@@ -62,9 +62,9 @@ public class ImportActivity extends Activity {
     private static final String TAG = "MH4U";
     private static final int PICK = 1;
     private static final long MAX_CHEATS = 4L << 20;
-    private static final String TITLE = "0004000000126300", UPDATE = "0004000E00126300";
-    /** (E3) The European game's title folders: taken like the American ones. */
-    private static final String EUR_TITLE = "0004000000126100", EUR_UPDATE = "0004000E00126100";
+    private static final String TITLE = "0004000000126300";
+    /** (E3) The European game's title folder: taken like the American one. */
+    private static final String EUR_TITLE = "0004000000126100";
 
     /** A reason the settings put in words (content.h ContentImport::error). */
     private static final class Refused extends IOException {
@@ -326,24 +326,22 @@ public class ImportActivity extends Activity {
         return false;
     }
 
-    /** The folder with the mod's parts, up to four levels down; the base game's title folder before the update's. */
-    private static File findRoot(File d, int depth) {
+    /** The folder with the mod's parts, up to four levels down, in Regions.modFolderRank's order (the player's game first). */
+    private static File findRoot(File d, int depth, String region) {
         if (isModRoot(d)) return d;
         if (depth >= 4) return null;
         File[] kids = d.listFiles(File::isDirectory);
         if (kids == null) return null;
-        Arrays.sort(kids, (a, b) -> rank(a.getName()) != rank(b.getName()) ? rank(a.getName()) - rank(b.getName())
-                                                                             : a.getName().compareToIgnoreCase(b.getName()));
+        Arrays.sort(kids, (a, b) -> {
+            int by = io.github.popzol.heavenfall.Regions.modFolderRank(a.getName(), region)
+                    - io.github.popzol.heavenfall.Regions.modFolderRank(b.getName(), region);
+            return by != 0 ? by : a.getName().compareToIgnoreCase(b.getName());
+        });
         for (File k : kids) {
-            File r = findRoot(k, depth + 1);
+            File r = findRoot(k, depth + 1, region);
             if (r != null) return r;
         }
         return null;
-    }
-
-    private static int rank(String name) {
-        return name.equalsIgnoreCase(TITLE) || name.equalsIgnoreCase(EUR_TITLE) ? 0
-                : name.equalsIgnoreCase(UPDATE) || name.equalsIgnoreCase(EUR_UPDATE) ? 1 : isTitle(name) ? 3 : 2;
     }
 
     private static String safeName(String s) {
@@ -383,7 +381,9 @@ public class ImportActivity extends Activity {
                 shown = displayName(tree);
                 copyTree(uri, DocumentsContract.getTreeDocumentId(uri), tmp, 0);
             }
-            File root = findRoot(tmp, 0);
+            // (heavenfall: of a mod with a folder for each region, the player's game's)
+            File root = findRoot(tmp, 0, SaveFolder.gameTitle(this).equals(io.github.popzol.heavenfall.SaveTransfer.EUR)
+                    ? io.github.popzol.heavenfall.Regions.EUR : io.github.popzol.heavenfall.Regions.USA);
             if (root == null) {  // the game's own folders without a romfs/ around them: into one
                 root = findGameFolders(tmp, 0);
                 if (root == null) throw new Refused("no_parts", "");

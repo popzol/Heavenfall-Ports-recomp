@@ -112,6 +112,26 @@ public final class HeavenfallScreens {
         return path.isEmpty() ? null : new File(path);
     }
 
+    /**
+     * The region of the games in the game folder, by their headers alone; null with none, with both regions' or without
+     * access to it.
+     */
+    static String folderRegion(Context c) {
+        File dir = savedFolder(c);
+        File[] files = dir == null ? null : dir.listFiles(File::isFile);
+        if (files == null) return null;
+        Dump dump = new Dump(false);
+        String region = null;
+        for (File f : files) {
+            if (!f.getName().toLowerCase(java.util.Locale.ROOT).matches(".*\\.(3ds|cci|cxi|cia)") || !"game".equals(dump.describe(f))) continue;
+            String of = dump.regionOf(f);
+            if (of == null) continue;
+            if (region != null && !region.equals(of)) return null;
+            region = of;
+        }
+        return region;
+    }
+
     /** Keeps {@code dir} as the game folder, as the entry screen does when it accepts one; false when it cannot be written. */
     public static boolean saveFolder(Context c, File dir) {
         try {
