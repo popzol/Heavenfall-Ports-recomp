@@ -3,7 +3,7 @@
  * menus (core/cheats/aspect_app.py) must leave them alone, or they move twice.
  *
  * The one list of both sides: the app builds against its exported copy (tools/release/export_android.py) and refuses to
- * compile when HUD_OBJECTS differs from it; tests/cheats/test_aspect_app.py holds the mod's table against it. A group the
+ * compile when HUD_OBJECTS differs from it; tests/cheats/test_aspect_ratio.py holds the mod's table against it. A group the
  * app starts to move is added here first, and must be one of the HUD's layouts (hud/anchors.py hud_owned_layouts).
  *
  * The areas' maps, the hunting grounds' and their icons, which the app names by pattern, are not here: their layouts have
