@@ -12,7 +12,9 @@
 - A new item wheel can use items from a ring; choose its place and size.
 - SGSR 1 can sharpen the picture, and the 3D resolution goes up to 200 %.
 - Public rooms can be searched, and the chat can invite friends to your room.
+- Online, leaving an area with Sync small monsters on no longer closes the game.
 - Control profiles can have names, and come from khorne-hub's other ports.
+- When the game closes with an error, the log now says why.
 - The game's code builds once more after this update.
 
 ### 1.2.0
@@ -942,7 +944,9 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Una rueda de objetos nueva puede usar objetos desde un anillo; elige su sitio y su tamaño.
 - SGSR 1 puede dar nitidez a la imagen, y la resolución 3D llega al 200 %.
 - Se pueden buscar las salas públicas, y el chat puede invitar a amigos a tu sala.
+- En línea, salir de una zona con Sincronizar monstruos chicos activado ya no cierra el juego.
 - Los perfiles de controles pueden tener nombre y venir de los otros ports de khorne-hub.
+- Cuando el juego se cierra por un error, el registro ahora dice por qué.
 - El código del juego se construye de nuevo una vez tras esta actualización.
 
 ### 1.2.0
