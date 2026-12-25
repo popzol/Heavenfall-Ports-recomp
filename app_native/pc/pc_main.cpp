@@ -224,14 +224,10 @@ long long MsSinceProcessStart() {
 }
 
 void OpenLog() {
-    const std::string log = g_paths.home + "/log.txt";
     // (the program started by its own update goes on in the log of the one that started it: appended, not truncated)
     const bool append = !Env(kLogAppend).empty();
     SetEnvironmentVariableA(kLogAppend, nullptr);  // (a later restart is a new session)
-    const wchar_t* mode = hfhome::log_rotate(g_paths.home, append);
-    if (_wfreopen(mh4n::utf8::ToWide(log).c_str(), mode, stderr) != nullptr) {
-        std::setvbuf(stderr, nullptr, _IONBF, 0);
-        SetStdHandle(STD_ERROR_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stderr))));
+    if (const wchar_t* mode = hfhome::log_open(g_paths.home, append); mode != nullptr) {
         if (mode[0] == L'a') std::fprintf(stderr, "---- the new version of the program goes on here (the program's own update) ----\n");
         diag_log_ready();
     }

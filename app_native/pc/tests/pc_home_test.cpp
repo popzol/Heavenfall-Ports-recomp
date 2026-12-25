@@ -15,6 +15,8 @@
 #include <thread>
 #include <vector>
 
+#include <io.h>
+
 #include "test_server.h"
 #include "../pc_home.h"
 #include "../../../mh4n/native/src/services/fs/extdata_seed.h"  // heavenfall: the extdata service's seed (P8)
@@ -685,6 +687,31 @@ static void run_lock(const fs::path& work) {
           needs_newer_program_text(true) != needs_newer_program_text(false));
 }
 
+// This program again as the desktop starts one (`--log-child`, below), with no standard handles
+static int LogChild(const char* home, const char* how) {
+    if (log_open(home, std::string(how) == "append") == nullptr) return 1;
+    std::fprintf(stderr, "before\n");
+    static const char report[] = "*** the report\n";
+    (void)!_write(2, report, sizeof report - 1);
+    std::fprintf(stderr, "after\n");
+    return 0;
+}
+static bool RunLogChild(const fs::path& home, const wchar_t* how) {
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring cmd = L"\"" + std::wstring(exe) + L"\" --log-child \"" + home.wstring() + L"\" " + how;
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;  // (all three null)
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) return false;
+    DWORD code = 1;
+    if (WaitForSingleObject(pi.hProcess, 20000) == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return code == 0;
+}
+
 // The small things of the audit: what the game folder's mods/ sync may touch, log.txt after the program's own update, the
 // library for the mod on the disk, a junction in a folder the program deletes
 static void small_things(const fs::path& work) {
@@ -708,6 +735,14 @@ static void small_things(const fs::path& work) {
         CHECK(std::wstring(log_rotate(home.string(), false)) == L"w");
         CHECK(!fs::exists(home / "log.txt") && Slurp(home / "log_prev.txt") == "the old run" && Slurp(home / "log_prev2.txt") == "the one before");
         CHECK(std::wstring(log_rotate(home.string(), true)) == L"w");  // (no old log to go on in: a new one)
+    }
+    {  // a crash's report, written to descriptor 2, is in log.txt between the lines before and after it, in the program
+        // as the desktop starts it (no standard handles: stderr then gets another descriptor), a new log and one gone on in
+        const fs::path home = work / "log_crash";
+        fs::create_directories(home);
+        CHECK(RunLogChild(home, L"new") && Slurp(home / "log.txt") == "before\r\n*** the report\r\nafter\r\n");
+        CHECK(RunLogChild(home, L"append") &&
+              Slurp(home / "log.txt") == "before\r\n*** the report\r\nafter\r\nbefore\r\n*** the report\r\nafter\r\n");
     }
     {  // the library is for the mod on the disk, not only the one the record names
         Installed in = Built();  // (library_code_sha256 == mod_code_sha256)
@@ -1134,6 +1169,7 @@ static void region_change(const fs::path& work, const fs::path& fixtures) {
 }
 
 int main(int argc, char** argv) {
+    if (argc > 3 && std::string(argv[1]) == "--log-child") return LogChild(argv[2], argv[3]);
     const fs::path work = fs::absolute(fs::path(argc > 1 ? argv[1] : "pc_home_work"));
     const fs::path fixtures = fs::path(argc > 2 ? argv[2] : "fixtures");
     std::error_code ec;

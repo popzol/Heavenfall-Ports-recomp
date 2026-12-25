@@ -74,6 +74,9 @@ bool sync_may_touch(const std::string& name);
 // log.txt for this start: the last two kept as log_prev.txt and log_prev2.txt, a new log.txt (returns "w", to open it); or,
 // for the program started by its own update (append), the old process's log.txt kept to be written on (returns "a")
 const wchar_t* log_rotate(const std::string& home, bool append);
+// stderr into that log.txt, unbuffered, and descriptor 2 with it (a crash's report, fault.cpp's and pc_crash.cpp's, is
+// written there: no stdio in a program that is stopping). log_rotate's mode; nullptr: the log could not be opened
+const wchar_t* log_open(const std::string& home, bool append);
 
 // ---- the game's region: the game folder's game says it (its title), and the mod's sets and installed.json follow it
 //   "usa"  the American game, 0004000000126300, with its 1.1 update (1.3.0 inside, 0004000E00126300)

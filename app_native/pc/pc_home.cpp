@@ -1160,6 +1160,15 @@ const wchar_t* log_rotate(const std::string& home, bool append) {
     MoveFileExW(log.c_str(), prev.c_str(), MOVEFILE_REPLACE_EXISTING);
     return L"w";
 }
+const wchar_t* log_open(const std::string& home, bool append) {
+    const wchar_t* mode = log_rotate(home, append);
+    if (_wfreopen(Wide(home + "/log.txt").c_str(), mode, stderr) == nullptr) return nullptr;
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+    SetStdHandle(STD_ERROR_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stderr))));
+    // (started from the desktop the program has no descriptor 2, and stderr got 3: every crash's report was lost, B904)
+    if (_fileno(stderr) != 2) _dup2(_fileno(stderr), 2);
+    return mode;
+}
 bool keep_mod_on(const std::string& mods_dir) {
     const std::string file = mods_dir + "/load_order.txt";
     std::string text;
