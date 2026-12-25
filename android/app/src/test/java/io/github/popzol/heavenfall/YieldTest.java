@@ -241,14 +241,14 @@ public class YieldTest {
         // Catches B187 (the Radial Menu could not be aimed: the stick turned the port's camera, never the game's C-stick) and
         // its reverse (a player's report on 1.1.1: with every source the C-stick, the port's snappier turn was gone). Every
         // source that feeds the port's camera turn asks Port::Yield::TurnsPortCamera with the player's Camera choice and
-        // whether the stick reaches the game now (L held, a menu), which android_main.cpp sets as it sends the input.
+        // whether the stick reaches the game now (L held, a menu), which heavenfall_pad.h sets as each program sends the input.
         String controls = read("app_native/controls.cpp"), touch = read("app_native/touch.cpp"),
-                main = read("app_native/android_main.cpp");
+                pad = read("app_native/heavenfall_pad.h");
         assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Stick, hook, g_set.cstick, Port::Yield::On(), to_game)"));
         assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, hook, g_set.cstick, Port::Yield::On(), to_game)"));
         assertTrue(touch.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, Port::Hooks::CameraTurnActive(), controls_camera_cstick(),\n"
                 + "                                         Port::Yield::On(), Port::Yield::StickToGame())"));
-        assertTrue(main.contains("Port::Yield::SetStickToGame(Port::Yield::StickToGameNow(game_menu, (in.buttons & mh4n::kPadL) != 0));"));
+        assertTrue(pad.contains("Port::Yield::SetStickToGame(Port::Yield::StickToGameNow(game_menu, (in.buttons & mh4n::kPadL) != 0));"));
         // no other place adds to the port's camera turn
         assertEquals(1, count(controls, "out.cam_yaw = "));
         assertEquals(1, count(touch, "out.cam_yaw += "));
@@ -274,16 +274,22 @@ public class YieldTest {
         assertTrue("0x002b0174 must start a function", Pattern.compile("(?m)^0x002b0174\t").matcher(functions).find());
         assertTrue(hooks.contains("Port::Yield::ExtraPadConfig(answer, yield)"));
         assertTrue(hooks.contains("Port::Yield::ExtraPadForced(answer, yield)"));
-        String main = read("app_native/android_main.cpp");
-        int host = main.indexOf("Port::Hooks::SetHostTriggers(in.zl, in.zr);");
-        int menu = main.indexOf("const bool game_menu = Port::Hooks::CurrentGameState().menu == 1;");
-        int mask = main.indexOf(
+        // B907: the PC program did not have the rule, so its right stick turned the camera with the Radial Menu open. Both
+        // programs give the pad to it, once, right after the port's own buttons have seen ZL and ZR
+        for (String program : new String[] {"app_native/android_main.cpp", "app_native/pc/pc_main.cpp"}) {
+            String main = read(program);
+            assertTrue(program, Pattern.compile("Port::Hooks::SetHostTriggers\\(in\\.zl, in\\.zr\\);\\s*hf_pad_to_game\\(in\\);")
+                    .matcher(main).find());
+            assertEquals(program, 1, count(main, "hf_pad_to_game("));
+        }
+        String pad = read("app_native/heavenfall_pad.h");
+        int menu = pad.indexOf("const bool game_menu = Port::Hooks::CurrentGameState().menu == 1;");
+        int mask = pad.indexOf(
                 "in.zl = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZL, in.zl, Port::Hooks::ExtraPadForced(), game_menu);");
-        assertTrue("the port's own buttons see ZL and ZR before ZL is kept from the game", host > 0 && mask > host);
         // (ZL reaches the game in its menus: Layered Gear's owned plate; yield_test.cpp checks the rule)
-        assertTrue("ZL's rule is given whether a game menu has the buttons", menu > host && mask > menu);
+        assertTrue("ZL's rule is given whether a game menu has the buttons", menu > 0 && mask > menu);
         // (ZR reaches the game: Heavenfall's item wheel takes L + ZR)
-        assertTrue(main.contains(
+        assertTrue(pad.contains(
                 "in.zr = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZR, in.zr, Port::Hooks::ExtraPadForced(), game_menu);"));
     }
 
