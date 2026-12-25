@@ -15,6 +15,8 @@
 - Online, leaving an area with Sync small monsters on no longer closes the game.
 - Control profiles can have names, and come from khorne-hub's other ports.
 - When the game closes with an error, the log now says why.
+- With L held, the right stick and the camera keys now aim Heavenfall's Radial Menu; Edit Slots takes them too.
+- Mod Settings, in Settings, now shows your hunter's own choices.
 - The game's code builds once more after this update.
 
 ### 1.2.0
@@ -57,6 +59,7 @@
 - Control profiles can have names, and come from khorne-hub's other ports.
 - SGSR 1 can sharpen the picture, and the 3D resolution goes up to 200 %.
 - Heat limit can be raised for devices with a fan.
+- Mod Settings, in Settings, now shows your hunter's own choices.
 - Public rooms can be searched, and the chat can invite friends to your room.
 - While your save is in the app's own folder, the app keeps a daily copy outside it.
 - Fixed crashes with Sync small monsters, a controller removed while playing, and the keyboard on Android 10 and 11.
@@ -947,6 +950,8 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - En línea, salir de una zona con Sincronizar monstruos chicos activado ya no cierra el juego.
 - Los perfiles de controles pueden tener nombre y venir de los otros ports de khorne-hub.
 - Cuando el juego se cierra por un error, el registro ahora dice por qué.
+- Con L mantenido, la palanca derecha y las teclas de cámara ya apuntan en el Menú radial de Heavenfall; también en Editar espacios.
+- Los Ajustes del mod, en Opciones, muestran ya lo que eligió tu cazador.
 - El código del juego se construye de nuevo una vez tras esta actualización.
 
 ### 1.2.0
@@ -989,6 +994,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Los perfiles de controles pueden tener nombre y venir de los otros ports de khorne-hub.
 - SGSR 1 puede dar nitidez a la imagen, y la resolución 3D llega al 200 %.
 - El límite de calor se puede subir en dispositivos con ventilador.
+- Los Ajustes del mod, en Opciones, muestran ya lo que eligió tu cazador.
 - Se pueden buscar las salas públicas, y el chat puede invitar a amigos a tu sala.
 - Mientras tu partida esté en la carpeta de la app, la app guarda fuera una copia diaria.
 - Arreglados los cierres con Sincronizar monstruos chicos, al quitar un mando jugando y con el teclado en Android 10 y 11.

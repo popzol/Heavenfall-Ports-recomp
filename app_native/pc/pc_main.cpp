@@ -82,6 +82,7 @@
 #include "mh4n/runtime.h"
 // BEGIN heavenfall: Heavenfall's mod (pc_home.h: its update at each start, --mount), its options and Mod Settings, the
 // app's settings that yield to its code mod
+#include "heavenfall_pad.h"  // heavenfall: the pad as its mod needs it
 #include "heavenfall_modset.h"
 #include "heavenfall_options.h"
 #include "hf_hd_pictures.h"
@@ -1905,6 +1906,7 @@ int main(int argc, char* argv[]) {
         in.zl = pad.zl || ui.zl;
         in.zr = pad.zr || ui.zr;
         Port::Hooks::SetHostTriggers(in.zl, in.zr);
+        hf_pad_to_game(in);  // heavenfall (B187, B907)
         const float yaw = ui.cam_yaw + pad.cam_yaw, pitch = ui.cam_pitch + pad.cam_pitch;
         if (yaw != 0 || pitch != 0) Port::Hooks::AddCameraTurn(yaw, pitch);
         in.buttons |= town_buttons();
@@ -2120,7 +2122,9 @@ int main(int argc, char* argv[]) {
                 }
             }
             UiGameState state;
-            state.menu = game.menu;
+            // (heavenfall, B235: its Hunters for Hire menu is a menu in a town, as android_main.cpp)
+            const int menu = hfms::menu_with_screens(game.menu, game.place == Port::Hooks::GameState::PLACE_TOWN, hfms::live_hire_menu());
+            state.menu = menu;
             state.weapon_drawn = game.weapon_drawn;
             state.ranged = game.ranged;
             state.weapon = game.weapon;  // (fix1208: the slide from R, touch.cpp)
@@ -2129,6 +2133,7 @@ int main(int argc, char* argv[]) {
             state.top_width = game.top_width;
             state.place = game.place;
             state.front_end = game.front_end;
+            state.start_option = game.start_option;  // heavenfall: B236
             state.action = game.action;
             const SDL_FRect& t = layout.top_full;
             const auto to_window = [&t](const float* f) {
@@ -2146,7 +2151,7 @@ int main(int argc, char* argv[]) {
                 state.hud[k].anchor = SDL_FPoint{t.x + game.hud[k].anchor[0] * t.w, t.y + game.hud[k].anchor[1] * t.h};
             }
             ui_set_game_state(state);
-            town_set_game(game.place, game.menu, game.frame, game.town_panel);
+            town_set_game(game.place, menu, game.frame, game.town_panel);
         }
         {
             // A present when there is something to show (a new picture, an input, the menu open), at 30 a second for a

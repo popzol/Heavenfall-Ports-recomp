@@ -76,6 +76,7 @@
 #include "shared_screens.h"
 #include "town.h"
 #include "verify_files.h"
+#include "heavenfall_pad.h"  // heavenfall: the pad as its mod needs it
 #include "yield_table.h"  // heavenfall: the app's settings that yield to Heavenfall's code mod
 #include "heavenfall_options.h"  // heavenfall (A16): Heavenfall's options file and the installed variant
 #include "heavenfall_modset.h"  // heavenfall: Mod Settings in the app (the rows file, the files beside the save)
@@ -1308,15 +1309,7 @@ int main(int argc, char* argv[]) {
         in.zr = pad.zr || ui.zr;
         // (the port's target and skip buttons see ZL and ZR even with the game's Circle Pad Pro option off)
         Port::Hooks::SetHostTriggers(in.zl, in.zr);
-        // BEGIN heavenfall (B187): with the game's Circle Pad Pro option off and Heavenfall on, the game starts its extra pad for the
-        // C-stick (yield_table.h); ZL stays the port's own (its target button) while the hunter is played and reaches the game in
-        // its menus (Heavenfall's Layered Gear's owned plate), ZR reaches the game (Heavenfall's wheel)
-        const bool game_menu = Port::Hooks::CurrentGameState().menu == 1;
-        in.zl = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZL, in.zl, Port::Hooks::ExtraPadForced(), game_menu);
-        in.zr = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZR, in.zr, Port::Hooks::ExtraPadForced(), game_menu);
-        // the stick reaches the game next frame while L is held or a menu is open (the Camera choice Port's: yield_table.h)
-        Port::Yield::SetStickToGame(Port::Yield::StickToGameNow(game_menu, (in.buttons & mh4n::kPadL) != 0));
-        // END heavenfall
+        hf_pad_to_game(in);  // heavenfall (B187, B907)
         const float yaw = ui.cam_yaw + pad.cam_yaw, pitch = ui.cam_pitch + pad.cam_pitch;
         if (yaw != 0 || pitch != 0) {
             Port::Hooks::AddCameraTurn(yaw, pitch);
