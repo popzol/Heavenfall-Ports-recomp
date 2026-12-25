@@ -21,7 +21,6 @@
 namespace hfms {
 namespace {
 
-constexpr int kGamePart = kMailboxAskedAt;                       // what the game writes: magic, version, character, zone
 constexpr std::chrono::milliseconds kSnapshotEvery{2000};        // hfmodset written at most this often
 
 std::mutex g_mutex;
@@ -147,7 +146,7 @@ void Frame(mh4n::u32, mh4n::u64) {
     // the app's requests: written whole when the mailbox does not hold them (a save of the page, the first frames)
     if (std::memcmp(box.data() + kMailboxAskedAt, want.data(), kMailboxTable) != 0)
         f.runtime->Memory().WriteBlock(f.address + kMailboxAskedAt, want.data(), kMailboxTable);
-    const bool same = f.last_read && std::memcmp(f.last.data(), box.data(), kGamePart) == 0;
+    const bool same = f.last_read && same_game_part(f.last.data(), box.data());
     f.last = box, f.last_read = true;
     if (!same) return;
     Live live;

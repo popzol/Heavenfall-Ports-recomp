@@ -353,6 +353,19 @@ int main() {
     CHECK(menu_with_screens(0, false, true) == 0 && menu_with_screens(1, true, false) == 1);
     CHECK(menu_with_screens(-1, false, false) == -1);
 
+    // B906: two reads agree though the game counted a frame between them; the character, the wheel, a choice do not
+    {
+        uint8_t first[kMailboxSize] = {}, next[kMailboxSize] = {};
+        CHECK(same_game_part(first, next));
+        next[kMailboxFrameAt] = 1, next[kMailboxAskedAt] = 1;
+        CHECK(same_game_part(first, next));
+        for (int at : {0, 4, 5, 7, kMailboxZoneAt, kMailboxAskedAt - 1}) {
+            next[at] = 1;
+            CHECK(!same_game_part(first, next));
+            next[at] = 0;
+        }
+    }
+
     std::printf("%s: %d failed\n", __FILE__, failures);
     return failures;
 }

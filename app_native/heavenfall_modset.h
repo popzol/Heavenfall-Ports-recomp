@@ -48,6 +48,7 @@ inline constexpr int kMaxWideValues = 254;  // a wide option's place + 1 takes t
 // the game's mailbox (Heavenfall's mod_mailbox.h struct mod_mailbox)
 inline constexpr uint32_t kMailboxMagic = 0x424D4648u;  // "HFMB"
 inline constexpr int kMailboxVersion = 1, kMailboxZoneAt = 8, kMailboxAskedAt = 56;
+inline constexpr int kMailboxFrameAt = 6;  // the game's frame counter: another value at every read (B906)
 // its size: 176 in a version 1 set, 180 in a version 2 set (the game's `screens` byte at 176, after the app's part)
 inline constexpr int kMailboxSizeV1 = 176, kMailboxSize = 180, kMailboxScreensAt = 176;
 inline constexpr int kMailboxTable = kMailboxScreensAt - kMailboxAskedAt;  // the app's part: asked, serial, version, pad, codes, ats
@@ -572,6 +573,12 @@ inline bool parse_requests(const uint8_t* b, size_t size, uint32_t signature, Re
     }
     *out = q;
     return true;
+}
+// Whether two reads of the mailbox hold the same from the game (its magic, version, character, wheel and zone), whatever
+// its frame counter says: with it no two reads agreed, and the app never had the character's choices (B906)
+inline bool same_game_part(const uint8_t* a, const uint8_t* b) {
+    constexpr int after = kMailboxFrameAt + 1;
+    return std::memcmp(a, b, kMailboxFrameAt) == 0 && std::memcmp(a + after, b + after, kMailboxAskedAt - after) == 0;
 }
 // The app's part of the mailbox (from kMailboxAskedAt): its mark, the serial, the version, the codes and the serials
 inline std::array<uint8_t, kMailboxTable> mailbox_table(const Requests& q) {
