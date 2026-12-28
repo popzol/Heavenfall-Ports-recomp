@@ -39,6 +39,11 @@ namespace {
 constexpr u64 kStart = 1'000'000;  // the tick at which recorded time 0 is
 constexpr u32 kFramePage = 0x01057000;
 
+u32 ExpectedTouchHold() {
+    const char* configured = std::getenv("MH4N_TOUCH_HOLD");
+    return configured ? static_cast<u32>(std::atoi(configured)) : 2u;
+}
+
 // A frame every 4,468,531 ticks (60 fps), three samples inside each.
 constexpr u64 kFrameTicks = 4'468'531;
 u64 FrameTick(u32 frame) {
@@ -165,7 +170,18 @@ TEST_CASE("input_live: --input-latch none shows a change at once") {
     source.SetTouch(TouchPoint{1, 2});
     CHECK(source.Sample(kStart + 4).touch_down);
     source.SetTouch(std::nullopt);
-    CHECK_FALSE(source.Sample(kStart + 5).touch_down);
+    // Buttons change immediately even while the minimum touch hold keeps a short tap down.
+    source.Set(Buttons(kPadX));
+    const u32 hold = ExpectedTouchHold();
+    const InputState same_frame = source.Sample(kStart + 5);
+    CHECK(same_frame.buttons == kPadX);
+    CHECK(same_frame.touch_down == (hold != 0));
+    if (hold != 0) {
+        source.OnFrame(5 + hold - 1, kStart + 6);
+        CHECK(source.Sample(kStart + 7).touch_y == 2);
+    }
+    source.OnFrame(5 + hold, kStart + 8);
+    CHECK(source.Sample(kStart + 9) == Buttons(kPadX));
 }
 
 TEST_CASE("input_live: Set and SetTouch own different fields") {
@@ -325,6 +341,7 @@ TEST_CASE("input_live: a recording is lines in the grammar of the script") {
     source.OnFrame(12, FrameTick(12));
     source.Set(Buttons(kPadStart));            // the circle pad too
     source.SetTouch(std::nullopt);
+    source.Sample(FrameTick(12) + 1);          // apply the requested release to the next latched state
     source.OnFrame(14, FrameTick(14));         // the counter skipped 13
     const std::string text = source.FinishRecording(FrameTick(20));
 
@@ -341,7 +358,8 @@ TEST_CASE("input_live: a recording is lines in the grammar of the script") {
     CHECK(lines[0] == "f10:A:f2");
     CHECK(lines[1] == "f10:START:f5");  // still held when the run ends: through the last frame seen, 14
     CHECK(lines[2] == "f10:CIRCLE:0.5:-1:f4");
-    CHECK(lines[3] == "f10:TOUCH:160:120:f4");
+    // At frame 12 the touch has been held for two frames. A longer hold stays latched through 14.
+    CHECK(lines[3] == (ExpectedTouchHold() <= 2 ? "f10:TOUCH:160:120:f4" : "f10:TOUCH:160:120:f5"));
 }
 
 TEST_CASE("input_live: a frame counter that goes backwards writes a hold of one frame, not billions") {
