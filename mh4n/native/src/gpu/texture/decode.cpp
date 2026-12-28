@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -197,7 +198,7 @@ Rgba SampleEtc1(u64 block, u32 x, u32 y) {
 // A whole 4x4 ETC1 block into `out` (row y, column x at out + y * stride + x * 4), with its alpha block (ETC1A4) or
 // opaque: the texels of SampleEtc1 and LookupTexelInTile, with the block's two base colours and tables worked out once
 // instead of for each of its 16 texels (an area's load decodes dozens of textures in one frame).
-void DecodeEtc1Block(u64 block, const u8* alpha, u8* out, std::size_t stride) {
+void DecodeEtc1Block(u64 block, const u8* alpha, u8* out, std::ptrdiff_t stride) {
     const bool flip = ((block >> 32) & 1) != 0;
     const bool differential = ((block >> 33) & 1) != 0;
     int base[2][3];
@@ -217,7 +218,7 @@ void DecodeEtc1Block(u64 block, const u8* alpha, u8* out, std::size_t stride) {
     const u32 table[2] = {static_cast<u32>((block >> 37) & 7), static_cast<u32>((block >> 34) & 7)};
     const u64 alpha_bits = alpha != nullptr ? Load64(alpha) : 0;
     for (u32 y = 0; y < 4; ++y) {
-        u8* dst = out + y * stride;
+        u8* dst = out + static_cast<std::ptrdiff_t>(y) * stride;
         for (u32 x = 0; x < 4; ++x, dst += 4) {
             const u32 texel = 4 * x + y;
             const int half = (flip ? y : x) >= 2 ? 1 : 0;
@@ -345,12 +346,18 @@ Rgba LookupTexture(const u8* source, u32 x, u32 y, u32 width, Format format, boo
     return LookupTexelInTile(tile, x % 8, y % 8, format, disable_alpha);
 }
 
-bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Format format,
-                   std::vector<u8>& out) {
+// Legacy texture names use the same RGBA texels in reverse row order. Start on the
+// last output row and step backwards, including within each 4x4 ETC block.
+static bool DecodeRows(const u8* source, std::size_t size, u32 width, u32 height, Format format,
+                       std::vector<u8>& out, bool bottom_up) {
     if (!IsValidSize(width, height) || size < EncodedBytes(format, width, height)) {
         return false;
     }
     out.resize(static_cast<std::size_t>(width) * height * 4);
+    const std::ptrdiff_t row = static_cast<std::ptrdiff_t>(width) * 4;
+    const std::ptrdiff_t step = bottom_up ? -row : row;
+    u8* const first_row = out.data() + (bottom_up ? static_cast<std::ptrdiff_t>(height - 1) * row : 0);
+    const auto output_row = [&](u32 y) { return first_row + static_cast<std::ptrdiff_t>(y) * step; };
     // Tile by tile with the format fixed at compile time: the same texels as LookupTexture, without its
     // per-texel tile arithmetic and format switch (textures are decoded again whenever their memory changes,
     // a video's every frame).
@@ -359,7 +366,7 @@ bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Fo
     // the rows of tiles, on DecodePool's threads too for a big texture
     const auto rows_of_tiles = [&](const auto& fn) {
         const bool etc = format == Format::ETC1 || format == Format::ETC1A4;
-        if (width * height >= (etc ? kParallelTexelsEtc : kParallelTexels)) {
+        if (!bottom_up && width * height >= (etc ? kParallelTexelsEtc : kParallelTexels)) {
             DecodePool::Get().For(height / 8, std::cref(fn));
         } else {
             fn(0, height / 8);
@@ -371,7 +378,7 @@ bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Fo
                 for (u32 tx = 0; tx < width; tx += 8) {
                     const u8* tile = source + (ty / 8) * stride + (tx / 8) * tile_bytes;
                     for (u32 y = 0; y < 8; ++y) {
-                        u8* dst = out.data() + (static_cast<std::size_t>(ty + y) * width + tx) * 4;
+                        u8* dst = output_row(ty + y) + tx * 4;
                         for (u32 x = 0; x < 8; ++x) {
                             const Rgba texel = LookupTexelInTile(tile, x, y, F, false);
                             dst[0] = texel.r;
@@ -390,15 +397,14 @@ bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Fo
         // a block at a time: an 8x8 tile holds four, top-left, top-right, bottom-left, bottom-right
         const bool has_alpha = format == Format::ETC1A4;
         const std::size_t block_bytes = has_alpha ? 16 : 8;
-        const std::size_t row = static_cast<std::size_t>(width) * 4;
         rows_of_tiles([&](u32 first, u32 last) {
             for (u32 ty = first * 8; ty < last * 8; ty += 8) {
                 for (u32 tx = 0; tx < width; tx += 8) {
                     const u8* tile = source + (ty / 8) * stride + (tx / 8) * tile_bytes;
                     for (u32 b = 0; b < 4; ++b) {
                         const u8* p = tile + b * block_bytes;
-                        u8* out_block = out.data() + static_cast<std::size_t>(ty + (b / 2) * 4) * row + (tx + (b % 2) * 4) * 4;
-                        DecodeEtc1Block(Load64(has_alpha ? p + 8 : p), has_alpha ? p : nullptr, out_block, row);
+                        u8* out_block = output_row(ty + (b / 2) * 4) + (tx + (b % 2) * 4) * 4;
+                        DecodeEtc1Block(Load64(has_alpha ? p + 8 : p), has_alpha ? p : nullptr, out_block, step);
                     }
                 }
             }
@@ -422,7 +428,7 @@ bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Fo
     case Format::ETC1A4: decode.template operator()<Format::ETC1A4>(); break;
     default:
         for (u32 y = 0; y < height; ++y) {
-            u8* dst = out.data() + static_cast<std::size_t>(y) * width * 4;
+            u8* dst = output_row(y);
             for (u32 x = 0; x < width; ++x, dst += 4) {
                 const Rgba texel = LookupTexture(source, x, y, width, format);
                 dst[0] = texel.r;
@@ -436,31 +442,39 @@ bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Fo
     return true;
 }
 
+bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Format format,
+                   std::vector<u8>& out) {
+    return DecodeRows(source, size, width, height, format, out, false);
+}
+
 bool DecodeForHash(const u8* source, std::size_t size, u32 width, u32 height, Format format,
                    std::vector<u8>& out) {
+    if (!KeepsNativeBytes(format)) {
+        return DecodeRows(source, size, width, height, format, out, true);
+    }
     if (!IsValidSize(width, height) || size < EncodedBytes(format, width, height)) {
         return false;
     }
     const u32 bpp = HashBytesPerTexel(format);
     out.resize(static_cast<std::size_t>(width) * height * bpp);
-    const std::size_t stride = TileBytes(format) * (width / 8);
-    for (u32 y = 0; y < height; ++y) {
-        // MortonCopy writes the linear buffer from the bottom: memory row y is output row
-        // height - 1 - y.
-        u8* dst = out.data() + static_cast<std::size_t>(height - 1 - y) * width * bpp;
-        for (u32 x = 0; x < width; ++x, dst += bpp) {
-            if (KeepsNativeBytes(format)) {
-                // DecodePixel with converted = false: the texel's bytes, unchanged
-                const u8* tile = source + (y / 8) * stride + (x / 8) * TileBytes(format);
-                std::memcpy(dst, tile + MortonInterleave(x % 8, y % 8) * bpp, bpp);
-            } else {
-                const Rgba texel = LookupTexture(source, x, y, width, format);
-                dst[0] = texel.r;
-                dst[1] = texel.g;
-                dst[2] = texel.b;
-                dst[3] = texel.a;
+    // MortonCopy leaves these five formats in their native byte order.
+    const auto copy = [&]<std::size_t Bytes>() {
+        const u8* tile = source;
+        for (u32 ty = 0; ty < height; ty += 8) {
+            for (u32 tx = 0; tx < width; tx += 8, tile += 64 * Bytes) {
+                for (u32 y = 0; y < 8; ++y) {
+                    u8* dst = out.data() + ((height - 1 - ty - y) * width + tx) * Bytes;
+                    for (u32 x = 0; x < 8; ++x) {
+                        std::memcpy(dst + x * Bytes, tile + MortonInterleave(x, y) * Bytes, Bytes);
+                    }
+                }
             }
         }
+    };
+    switch (bpp) {
+    case 2: copy.template operator()<2>(); break;
+    case 3: copy.template operator()<3>(); break;
+    case 4: copy.template operator()<4>(); break;
     }
     return true;
 }
