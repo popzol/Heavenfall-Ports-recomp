@@ -1315,7 +1315,17 @@ TEST_CASE("sampling/sampler_objects_are_made_on_first_use_and_cached_by_value") 
     // another filter is another sampler
     sampling::SamplerParams c = a;
     c.min_filter = 1;
-    CHECK(cache.Get(c)->get() != first->get());
+    auto other_filter = cache.Get(c);
+    REQUIRE(other_filter.ok());
+    CHECK(other_filter->get() != first->get());
+    const u64 hits_before = cache.hits();
+    for (bool alternate : {false, false, true, true, false}) {
+        const auto raw = cache.GetRaw(alternate ? c : a);
+        REQUIRE(raw.ok());
+        CHECK(*raw == (alternate ? other_filter->get() : first->get()));
+    }
+    CHECK(cache.hits() == hits_before + 5);
+    CHECK(cache.creates() == 2);
     // the border colour of a ClampToBorder axis is part of the value where the device takes one
     sampling::SamplerParams d = a, e = a;
     d.wrap_s = e.wrap_s = sampling::kClampToBorder;

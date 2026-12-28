@@ -9248,7 +9248,8 @@ private:
     // (render2) the last images TextureImage found, kept while none has been erased since (tex_image_gen_): every texture
     // of every draw searched the map, six cache keys compared at each step
     struct RecentTexImage {
-        TexImageKey key;
+        // Keep the 2D key inline. A cube's other five faces are already in the map.
+        texture::CacheKey first;
         std::map<TexImageKey, TexImage>::iterator it;
         u64 gen = 0;
     };
@@ -9259,8 +9260,9 @@ private:
         if (!on) return texture_images_.find(key);
         for (size_t i = 0; i < recent_tex_images_.size(); ++i) {
             const RecentTexImage& r = recent_tex_images_[i];
-            if (r.gen == tex_image_gen_ && r.key.cube == key.cube && r.key.faces[0] == key.faces[0] &&
-                (!key.cube || r.key.faces == key.faces)) {
+            if (r.gen == tex_image_gen_ && r.first == key.faces[0] && r.it->first.cube == key.cube &&
+                (!key.cube || r.it->first.faces == key.faces)) {
+                if (i == 0) return r.it;
                 const RecentTexImage hit = r;
                 for (size_t j = i; j > 0; --j) recent_tex_images_[j] = recent_tex_images_[j - 1];
                 recent_tex_images_[0] = hit;
@@ -9270,7 +9272,7 @@ private:
         const auto it = texture_images_.find(key);
         if (it != texture_images_.end()) {
             for (size_t j = recent_tex_images_.size() - 1; j > 0; --j) recent_tex_images_[j] = recent_tex_images_[j - 1];
-            recent_tex_images_[0] = RecentTexImage{key, it, tex_image_gen_};
+            recent_tex_images_[0] = RecentTexImage{key.faces[0], it, tex_image_gen_};
         }
         return it;
     }
