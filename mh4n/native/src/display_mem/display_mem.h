@@ -137,7 +137,7 @@ private:
         std::optional<present::ScreenImage> image;
         u64 sequence = 0;
         u64 made = 0;
-        u64 read_ns = 0;  // when it was read (pacing::NowNs)
+        u64 read_ns = 0;  // start of the last successful read (pacing::NowNs)
         std::vector<std::shared_ptr<std::vector<u8>>> spares;
     };
     LastScaled last_scaled_[2];
