@@ -2072,10 +2072,12 @@ TEST_CASE("native/the_frame_counters_and_the_gpu_time_are_reported_per_frame_and
     CHECK(value("stubbed:fixup") == 0);
     CHECK(value("stubbed:lighting") == 0);
     CHECK(value("stubbed:gas") == 0);
-    // VMA reports live memory. Reading a frame resets event counts and leaves allocations intact.
+    CHECK(value("ready_key_mismatches") == 0);
+    // VMA reports live memory and MH4N_READY_KEYS_CHECK counts comparisons since startup.
     for (const mh4n::gpu::Counter& c : sim.gpu->TakeFrameCounters()) {
         const bool memory = c.name == "vma_blocks_mb" || c.name == "vma_allocations_mb" || c.name == "vma_allocations";
-        CHECK_MESSAGE(c.value == (memory ? value(c.name) : 0), c.name);
+        const bool persistent = memory || c.name == "ready_key_checks";
+        CHECK_MESSAGE(c.value == (persistent ? value(c.name) : 0), c.name);
     }
     // the GPU time of the frame: present once, then none until the next frame draws
     const std::optional<u64> time = sim.gpu->TakeFrameGpuTimeNs();
