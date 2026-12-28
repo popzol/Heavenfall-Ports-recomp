@@ -306,22 +306,35 @@ void DisplayMemGpu::ShowVillageWhenReady(present::DisplayFrame& frame, u32 entry
     };
     // Fail open if the world never arrives or a worker stalls. The deadlines
     // bound separate phases and never extend when more assets are discovered.
-    if ((!v.held_ns && now - v.armed_ns >= 30'000'000'000ull) ||
+    if ((!v.held_ns && now - v.armed_ns >= 10'000'000'000ull) ||
         (v.held_ns && now - v.held_ns >= 1'500'000'000ull)) {
         return finish("timeout");
     }
-    // A render thread behind the game can still be finishing the hunter preview.
-    // Observe the loading screen before accepting the next 3D scene as the village.
-    if (!v.held_ns && (top.entry != entry || !top.world || !v.loading.top)) {
-        if (top.entry == entry && !top.world && frame.top) v.loading = frame;
-        return;
+    if (!v.held_ns) {
+        if (top.entry != entry || !frame.top) return;
+        if (!top.world) {
+            if (v.preview) village::Loading(entry);
+            v.preview = 0;
+            v.loading = frame;
+            return;
+        }
+        // One queued hunter preview can precede the loading art. Input on that
+        // picture or another 3D transfer means we may already be playing: never
+        // mistake a later menu for the loading screen. Repeated VBlanks don't count.
+        if (!village::World(entry)) return finish("cancelled");
+        if (!v.loading.top) {
+            if (v.preview && v.preview != transfer_[0]) return finish("missed loading");
+            v.preview = transfer_[0];
+            return;
+        }
     }
     if (top.entry == entry && top.world && !pending && !skipped) return finish("ready");
     const auto compatible = [](const auto& a, const auto& b) {
         return a && b && a->width == b->width && a->height == b->height &&
                static_cast<bool>(a->shared) == static_cast<bool>(b->shared);
     };
-    if (!compatible(frame.top, v.loading.top) || !transfer_[0] || !village::Hold(entry)) {
+    if (!compatible(frame.top, v.loading.top) || !transfer_[0] ||
+        (frame.bottom && !compatible(frame.bottom, v.loading.bottom)) || village::Current() != entry) {
         return finish("display changed");
     }
     if (!v.held_ns) {
@@ -330,7 +343,7 @@ void DisplayMemGpu::ShowVillageWhenReady(present::DisplayFrame& frame, u32 entry
                  pending, skipped);
     }
     frame.top = v.loading.top;
-    if (compatible(frame.bottom, v.loading.bottom)) frame.bottom = v.loading.bottom;
+    if (frame.bottom) frame.bottom = v.loading.bottom;
 }
 
 // MH4N_SCALE_LOG=<n> (gpu/native's measurement aid, its display side): a screen built from guest memory at 1x while the
