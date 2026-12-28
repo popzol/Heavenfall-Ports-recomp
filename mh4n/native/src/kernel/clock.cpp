@@ -133,11 +133,18 @@ bool SteadyTimeSource::WaitUntil(std::condition_variable& cv, std::unique_lock<s
                 }
                 LARGE_INTEGER due;
                 due.QuadPart = -std::max<s64>((left - SpinNs()) / 100, 1);  // (relative, in 100 ns)
-                SetWaitableTimerEx(w.timer, &due, 0, nullptr, nullptr, nullptr, 0);
+                // Without an armed timer the infinite wait could miss the deadline.
+                // Fall back to the same absolute deadline with the caller's lock held.
+                if (!SetWaitableTimerEx(w.timer, &due, 0, nullptr, nullptr, nullptr, 0)) {
+                    break;
+                }
                 const HANDLE handles[2] = {w.event, w.timer};
                 lock.unlock();
-                WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+                const DWORD result = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
                 lock.lock();
+                if (result == WAIT_FAILED) {
+                    break;
+                }
             }
         }
     }
