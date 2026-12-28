@@ -15,23 +15,25 @@
 
 namespace mh4n::gpu::texture {
 
-std::optional<CustomHashes> ComputeCustomHashes(const u8* data, std::size_t size, u32 width,
-                                                u32 height, Format format) {
-    if (!IsValidSize(width, height)) {
-        return std::nullopt;
-    }
-    const std::size_t encoded = EncodedBytes(format, width, height);
-    if (size < encoded) {
-        return std::nullopt;
+std::optional<u64> ComputeCustomHash(const u8* data, std::size_t size, u32 width, u32 height,
+                                     Format format, bool use_new_hash) {
+    if (use_new_hash) {
+        if (!IsValidSize(width, height)) return std::nullopt;
+        const std::size_t encoded = EncodedBytes(format, width, height);
+        if (size < encoded) return std::nullopt;
+        return CityHash64(data, encoded);
     }
     std::vector<u8> decoded;
-    if (!DecodeForHash(data, size, width, height, format, decoded)) {
-        return std::nullopt;
-    }
-    CustomHashes hashes;
-    hashes.new_hash = CityHash64(data, encoded);
-    hashes.old_hash = CityHash64(decoded.data(), decoded.size());
-    return hashes;
+    if (!DecodeForHash(data, size, width, height, format, decoded)) return std::nullopt;
+    return CityHash64(decoded.data(), decoded.size());
+}
+
+std::optional<CustomHashes> ComputeCustomHashes(const u8* data, std::size_t size, u32 width,
+                                                u32 height, Format format) {
+    const auto old_hash = ComputeCustomHash(data, size, width, height, format, false);
+    if (!old_hash) return std::nullopt;
+    // DecodeForHash already checked the dimensions and input length.
+    return CustomHashes{CityHash64(data, EncodedBytes(format, width, height)), *old_hash};
 }
 
 std::string CustomTextureStem(u32 width, u32 height, u64 hash, Format format) {

@@ -713,6 +713,8 @@ TEST_CASE("both hash modes: new over the raw bytes, old over the decoded texture
         REQUIRE(same.has_value());
         CHECK(same->new_hash == c.new_hash);
         CHECK(same->old_hash == c.old_hash);
+        CHECK(ComputeCustomHash(longer.data(), longer.size(), c.width, c.height, c.format, true) == c.new_hash);
+        CHECK(ComputeCustomHash(longer.data(), longer.size(), c.width, c.height, c.format, false) == c.old_hash);
     }
     // the published vector of the first case: 256 bytes at offset 256 * 256 = testdata[256]
     CHECK(kHashCases[0].new_hash == kCityVectors[256]);
@@ -723,6 +725,10 @@ TEST_CASE("the hash covers only the bytes of the texture, and refuses what is no
     CHECK_FALSE(ComputeCustomHashes(raw.data(), 255, 8, 8, Format::RGBA8).has_value());
     CHECK_FALSE(ComputeCustomHashes(raw.data(), 256, 8, 12, Format::RGBA8).has_value());
     CHECK_FALSE(ComputeCustomHashes(raw.data(), 256, 0, 0, Format::RGBA8).has_value());
+    for (bool use_new : {false, true}) {
+        CHECK_FALSE(ComputeCustomHash(raw.data(), 255, 8, 8, Format::RGBA8, use_new).has_value());
+        CHECK_FALSE(ComputeCustomHash(raw.data(), 256, 8, 12, Format::RGBA8, use_new).has_value());
+    }
     // changing one byte changes both hashes
     Bytes changed = raw;
     changed[100] ^= 0x01;

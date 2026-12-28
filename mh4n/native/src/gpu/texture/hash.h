@@ -30,6 +30,10 @@ struct CustomHashes {
     u64 old_hash;
 };
 
+// Compute just the name used by one pack. The new naming scheme needs no decoded pixels.
+std::optional<u64> ComputeCustomHash(const u8* data, std::size_t size, u32 width, u32 height,
+                                     Format format, bool use_new_hash);
+
 // nullopt when the size is not a whole number of tiles or `size` is smaller than the texture.
 std::optional<CustomHashes> ComputeCustomHashes(const u8* data, std::size_t size, u32 width,
                                                 u32 height, Format format);
