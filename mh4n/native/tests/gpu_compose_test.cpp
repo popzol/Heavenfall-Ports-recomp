@@ -8,6 +8,7 @@
 // Every shader draws a full-screen triangle into a 4x4 target; the pixel values below are the shader's arithmetic.
 #include <doctest/doctest.h>
 
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -76,8 +77,8 @@ void Run(rhi::Backend& backend, rhi::Recorder&& rec) {
     backend.WaitIdle(backend.Submit(std::move(rec)));
 }
 
-bool AllPixels(rhi::Backend& backend, const rhi::Image& image, u32 w, u32 h, std::array<u8, 4> want) {
-    rhi::Result<std::vector<u8>> bytes = backend.ReadImage(image, 0, 0, w, h);
+bool AllPixels(rhi::Backend& backend, const rhi::Image& image, u32 w, u32 h, std::array<u8, 4> want, u32 x = 0) {
+    rhi::Result<std::vector<u8>> bytes = backend.ReadImage(image, x, 0, w, h);
     REQUIRE_MESSAGE(bytes.ok(), bytes.error());
     for (u32 i = 0; i < w * h; ++i) {
         for (u32 c = 0; c < 4; ++c) {
@@ -715,12 +716,14 @@ TEST_CASE("compose/a_draw_with_no_dirty_fragment_state_reuses_the_allocation_and
     }
     CHECK(rig.uniforms->allocations() == 1);
     CHECK(rig.uniforms->reuses() == 2);
-    CHECK(rig.composer->counters().sets_acquired == 3);
+    // The texture set uses a separate pool unless kept sets are disabled.
+    const char* kept = std::getenv("MH4N_KEPT_SETS");
+    const u32 arena_sets = kept && *kept == '0' ? 3 : 2;
+    CHECK(rig.composer->counters().sets_acquired == arena_sets);
     CHECK(rig.composer->counters().sets_reused == 6);
 
-    // The other direction: a fourth draw in the same recording after a dirty constant colour with a new value. The block is
-    // written again to another place, set 0 (which holds its offset) is acquired again, sets 1 and 2 (textures, shadow image)
-    // are still the same.
+    // Change the dynamic offset within the same buffer. Keep the first colour visible
+    // on the left so that overwriting its uniform block also fails this test.
     state->regs[0xC3] = 0xFF605040u;  // r 0x40, g 0x50, b 0x60
     state->dirty.Reset();
     state->dirty.Set(0xC3);
@@ -735,16 +738,18 @@ TEST_CASE("compose/a_draw_with_no_dirty_fragment_state_reuses_the_allocation_and
     key.user.raw = kBlock;
     native::DrawDesc d = rig.Desc(key, target.get());
     d.fragment_uniforms = *alloc;
+    d.scissor = rhi::Rect{2, 0, 2, 4};
     rhi::Result<native::DrawResult> result = rig.composer->Draw(rec, d);
     REQUIRE_MESSAGE(result.ok(), result.error());
-    CHECK_FALSE(result->set0_reused);
+    CHECK(result->set0_reused);
     CHECK(result->set1_reused);
     CHECK(result->set2_reused);
     CHECK(rig.uniforms->allocations() == 2);
-    CHECK(rig.composer->counters().sets_acquired == 4);
+    CHECK(rig.composer->counters().sets_acquired == arena_sets);
+    CHECK(rig.composer->counters().sets_reused == 9);
     Run(*backend, std::move(rec));
-    // the last draw's colour: the new constant, and the key's alpha byte
-    CHECK(AllPixels(*backend, *target, 4, 4, {64, 80, 96, 193}));
+    CHECK(AllPixels(*backend, *target, 2, 4, {16, 32, 48, 193}));
+    CHECK(AllPixels(*backend, *target, 2, 4, {64, 80, 96, 193}, 2));
 
     // a new recording forgets them: the space committed to an earlier recorder is not offered again
     rhi::Recorder rec2 = backend->BeginRecording();
@@ -792,14 +797,15 @@ TEST_CASE("compose/a_texture_change_between_two_draws_acquires_set_1_only") {
     CHECK_FALSE(first->set1_reused);
     // the same uniforms, another texture on unit 1: set 1 is acquired again, sets 0 and 2 are bound again as they were
     d.units[1].image = t1b.get();
+    d.scissor = rhi::Rect{2, 0, 2, 4};
     rhi::Result<native::DrawResult> second = rig.composer->Draw(rec, d);
     REQUIRE_MESSAGE(second.ok(), second.error());
     CHECK(second->set0_reused);
     CHECK_FALSE(second->set1_reused);
     CHECK(second->set2_reused);
     Run(*backend, std::move(rec));
-    // unit 1 is the second draw's: 0.8 * 255 = 204; the others as before (51, 153)
-    CHECK(AllPixels(*backend, *target, 4, 4, {51, 204, 153, 255}));
+    CHECK(AllPixels(*backend, *target, 2, 4, {51, 102, 153, 255}));
+    CHECK(AllPixels(*backend, *target, 2, 4, {51, 204, 153, 255}, 2));
 }
 
 TEST_CASE("compose/a_full_uniform_ring_inside_one_recording_is_an_error_and_not_a_hang") {
@@ -964,7 +970,9 @@ TEST_CASE("compose/the_base_description_and_the_one_layout") {
     CHECK(desc.sets[0].slots.size() == 7);   // three uniform buffers, the three tables, the vertex data
     CHECK(desc.sets[1].slots.size() == 9);   // textures, samplers, tex_color
     CHECK(desc.sets[2].slots.size() == 1);   // the shadow storage image
-    CHECK(desc.sets[0].slots[2].type == rhi::BindingType::UniformBuffer);
+    for (u32 slot = 0; slot < 3; ++slot) {
+        CHECK(desc.sets[0].slots[slot].type == rhi::BindingType::UniformBufferDynamic);
+    }
     CHECK(desc.sets[0].slots[5].type == rhi::BindingType::StorageBuffer);
     CHECK(desc.sets[0].slots[6].type == rhi::BindingType::StorageBuffer);
     CHECK(desc.sets[1].slots[3].type == rhi::BindingType::Sampler);
