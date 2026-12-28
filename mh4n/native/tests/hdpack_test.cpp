@@ -459,12 +459,25 @@ TEST_CASE("scan: Azahar's file-name rules and legacy defaults") {
 TEST_CASE("scan: a second file for the same map of one hash is ignored") {
     Scratch dir;
     const std::vector<u8> png = PngBytes(Gradient(4, 4, false), 4, 4);
-    dir.Write(StemOf(4, 4, 0x21) + ".png", png);
-    dir.Write("x/" + StemOf(4, 4, 0x21) + ".png", png);
+    const std::string stem = StemOf(4, 4, 0x21);
+    dir.Write(stem + ".png", png);
+    dir.Write("x/" + stem + ".png", png);
+    // The link's name gives the hash, but its resolved path sorts before both ordinary files.
+    // Windows may require privileges to create the link.
+    dir.Write("a/source.bin", png);
+    std::error_code link_error;
+    fs::create_symlink(dir.path("a/source.bin"), dir.path("x/" + stem + "_alias.png"), link_error);
     std::string error;
-    auto pack = ScanPack(dir.path(), &error);
+    auto pack = ScanPack(dir.path("x/../."), &error);
     REQUIRE(pack.has_value());
-    CHECK(pack->stats.duplicate_maps == 1);
+    const std::size_t links = link_error ? 0u : 1u;
+    REQUIRE(pack->files.size() == 2 + links);
+    if (links != 0) {
+        CHECK(pack->files[0].path == "a/source.bin");
+    }
+    CHECK(pack->files[links].path == stem + ".png");
+    CHECK(pack->files[links + 1].path == "x/" + stem + ".png");
+    CHECK(pack->stats.duplicate_maps == 1 + links);
     CHECK(pack->materials.at(0x21).file[0] == 0); // the first in path order
 }
 
