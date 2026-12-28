@@ -366,7 +366,6 @@ rhi::Result<void> UploadRgba8(rhi::Recorder& rec, rhi::Ring& staging, rhi::Image
     for (u32 y = 0; y < height; ++y) {
         std::memcpy(alloc->data.data() + y * row, rgba.data() + static_cast<u64>(height - 1 - y) * row, row);
     }
-    staging.GetBuffer()->Flush(alloc->offset, size);
     rhi::Result<void> committed = staging.Commit(size);
     if (!committed.ok()) {
         return committed;
@@ -396,7 +395,6 @@ rhi::Result<void> UploadRgba8Rows(rhi::Recorder& rec, rhi::Ring& staging, rhi::I
     for (u32 j = 0; j < count; ++j) {
         std::memcpy(alloc->data.data() + j * row, rgba.data() + static_cast<u64>(first + count - 1 - j) * row, row);
     }
-    staging.GetBuffer()->Flush(alloc->offset, size);
     rhi::Result<void> committed = staging.Commit(size);
     if (!committed.ok()) {
         return committed;
@@ -424,7 +422,6 @@ rhi::Result<void> UploadBlockRows(rhi::Recorder& rec, rhi::Ring& staging, rhi::I
         return rhi::Error{alloc.error()};
     }
     std::memcpy(alloc->data.data(), blocks.data() + static_cast<u64>(first) * row, size);
-    staging.GetBuffer()->Flush(alloc->offset, size);
     rhi::Result<void> committed = staging.Commit(size);
     if (!committed.ok()) {
         return committed;

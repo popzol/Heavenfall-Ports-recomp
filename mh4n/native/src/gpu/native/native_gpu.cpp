@@ -2749,7 +2749,6 @@ private:
         for (u32 y = 0; y < rows; ++y) {
             std::memcpy(alloc->data.data() + y * row_bytes, rgba.data() + (rows - 1 - y) * row_bytes, row_bytes);
         }
-        staging_ring_->GetBuffer()->Flush(alloc->offset, rgba.size());
         if (!staging_ring_->Commit(rgba.size()).ok()) {
             return true;
         }
@@ -3206,7 +3205,6 @@ private:
             return false;
         }
         std::memcpy(alloc->data.data(), &params, sizeof(params));
-        vs_ring_->GetBuffer()->Flush(alloc->offset, sizeof(params));
         if (!vs_ring_->Commit(sizeof(params)).ok()) {
             return false;
         }
@@ -3281,7 +3279,6 @@ private:
                     y0 = std::min(y0, static_cast<s32>(r.dst_y));
                     y1 = std::max(y1, static_cast<s32>(r.dst_y + r.height));
                 }
-                vs_ring_->GetBuffer()->Flush(alloc->offset, sizeof(TileRegionBlock));
                 if (!vs_ring_->Commit(sizeof(TileRegionBlock)).ok()) {
                     return false;
                 }
@@ -4893,7 +4890,6 @@ private:
                 return nullptr;
             }
             std::memcpy(alloc->data.data(), &params, sizeof(params));
-            vs_ring_->GetBuffer()->Flush(alloc->offset, sizeof(params));
             if (!vs_ring_->Commit(sizeof(params)).ok()) {
                 return nullptr;
             }
@@ -7423,7 +7419,6 @@ private:
             shader::WritePicaUniformData(state.vs, reinterpret_cast<shader::PicaUniformData*>(vs_alloc->data.data()));
             std::memset(vs_alloc->data.data() + sizeof(shader::PicaUniformData), 0, 1792 - sizeof(shader::PicaUniformData));
             std::memcpy(vs_alloc->data.data() + 1792, &vs_data, sizeof(vs_data));
-            vs_ring_->GetBuffer()->Flush(vs_alloc->offset, kVsUniformAllocation);
             if (!vs_ring_->Commit(kVsUniformAllocation).ok()) {
                 return drop("the vertex uniforms could not be committed");
             }
@@ -8559,7 +8554,6 @@ private:
             r[shader::kPullJobBaseVertex] = static_cast<u32>(job.base_vertex);
             r[shader::kPullJobTriangleTable] = job.table_word;
         }
-        vertex_ring_->GetBuffer()->Flush(alloc->offset, 4 * words);
         if (!vertex_ring_->Commit(4 * words).ok()) {
             MH4N_LOG(Error, kLog, "the fix-up passes' records could not be committed: {} draws without the flip", pull_jobs_.size());
             pull_jobs_.clear();
@@ -8574,7 +8568,6 @@ private:
             }
             const u32 block[4] = {jobs_word, table_word, 0, 0};
             std::memcpy(p->data.data(), block, sizeof(block));
-            vs_ring_->GetBuffer()->Flush(p->offset, sizeof(block));
             if (!vs_ring_->Commit(16).ok()) {
                 return std::nullopt;
             }
