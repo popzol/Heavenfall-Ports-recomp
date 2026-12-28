@@ -524,23 +524,23 @@ const HdTextures::Replacement* HdTextures::Find(u64 content, const u8* data, std
                                                 texture::Format format) {
     if (by_hash_[0].empty() && by_hash_[1].empty()) return nullptr;
     const u64 key = AnswerKey(content, width, height, format);
-    if (auto it = answers_.find(key); it != answers_.end()) {
-        return it->second.found && !files_[it->second.r.file].refused ? &it->second.r : nullptr;
-    }
-    Answer& a = answers_[key];
+    auto [answer, inserted] = answers_.try_emplace(key);
+    Answer& a = answer->second;
+    if (!inserted) return a.found && !files_[a.r.file].refused ? &a.r : nullptr;
     ++lookups_;
-    const std::optional<texture::CustomHashes> h = texture::ComputeCustomHashes(data, size, width, height, format);
-    if (!h) return nullptr;
-    const u64 hashes[2] = {h->old_hash, h->new_hash};
+    // Old names have priority when both packs match. Only decode for a pack that uses them.
     for (int mode = 0; mode < 2 && !a.found; ++mode) {
-        if (auto it = by_hash_[mode].find(hashes[mode]); it != by_hash_[mode].end()) {
+        if (by_hash_[mode].empty()) continue;
+        const auto hash = texture::ComputeCustomHash(data, size, width, height, format, mode == 1);
+        if (!hash) return nullptr;
+        if (auto it = by_hash_[mode].find(*hash); it != by_hash_[mode].end()) {
             File& f = files_[it->second];
             if (!Sized(f, width, height)) break;  // (its header unreadable: the game's own texture)
             a.found = true;
             a.r = Replacement{it->second, f.width, f.height, f.format};
             if (++replaced_ <= 30 || replaced_ % 100 == 0) {
                 MH4N_LOG(Info, kLog, "{} {}x{} format {} drawn from {} ({}x{}{}, {:.1f} MB; {} textures from packs so far)",
-                         texture::CustomTextureStem(width, height, hashes[mode], format), width, height,
+                         texture::CustomTextureStem(width, height, *hash, format), width, height,
                          static_cast<u32>(format), f.path, f.width, f.height, f.format == HdFormat::Bc7 ? " BC7" : "",
                          HdBytes(f.format, f.width, f.height) / 1048576.0, replaced_);
             }
@@ -587,10 +587,11 @@ void HdTextures::Dump(u64 content, const u8* data, std::size_t size, u32 width, 
     const u64 key = AnswerKey(content, width, height, format);
     if (dumped_.count(key) != 0) return;
     dumped_[key] = true;
-    const std::optional<texture::CustomHashes> h = texture::ComputeCustomHashes(data, size, width, height, format);
-    if (!h || rgba.size() != static_cast<std::size_t>(width) * height * 4) return;
+    if (rgba.size() != static_cast<std::size_t>(width) * height * 4) return;
+    const auto hash = texture::ComputeCustomHash(data, size, width, height, format, false);
+    if (!hash) return;
     const std::string path =
-        utf8::PathToUtf8(utf8::PathFromUtf8(dump_dir_) / (texture::CustomTextureStem(width, height, h->old_hash, format) + ".png"));
+        utf8::PathToUtf8(utf8::PathFromUtf8(dump_dir_) / (texture::CustomTextureStem(width, height, *hash, format) + ".png"));
     if (lodepng::encode(path, rgba, width, height) != 0) {
         MH4N_LOG(Warning, kLog, "MH4N_HD_DUMP: {} not written", path);
     }
