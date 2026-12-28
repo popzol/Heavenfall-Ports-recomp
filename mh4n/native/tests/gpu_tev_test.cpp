@@ -1091,6 +1091,26 @@ TEST_CASE("stubs/a_draw_that_needs_a_stubbed_feature_is_reported_by_name") {
 // A TEV key with two active stages, and the generator's output for it in both modes and both passes: non-empty GLSL that glslang
 // compiles. With MH4N_TEV_DUMP_GLSL=<directory> set, the case also writes the shaders there (for reading them next to Azahar's
 // glsl_fs_shader_gen.cpp) and prints the compile times.
+TEST_CASE("generator/unused_operands_share_the_specialised_shader_but_stage_zero_can_read_source_three") {
+    TevCase c;
+    c.stages[0].color_src[2] = kConstant;  // Previous in source one redirects to source three
+    c.stages[0].alpha_src[0] = kConstant;
+    c.stages[1].color_op = kModulate;
+    c.stages[1].alpha_op = kAdd;
+    const auto text = [&] { return GenerateSpecialisedGlsl(KeyOfCase(c), kLeanProfile, ShaderPass::Normal); };
+    const auto original = text();
+    c.stages[0].color_src[1] = kPrimaryColor;
+    c.stages[0].alpha_src[2] = kPrimaryColor;
+    c.stages[1].color_mod[2] = 1;
+    c.stages[1].alpha_mod[2] = 1;
+    CHECK((text() == original));
+    c.stages[0].color_src[2] = kPrimaryColor;
+    CHECK((text() != original));
+    c.stages[0].color_src[2] = kConstant;
+    c.stages[1].color_mod[1] = 1;
+    CHECK((text() != original));
+}
+
 TEST_CASE("generator/the_shaders_of_a_tev_key_are_generated_and_compile_and_can_be_dumped_for_reading") {
     TevCase c;
     Stage s0;

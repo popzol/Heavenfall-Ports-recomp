@@ -544,6 +544,15 @@ private:
     // A key MakeKey made as before gpu5 (MH4N_AB_FEATURE=shaders): its TEV text as before.
     bool AsBefore() const { return (applied_.user.raw & kUserShadersAsBefore) != 0; }
 
+    // The specialised combiner expressions above consume a prefix of the operands.
+    // Resolve stage zero's Previous through ForcedSource before applying this limit.
+    u32 OperandCount(const Value& op) const {
+        if (!e_.specialised() || AsBefore() || !op.known) return 3;
+        if (op.literal == kOpReplace) return 1;
+        // Lerp (4), MultiplyThenAdd (8), AddThenMultiply (9) and unknown operations keep all three.
+        return op.literal < 8 && op.literal != 4 ? 2 : 3;
+    }
+
     // Ours (specialised mode): a stage's operand that is already a byterounded value, k * (1.0 / 255.0) for a whole k in
     // [0, 255] as `byteround` computes it, read through a modifier that only picks channels. Such a value is in [0, 1],
     // so the clamp gives it back, and byteround of it gives it back bit for bit (k * 255 is within an ulp of a whole
@@ -615,7 +624,7 @@ private:
                                             ForcedSource(index, alpha_source3, alpha_source3)};
             const Value alpha_modifiers[3] = {e_.Field(word + 1, 12, 3), e_.Field(word + 1, 16, 3), e_.Field(word + 1, 20, 3)};
 
-            for (u32 i = 0; i < 3; ++i) {
+            for (u32 i = 0, count = OperandCount(color_op); i < count; ++i) {
                 e_.Raw(fmt::format("color_results_{} = {};\n", i + 1,
                                    ColorModifierText(color_modifiers[i], SourceText(color_sources[i], index))));
             }
@@ -636,7 +645,7 @@ private:
                     e_.Raw(fmt::format("alpha_output_{0} = color_output_{0}[0];\n", index));
                 },
                 [&] {
-                    for (u32 i = 0; i < 3; ++i) {
+                    for (u32 i = 0, count = OperandCount(alpha_op); i < count; ++i) {
                         e_.Raw(fmt::format("alpha_results_{} = {};\n", i + 1,
                                            AlphaModifierText(alpha_modifiers[i], SourceText(alpha_sources[i], index))));
                     }
