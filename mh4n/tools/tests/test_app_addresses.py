@@ -123,6 +123,38 @@ def test_a_hook_or_tunable_moved_whole_stops_the_build():
                                        f"0x{COPY:08x}: the port can't follow a hook or tunable there)"]
 
 
+def test_only_the_complete_hall_extension_in_the_town_pack_can_split_the_tables():
+    caravan, end, hall = RO, RO + 414, RO + 416
+    wanted = [(caravan, "CARAVAN_QUEST_TABLE"), (end, "CARAVAN_QUEST_TABLE_END"), (hall, "HALL_QUEST_TABLE")]
+    ref = bytearray(0x3000)
+    struct.pack_into("<3I", ref, 0, caravan, hall, hall)
+    struct.pack_into("<510H", ref, RO - TEXT, *range(1, 208), 0, *range(10001, 10302), 0)
+    base = 0xC700000
+    new = base + 16
+    pack = bytes(16) + ref[hall - TEXT:hall - TEXT + 602] + struct.pack("<2H", 15001, 0)
+    mod = ref.copy()
+    struct.pack_into("<2I", mod, 4, new, new)
+
+    def check(code=mod, data=pack, extra=()):
+        return game_version.place_check(bytes(ref), bytes(code), HEADER, [], wanted + list(extra), OWN,
+                                        {caravan, end, hall}, town=(base, data))
+
+    assert check(ref) == ([], [])
+    assert check() == ([], [(hall, new, "HALL_QUEST_TABLE")])
+    full = pack[:-4] + struct.pack("<56H", *range(15001, 15057))
+    assert check(data=full + bytes(2)) == check()
+    for data in (pack[:-2], pack[:16] + bytes(2) + pack[18:], pack[:-4] + bytes(4),
+                 pack[:-2] + struct.pack("<2H", 15001, 0), full + struct.pack("<2H", 15057, 0)):
+        assert check(data=data)[0]
+    for offset in (4, end - TEXT, caravan - TEXT):
+        bad = mod.copy()
+        bad[offset] ^= 2
+        assert check(bad)[0]
+    for a, name in ((hall, "hook H"), (end, "tunable T")):
+        errors, _ = check(extra=[(a, name)])
+        assert any(name in e for e in errors)
+
+
 def test_the_library_carries_the_move_with_every_other_port_address():
     port = [(TABLE, "TABLE"), (C + 4, "C")]
     # USA v1.3.0's library has no table: with a move it gets every address, the others as they are

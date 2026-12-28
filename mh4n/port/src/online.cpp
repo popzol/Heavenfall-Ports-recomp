@@ -473,7 +473,8 @@ void VillageStep(RCtx* ctx) {
         return;
     }
     const u32 table = rd32(ctx, holder + HOLDER_TABLE), count = rd32(ctx, holder + HOLDER_COUNT);
-    if (st.village_in_hub && table == HALL_TABLE && count > 0) {
+    // The temporary bridge needs adjacent tables. Heavenfall can move the Hall into its town pack.
+    if (st.village_in_hub && HALL_TABLE == CARAVAN_TABLE_END + 2 && table == HALL_TABLE && count > 0) {
         if (ArchiveReady(ctx) || ++st.archive_wait > 900) {
             if (st.archive_wait > 900) Log("Caravan quests in the hall: the Caravan's quest archive didn't load in 15 s");
             LoadCombined(ctx, holder);
