@@ -311,10 +311,11 @@ rhi::Result<const rhi::Sampler*> SamplerCache::GetRaw(const SamplerParams& wante
     }
     for (size_t i = 0; i < recent_.size(); ++i) {
         if (recent_[i].sampler != nullptr && recent_[i].params == wanted) {
+            ++hits_;
+            if (i == 0) return recent_[0].sampler;
             const Recent hit = recent_[i];
             for (size_t j = i; j > 0; --j) recent_[j] = recent_[j - 1];
             recent_[0] = hit;
-            ++hits_;
             return hit.sampler;
         }
     }
