@@ -248,6 +248,7 @@ struct ScreenPicture {
     std::shared_ptr<const mh4n::present::SharedPicture> shared;
     mh4n::present::ImageRegion region;  // (the shared form: the screen in its buffer)
     u32 w = 0, h = 0;
+    u64 cpu_transfer = 0;
 };
 
 struct Screens {
@@ -325,6 +326,7 @@ private:
         if (!image) return;
         if (image->IsCpu()) {
             out.pixels = image->pixels;
+            out.cpu_transfer = image->cpu_transfer;
             out.shared.reset();
             out.w = image->width;
             out.h = image->height;
@@ -1343,7 +1345,8 @@ int main(int argc, char* argv[]) {
     // after an input (held buttons and sticks); otherwise it sends the input and waits for an event a moment.
     u64 last_present_ms = 0, last_input_ms = 0, last_frame_present_ms = 0;
     bool new_picture = false;
-    bool new_frame = false;     // (the top screen's picture changed since the last present: a new game frame)
+    bool new_frame = false;  // the existing signal for pacing and frame generation
+    bool new_top = false;    // also count consecutive CPU uploads in the presentation statistics
     bool bottom_dirty = false;  // (the touch screen changed and is not presented yet)
     while (running) {
         mark.Tick(SDL_GetTicks());
@@ -1538,10 +1541,20 @@ int main(int argc, char* argv[]) {
             };
             {
                 const void* before = top_view.picture.get();
+                const void* uploaded = top_view.uploaded.get();
                 take(top_view, top);
-                if (top_view.picture.get() != before) {
-                    mh4n::pacing::Mark(mh4n::pacing::kAppPicture, shown_game_frame);
-                    new_frame = true;
+                const bool changed = top_view.picture.get() != before;
+                if (changed) new_frame = true;
+                if (changed || top_view.uploaded.get() != uploaded) {
+                    new_top = true;
+                    if (mh4n::pacing::Trace::Get().On()) {
+                        // The newest shared buffer can still be waiting on the GPU.
+                        const u64 sequence = top_view.picture ? top_view.picture->TransferSequence()
+                                                              : top.pixels == top_view.uploaded ? top.cpu_transfer : 0;
+                        const auto now = mh4n::pacing::NowNs();
+                        mh4n::pacing::MarkAt(mh4n::pacing::kAppPicture, shown_game_frame, now);
+                        mh4n::pacing::MarkAt(mh4n::pacing::kAppTopTransfer, static_cast<u32>(sequence), now);
+                    }
                 }
             }
             // The touch screen's new picture waits for the top screen's of the same game frame when that one is still on
@@ -1867,8 +1880,9 @@ int main(int argc, char* argv[]) {
             const u64 start = SDL_GetTicksNS();
             shared_screens_frame_end();
             present_pacing_before_present(new_frame, perfstats_fps_cap());
-            if (new_frame) last_frame_present_ms = SDL_GetTicks(), thread_place_shown(), g_pictures_presented.fetch_add(1, std::memory_order_relaxed);
-            new_frame = false;
+            if (new_frame) last_frame_present_ms = SDL_GetTicks(), thread_place_shown();
+            if (new_top) g_pictures_presented.fetch_add(1, std::memory_order_relaxed);
+            new_frame = new_top = false;
             mh4n::pacing::Mark(mh4n::pacing::kAppPresentIn);
             SDL_RenderPresent(renderer);
             mh4n::pacing::Mark(mh4n::pacing::kAppPresentOut);
