@@ -487,6 +487,29 @@ TEST_CASE("display_mem: a cancelled entry cannot retain the previous town or can
     CHECK((*f.Top().pixels)[0] == 4);
 }
 
+TEST_CASE("display_mem: repeated village entries release the loading pixels on completion or input") {
+    ScaledFixture f;
+    for (int i = 0; i < 16; ++i) {
+        village::Begin();
+        const auto entry = village::Current();
+        f.gpu->work = {entry, false, 0, 0};
+        const std::weak_ptr loading(f.Top().pixels);
+        ++f.gpu->sequence;
+        f.gpu->work = {entry, true, 1, 0};
+        REQUIRE(f.Top().pixels == loading.lock());
+        f.sink.frames.clear();
+        REQUIRE(loading.use_count() == 2);  // the reusable pixel pool and the held picture
+        if (i % 2) village::OnInput();
+        ++f.gpu->sequence;
+        f.gpu->work.hd_pending = 0;
+        f.Top();
+        CHECK(village::Current() == 0);
+        CHECK(loading.use_count() == 1);  // free for reuse by SparePixels
+        f.sink.frames.clear();
+        ++f.gpu->sequence;
+    }
+}
+
 TEST_CASE("display_mem: a picture read back is read once, the VBlanks that show it again publish it unread") {
     // (B521: "No limit"'s VBlank runs at 1000 Hz, and a 10 MB read at every one held the renderer's thread, and the game
     // behind it, to a few frames a second)

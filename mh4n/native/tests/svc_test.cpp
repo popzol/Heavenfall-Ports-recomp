@@ -647,6 +647,14 @@ TEST_CASE("mode 7 linear pages beyond 128 MiB reach the GPU without overlapping 
         CHECK(w.Svc(0x01, {1, start, 0, 2 * kPageSize, 0})[0] == kOk);
         CHECK(w.memory->PhysicalPointer(0x28000000, 4) == nullptr);
         CHECK(w.memory->PhysicalPointer(kVramPaddr, 4) == w.memory->Base() + kVramVaddr);
+        REQUIRE(w.Svc(0x01, {1, end - kPageSize, 0, kPageSize, 0})[0] == kOk);
+        // Reusing the last page must return both the mapping and its physical backing.
+        for (int i = 0; i < 64; ++i) {
+            REQUIRE(w.Svc(0x01, {0x10003, end - kPageSize, 0, kPageSize, 3})[0] == kOk);
+            REQUIRE(w.Svc(0x01, {1, end - kPageSize, 0, kPageSize, 0})[0] == kOk);
+            CHECK(w.Regions().Used(FcramRegion::Application) == 0);
+            CHECK(w.memory->PhysicalPointer(0x2B1FFFFF, 1) == nullptr);
+        }
     }) == RunStatus::Idle);
 }
 
