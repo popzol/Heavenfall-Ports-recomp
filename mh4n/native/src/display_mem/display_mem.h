@@ -85,6 +85,7 @@ private:
     struct VillageEntry {
         u32 id = 0;
         u64 armed_ns = 0, held_ns = 0;
+        u64 preview = 0;
         present::DisplayFrame loading;
     } village_;
     u64 transfer_[2] = {};

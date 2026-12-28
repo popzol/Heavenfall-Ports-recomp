@@ -44,6 +44,8 @@ struct Pixel {
 // Collects the frames.
 struct Collector final : present::ScreenSink {
     std::vector<present::DisplayFrame> frames;
+    bool hide_bottom = false;
+    bool ScreenHidden(u32 screen) const override { return screen == 1 && hide_bottom; }
     void Publish(const present::DisplayFrame& frame) override { frames.push_back(frame); }
 };
 
@@ -403,6 +405,7 @@ TEST_CASE("display_mem: after Continue publish the first complete town picture, 
     ++f.gpu->sequence;
     f.gpu->work.world = false;
     const auto loading = f.Top().pixels;
+    village::OnInput();  // A while the loading art is on screen still belongs to the transition
     ++f.gpu->sequence;
     f.gpu->work = {village::Current(), true, 3, 0};
     CHECK(f.Top().pixels == loading);
@@ -418,6 +421,46 @@ TEST_CASE("display_mem: after Continue publish the first complete town picture, 
     f.gpu->work.hd_pending = 1;
     CHECK((*f.Top().pixels)[0] == 6);
     CHECK(f.gpu->waits == 0);
+}
+
+TEST_CASE("display_mem: missing the loading screen cannot freeze a later menu over the town") {
+    for (bool input : {false, true}) {
+        ScaledFixture f;
+        village::Begin();
+        f.gpu->work = {village::Current(), true, 0, 0};
+        f.Top();
+        if (input) {
+            village::OnInput();
+        } else {
+            ++f.gpu->sequence;
+            f.Top();  // second distinct world picture, not a queued preview
+        }
+        CHECK(village::Current() == 0);
+        ++f.gpu->sequence;
+        f.gpu->work.world = false;
+        const auto menu = f.Top().pixels;
+        ++f.gpu->sequence;
+        f.gpu->work.world = true;
+        f.gpu->work.hd_pending = 1;
+        CHECK(f.Top().pixels != menu);
+    }
+}
+
+TEST_CASE("display_mem: showing the touch screen releases an incompatible loading picture") {
+    ScaledFixture f;
+    village::Begin();
+    f.sink.hide_bottom = true;
+    f.gpu->work.entry = village::Current();
+    const auto loading = f.Top().pixels;
+    ++f.gpu->sequence;
+    f.gpu->work.world = true;
+    f.gpu->work.hd_pending = 1;
+    CHECK(f.Top().pixels == loading);
+    REQUIRE_FALSE(f.sink.frames.back().bottom.has_value());
+    f.sink.hide_bottom = false;
+    CHECK((*f.Top().pixels)[0] == 2);
+    CHECK(f.sink.frames.back().bottom.has_value());
+    CHECK(village::Current() == 0);
 }
 
 TEST_CASE("display_mem: a cancelled entry cannot retain the previous town or cancel a newer load") {
