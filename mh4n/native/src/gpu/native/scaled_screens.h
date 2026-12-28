@@ -95,6 +95,7 @@ public:
         bool world = false;
         u32 hd_pending = 0;
         u64 skipped = 0;
+        bool substituted = false;  // the shared picture came from an earlier transfer
     };
     virtual ScreenWork WorkFor(u64 /*transfer*/, const present::SharedPicture* /*picture*/) const { return {}; }
 

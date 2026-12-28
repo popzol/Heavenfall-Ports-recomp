@@ -423,6 +423,24 @@ TEST_CASE("display_mem: after Continue publish the first complete town picture, 
     CHECK(f.gpu->waits == 0);
 }
 
+TEST_CASE("display_mem: a picture substituted by the renderer cannot replace loading art or signal readiness") {
+    ScaledFixture f;
+    village::Begin();
+    f.gpu->work = {village::Current(), false, 0, 0};
+    const auto loading = f.Top().pixels;
+    ++f.gpu->sequence;
+    f.gpu->work.substituted = true;
+    CHECK(f.Top().pixels != loading);
+    ++f.gpu->sequence;
+    f.gpu->work.world = true;
+    CHECK(f.Top().pixels == loading);
+    CHECK(village::Current() != 0);
+    ++f.gpu->sequence;
+    f.gpu->work.substituted = false;
+    CHECK(f.Top().pixels != loading);
+    CHECK(village::Current() == 0);
+}
+
 TEST_CASE("display_mem: missing the loading screen cannot freeze a later menu over the town") {
     for (bool input : {false, true}) {
         ScaledFixture f;

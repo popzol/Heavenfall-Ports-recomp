@@ -9708,6 +9708,7 @@ private:
             }
             if (now_us - h->held_since_us < kMaxHoldUs) {
                 entry.picture = h->last;  // (the new one is let go: its buffer is free again, in the queue's order)
+                entry.work.substituted = true;
                 ++h->holds;
                 if (held_pictures_++ % 64 == 0) {
                     MH4N_LOG(Info, kLog, "a picture with draws left out (pipelines still being built) is not shown: the last "
