@@ -5945,7 +5945,7 @@ private:
         // into the twin, which then becomes the target (CommitPingPong, once the draw is recorded): only what the twin
         // lacks outside that box is copied, not the rows that changed.
         if (pingpong_box) {
-            pingpong_ = PingPong{found, *pingpong_box};
+            pingpong_.Reset(found, *pingpong_box);
             return found->image.get();
         }
         if (!found->twin_rows.empty()) {
@@ -5991,6 +5991,12 @@ private:
         rhi::Rect box;             // the image pixels the draw writes, every one of them
         // guest rows the twin was not given: other targets' dirty tiles cover them whole (PreparePingPong, gpu4)
         std::vector<std::pair<u32, u32>> lazy;
+
+        void Reset(Target* next = nullptr, rhi::Rect area = {}) {
+            target = next;
+            box = area;
+            lazy.clear();
+        }
     };
 
     // Every fragment of the draw replaces the target's colour, whatever was there: no blending (or one that only takes the
@@ -6347,7 +6353,8 @@ private:
         };
         // (rows of tiles outside the box's rows that other targets' dirty tiles cover whole, and that the target's own
         // draws since its last write-back did not touch, are left to those tiles: LazyTilesOn above)
-        std::vector<std::pair<u32, u32>> rows = t.twin_rows;
+        std::vector<std::pair<u32, u32>> filtered;
+        const auto* rows = &t.twin_rows;
         pingpong_.lazy.clear();
         if (LazyTilesOn() && t.height % 8 == 0 && !t.twin_rows.empty()) {
             std::vector<std::pair<u32, u32>> covering;  // guest memory of the dirty tiles that could be copied in
@@ -6377,45 +6384,45 @@ private:
                     }
                     return false;
                 };
-                rows.clear();
+                rows = &filtered;
                 for (const auto& [first, last] : t.twin_rows) {
                     for (u32 g = first / 8 * 8; g < last; g += 8) {
                         const u32 a = std::max(g, first), b = std::min(g + 8, last);
-                        JoinRows(lazy_row(g) && a == g && b == g + 8 ? pingpong_.lazy : rows, a, b);
+                        JoinRows(lazy_row(g) && a == g && b == g + 8 ? pingpong_.lazy : filtered, a, b);
                     }
                 }
             }
         }
         // (in rows outside twin_wide, the columns from twin_x1 on are the same in both: Target::TwinDiffers;
         // MH4N_AB_FEATURE=columns: the whole rows, as before)
-        const bool narrow = !AbOffFor("columns");
-        std::vector<std::pair<std::pair<u32, u32>, s32>> spans;  // (guest rows, right edge)
-        for (const auto& [first, last] : rows) {
-            u32 at = first;
-            for (const auto& [wa, wb] : t.twin_wide) {
-                if (wb <= at || wa >= last) continue;
-                if (wa > at) spans.push_back({{at, wa}, static_cast<s32>(std::min<u64>(w, t.twin_x1))});
-                spans.push_back({{std::max(wa, at), std::min(wb, last)}, static_cast<s32>(w)});
-                at = std::min(wb, last);
-            }
-            if (at < last) spans.push_back({{at, last}, static_cast<s32>(std::min<u64>(w, t.twin_x1))});
-        }
-        for (const auto& [range, right] : spans) {
-            const auto [first, last] = range;
-            const s32 xr = narrow ? right : static_cast<s32>(w);
+        const s32 right = static_cast<s32>(AbOffFor("columns") ? w : std::min<u64>(w, t.twin_x1));
+        const auto add_span = [&](u32 first, u32 last, s32 xr) {
             const s32 ya = static_cast<s32>(y.Host(t.height - std::min(last, t.height)));  // guest row 0 last
             const s32 yb = static_cast<s32>(y.Host(t.height - std::min(first, t.height)));
             add(0, ya, xr, std::min(yb, by0));                                      // above the box
             add(0, std::max(ya, by1), xr, yb);                                      // below it
             add(0, std::max(ya, by0), std::min(bx0, xr), std::min(yb, by1));        // beside it
             add(bx1, std::max(ya, by0), xr, std::min(yb, by1));
+        };
+        for (const auto& [first, last] : *rows) {
+            u32 at = first;
+            for (const auto& [wa, wb] : t.twin_wide) {
+                if (wb <= at || wa >= last) continue;
+                if (wa > at) add_span(at, wa, right);
+                add_span(std::max(wa, at), std::min(wb, last), static_cast<s32>(w));
+                at = std::min(wb, last);
+            }
+            if (at < last) add_span(at, last, right);
         }
-        u64 pixels = 0, lazy_px = 0;
-        for (const rhi::ImageCopyRegion& r : regions) pixels += u64{r.width} * r.height;
+        u64 lazy_px = 0;
         for (const auto& [a, b] : pingpong_.lazy) lazy_px += u64{y.Size(t.height - b, t.height - a)} * w;
         frame_.pingpong_lazy_px += lazy_px;
-        TraceEventF("pingpong {:08x} {}x{} box {},{} {}x{} copied {} px{}", t.paddr, t.width, t.height, box.x, box.y,
-                               box.width, box.height, pixels, lazy_px != 0 ? fmt::format(", left to other targets' tiles {} px", lazy_px) : "");
+        if (trace_.active) {
+            u64 pixels = 0;
+            for (const auto& r : regions) pixels += u64{r.width} * r.height;
+            TraceEventF("pingpong {:08x} {}x{} box {},{} {}x{} copied {} px{}", t.paddr, t.width, t.height, box.x, box.y,
+                        box.width, box.height, pixels, lazy_px != 0 ? fmt::format(", left to other targets' tiles {} px", lazy_px) : "");
+        }
         if (!regions.empty()) {
             composer_->EndPass(*rec_);
             const rhi::ImageCopyJob job{t.image.get(), t.twin.get(), regions};
@@ -6923,7 +6930,7 @@ private:
             FlushHeldCpuDraw();
         }
         self_sampled_ = false;
-        pingpong_ = PingPong{};
+        pingpong_.Reset();
         ready_handle_ = nullptr;
         // The recording is opened (or submitted at its draw limit) only for a draw that is not left out for the hidden
         // touch screen, below: the hidden touch screen's GX list, all of whose draws are left out, opened one that its
@@ -7658,7 +7665,7 @@ private:
         if (result.ok() && !result->skipped) {
             last_draw_target_ = LastDrawTarget{color_address, depth_address, desc.target.color, desc.target.depth, true};
         }
-        pingpong_ = PingPong{};
+        pingpong_.Reset();
         section(frame_.compose_us);
         if (!result.ok()) {
             MH4N_LOG(Error, kLog, "draw: {}", result.error());
