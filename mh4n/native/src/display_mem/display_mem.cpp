@@ -287,6 +287,7 @@ void DisplayMemGpu::ShowVillageWhenReady(present::DisplayFrame& frame, u32 entry
     }
     const auto top = scaled_->WorkFor(transfer_[0], frame.top ? frame.top->shared.get() : nullptr);
     const auto bottom = scaled_->WorkFor(transfer_[1], frame.bottom ? frame.bottom->shared.get() : nullptr);
+    const bool substituted = top.substituted || (frame.bottom && bottom.substituted);
     const u32 pending = top.hd_pending + (bottom.entry == entry ? bottom.hd_pending : 0);
     const u64 skipped = top.skipped + (bottom.entry == entry ? bottom.skipped : 0);
     static const bool trace = [] {
@@ -313,6 +314,8 @@ void DisplayMemGpu::ShowVillageWhenReady(present::DisplayFrame& frame, u32 entry
     if (!v.held_ns) {
         if (top.entry != entry || !frame.top) return;
         if (!top.world) {
+            // HoldIncomplete may still be showing the hunter preview over the first loading transfer.
+            if (substituted) return;
             if (v.preview) village::Loading(entry);
             v.preview = 0;
             v.loading = frame;
@@ -328,7 +331,7 @@ void DisplayMemGpu::ShowVillageWhenReady(present::DisplayFrame& frame, u32 entry
             return;
         }
     }
-    if (top.entry == entry && top.world && !pending && !skipped) return finish("ready");
+    if (top.entry == entry && top.world && !substituted && !pending && !skipped) return finish("ready");
     const auto compatible = [](const auto& a, const auto& b) {
         return a && b && a->width == b->width && a->height == b->height &&
                static_cast<bool>(a->shared) == static_cast<bool>(b->shared);
