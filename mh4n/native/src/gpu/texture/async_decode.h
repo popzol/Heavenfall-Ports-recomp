@@ -37,7 +37,7 @@ public:
     bool Start(const CacheKey& key, const u8* bytes, std::size_t size);
     // Consume a finished result or report whether the request is still in flight, under one lock.
     std::optional<Result> Take(const CacheKey& key, bool& pending);
-    // Release results left unclaimed across two sweeps. Queued and running jobs always finish.
+    // Drop pixels left unclaimed across two sweeps. Take returns an empty result for these keys.
     void Sweep();
 
 private:

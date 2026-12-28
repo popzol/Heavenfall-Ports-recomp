@@ -5559,7 +5559,16 @@ private:
                 }
                 bool pending;
                 if (auto done = decoder_->Take(k, pending)) {
-                    texture_cache_->Insert(k, done->hash, std::move(done->rgba8));  // (else Get decodes it below)
+                    if (done->rgba8.empty()) {
+                        // Expired or failed. Resolve this key even when another level is still pending.
+                        const u64 before = texture_cache_->stats().work_ns;
+                        texture_cache_->Get(k);
+                        const u64 us = (texture_cache_->stats().work_ns - before) / 1000;
+                        texture_spent_us_ += us;
+                        frame_.decode_us += us;
+                    } else {
+                        texture_cache_->Insert(k, done->hash, std::move(done->rgba8));  // (else Get decodes it below)
+                    }
                 } else if (pending) {
                     texture_pending_ = true;
                 } else if (texture_spent_us_ >= texture_budget_us_) {

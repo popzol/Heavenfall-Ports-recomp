@@ -100,15 +100,15 @@ std::optional<AsyncDecoder::Result> AsyncDecoder::Take(const CacheKey& key, bool
 
 void AsyncDecoder::Sweep() {
     std::lock_guard lock(mutex_);
-    for (auto it = jobs_.begin(); it != jobs_.end();) {
-        Request& request = it->second;
-        if (request.result && request.unclaimed) {
+    for (auto& [key, request] : jobs_) {
+        if (!request.result || request.result->rgba8.empty()) continue;
+        if (request.unclaimed) {
+            // A rare draw can miss every time if its previous request expires between appearances.
+            // Keep the key in the bounded map so Take asks for a synchronous decode on its next use.
             reserved_bytes_ -= request.result->rgba8.size();
-            it = jobs_.erase(it);
-        } else {
-            request.unclaimed = request.result.has_value();
-            ++it;
+            *request.result = Result{};
         }
+        request.unclaimed = true;
     }
 }
 
