@@ -38,5 +38,7 @@ std::vector<StereoSample> DecodePcm8(unsigned num_channels, std::span<const u8> 
                                      std::size_t sample_count);
 std::vector<StereoSample> DecodePcm16(unsigned num_channels, std::span<const u8> data,
                                       std::size_t sample_count);
+// Decode into the source's existing storage. The guest bytes and output must not overlap.
+void DecodePcm16Into(unsigned num_channels, std::span<const u8> data, std::span<StereoSample> out);
 
 }  // namespace mh4n::dsp_hle::codec

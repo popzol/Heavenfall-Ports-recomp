@@ -7,7 +7,9 @@
 #include "dsp_hle/codec.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
+#include <type_traits>
 
 namespace mh4n::dsp_hle::codec {
 
@@ -134,25 +136,28 @@ std::vector<StereoSample> DecodePcm8(unsigned num_channels, std::span<const u8> 
 
 std::vector<StereoSample> DecodePcm16(unsigned num_channels, std::span<const u8> input,
                                       std::size_t sample_count) {
-    std::vector<u8> storage;
-    const std::span<const u8> data = Padded(input, Pcm16Bytes(num_channels, sample_count), storage);
-
     std::vector<StereoSample> ret(sample_count);
+    DecodePcm16Into(num_channels, input, ret);
+    return ret;
+}
 
-    // The guest is little-endian, and so is the host (ipc.h asserts it).
+void DecodePcm16Into(unsigned num_channels, std::span<const u8> input, std::span<StereoSample> out) {
+    static_assert(std::endian::native == std::endian::little);
+    if (out.empty()) {
+        return;
+    }
+    std::vector<u8> storage;
+    const std::span<const u8> data = Padded(input, Pcm16Bytes(num_channels, out.size()), storage);
     if (num_channels != 2) {
-        for (std::size_t i = 0; i < sample_count; i++) {
+        for (std::size_t i = 0; i < out.size(); i++) {
             s16 sample;
             std::memcpy(&sample, data.data() + i * sizeof(s16), sizeof(s16));
-            ret[i].fill(sample);
+            out[i].fill(sample);
         }
     } else {
-        for (std::size_t i = 0; i < sample_count; ++i) {
-            std::memcpy(&ret[i], data.data() + i * sizeof(s16) * 2, 2 * sizeof(s16));
-        }
+        static_assert(std::is_trivially_copyable_v<StereoSample> && sizeof(StereoSample) == 2 * sizeof(s16));
+        std::memcpy(out.data(), data.data(), out.size_bytes());
     }
-
-    return ret;
 }
 
 }  // namespace mh4n::dsp_hle::codec
