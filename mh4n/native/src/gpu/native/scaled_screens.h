@@ -88,6 +88,16 @@ public:
     // The renderer makes screens (a scale other than 1x, or asynchronous screens); false: there is nothing to ask for.
     virtual bool HasScreens() const = 0;
 
+    // The resources used by one actual transfer. A queued upload or omitted draw can
+    // improve on the next picture. Refused textures and budget fallbacks cannot.
+    struct ScreenWork {
+        u32 entry = 0;
+        bool world = false;
+        u32 hd_pending = 0;
+        u64 skipped = 0;
+    };
+    virtual ScreenWork WorkFor(u64 /*transfer*/, const present::SharedPicture* /*picture*/) const { return {}; }
+
     enum class ScreenRead { None, Pending, Ready };
     // The upright picture of the framebuffer at physical address `paddr` in display format `format` (the framebuffer
     // registers' numbering), `stride` bytes per row of the framebuffer (one displayed column) and `rows` rows (the

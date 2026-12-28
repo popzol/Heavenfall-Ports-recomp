@@ -24,6 +24,7 @@
 #include "mh4n/present.h"
 #include "mh4n/render_scale.h"
 #include "mh4n/runtime.h"
+#include "mh4n/village_entry.h"
 #if MH4N_DISPLAY_MEM_PLATFORM
 #include "platform/platform_native.h"
 #endif
@@ -325,6 +326,10 @@ struct ScaledNullGpu final : gpu::Gpu, gpu::ScaledScreens {
     u64 copy_started = 0;
     int reads = 0;
     int waits = 0;
+    ScreenWork work;
+    ScreenWork WorkFor(u64 transfer, const present::SharedPicture*) const override {
+        return transfer == sequence ? work : ScreenWork{};
+    }
 
     void Execute(const gpu::GxCommand& command) override { inner.Execute(command); }
     void WriteReg(u32 addr, u32 value) override { inner.WriteReg(addr, value); }
@@ -375,6 +380,7 @@ struct ScaledFixture {
         display->AddScreenSink(&sink);
     }
     ~ScaledFixture() {
+        village::Cancel();
         display->RemoveScreenSink(&sink);
         pacing::g_display_period_ns.store(0);
         SetLogFilter(LogFilter(LogLevel::Info));
@@ -388,6 +394,52 @@ struct ScaledFixture {
 };
 
 }  // namespace
+
+TEST_CASE("display_mem: after Continue publish the first complete town picture, then stream normally") {
+    ScaledFixture f;
+    village::Begin();
+    f.gpu->work.entry = village::Current();
+    const auto loading = f.Top().pixels;
+    ++f.gpu->sequence;
+    f.gpu->work = {village::Current(), true, 3, 0};
+    CHECK(f.Top().pixels == loading);
+    CHECK(f.sink.frames.back().sequence == 1);  // the clock still advances
+    ++f.gpu->sequence;
+    f.gpu->work.hd_pending = 0;
+    f.gpu->work.skipped = 1;  // including a small missing draw
+    CHECK(f.Top().pixels == loading);
+    ++f.gpu->sequence;
+    f.gpu->work.skipped = 0;
+    CHECK((*f.Top().pixels)[0] == 4);
+    ++f.gpu->sequence;
+    f.gpu->work.hd_pending = 1;
+    CHECK((*f.Top().pixels)[0] == 5);
+    CHECK(f.gpu->waits == 0);
+}
+
+TEST_CASE("display_mem: a cancelled entry cannot retain the previous town or cancel a newer load") {
+    ScaledFixture f;
+    village::Begin();
+    const u32 first = village::Current();
+    f.gpu->work.entry = first;
+    const auto loading = f.Top().pixels;
+    ++f.gpu->sequence;
+    f.gpu->work = {first, true, 1, 0};
+    CHECK(f.Top().pixels == loading);
+    village::OnInput();
+    CHECK((*f.Top().pixels)[0] == 2);
+    village::Begin();
+    village::Finish(first);
+    CHECK(village::Current() != 0);
+    ++f.gpu->sequence;
+    f.gpu->work = {village::Current(), false, 0, 0};
+    const auto next = f.Top().pixels;
+    ++f.gpu->sequence;
+    f.gpu->work = {village::Current(), true, 2, 0};
+    CHECK(f.Top().pixels == next);
+    village::Cancel();
+    CHECK((*f.Top().pixels)[0] == 4);
+}
 
 TEST_CASE("display_mem: a picture read back is read once, the VBlanks that show it again publish it unread") {
     // (B521: "No limit"'s VBlank runs at 1000 Hz, and a 10 MB read at every one held the renderer's thread, and the game

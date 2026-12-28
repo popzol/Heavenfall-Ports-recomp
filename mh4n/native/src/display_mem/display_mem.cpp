@@ -15,6 +15,7 @@
 #include "gpu/queue/queue_gpu.h"
 #include "mh4n/options.h"
 #include "mh4n/pacing_trace.h"
+#include "mh4n/village_entry.h"
 #include "mh4n/gpu_debug.h"
 #include "mh4n/log.h"
 
@@ -256,6 +257,7 @@ void DisplayMemGpu::VBlank(u32 screen) {
             frame.tick = link_->runtime->Clock().Now();
         }
     }
+    transfer_[0] = transfer_[1] = 0;
     frame.top = BuildScreen(0);
     // the touch screen while it is hidden: not built (the renderer draws neither it nor its picture then, and
     // building it from its framebuffer's memory would wait for the GPU)
@@ -263,11 +265,61 @@ void DisplayMemGpu::VBlank(u32 screen) {
     if (!bottom_hidden) {
         frame.bottom = BuildScreen(1);
     }
+    const u32 entry = village::Current();
+    if (scaled_ && (entry || village_.id)) ShowVillageWhenReady(frame, entry, pacing::NowNs());
     pacing::Mark(pacing::kPublish, frame.game_frame);
     pacing::Mark(pacing::kPublishSwap, top_swaps_);
     for (present::ScreenSink* sink : sinks_) {
         sink->Publish(frame);
     }
+}
+
+void DisplayMemGpu::ShowVillageWhenReady(present::DisplayFrame& frame, u32 entry, u64 now) {
+    // Only the pictures change. The game, decoder, pipeline workers and both sinks
+    // continue at their usual rate. Never wait for the rest of the texture pack.
+    auto& v = village_;
+    if (entry != v.id) {
+        if (v.id) MH4N_LOG(Info, kLog, "village entry {} cancelled at frame {}", v.id, frame.game_frame);
+        v = {};
+        if (!entry) return;
+        v.id = entry;
+        v.armed_ns = now;
+    }
+    const auto top = scaled_->WorkFor(transfer_[0], frame.top ? frame.top->shared.get() : nullptr);
+    const auto bottom = scaled_->WorkFor(transfer_[1], frame.bottom ? frame.bottom->shared.get() : nullptr);
+    const u32 pending = top.hd_pending + (bottom.entry == entry ? bottom.hd_pending : 0);
+    const u64 skipped = top.skipped + (bottom.entry == entry ? bottom.skipped : 0);
+    const auto finish = [&](const char* reason) {
+        MH4N_LOG(Info, kLog, "village entry {} {} at frame {}, held {} ms, hd_pending={} skipped={}", entry, reason,
+                 frame.game_frame, v.held_ns ? (now - v.held_ns) / 1000000 : 0, pending, skipped);
+        village::Finish(entry);
+        v = {};
+    };
+    // Fail open if the world never arrives or a worker stalls. The deadlines
+    // bound separate phases and never extend when more assets are discovered.
+    if ((!v.held_ns && now - v.armed_ns >= 30'000'000'000ull) ||
+        (v.held_ns && now - v.held_ns >= 1'500'000'000ull)) {
+        return finish("timeout");
+    }
+    if (!v.held_ns && (top.entry != entry || !top.world)) {
+        if (top.entry == entry && frame.top) v.loading = frame;
+        return;
+    }
+    if (top.entry == entry && top.world && !pending && !skipped) return finish("ready");
+    const auto compatible = [](const auto& a, const auto& b) {
+        return a && b && a->width == b->width && a->height == b->height &&
+               static_cast<bool>(a->shared) == static_cast<bool>(b->shared);
+    };
+    if (!compatible(frame.top, v.loading.top) || !transfer_[0] || !village::Hold(entry)) {
+        return finish("display changed");
+    }
+    if (!v.held_ns) {
+        v.held_ns = now;
+        MH4N_LOG(Info, kLog, "village entry {} at frame {}, hd_pending={} skipped={}", entry, frame.game_frame,
+                 pending, skipped);
+    }
+    frame.top = v.loading.top;
+    if (compatible(frame.bottom, v.loading.bottom)) frame.bottom = v.loading.bottom;
 }
 
 // MH4N_SCALE_LOG=<n> (gpu/native's measurement aid, its display side): a screen built from guest memory at 1x while the
@@ -329,6 +381,7 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildScreen(u32 screen) {
             }
         }
         if (std::optional<present::ScreenImage> scaled = BuildScaledScreen(screen)) {
+            transfer_[screen] = scaled->cpu_transfer;
             last_error_[screen].clear();
             return scaled;
         }
@@ -623,6 +676,7 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildSharedScreen(u32 screen)
     }
     present::ScreenImage result;
     result.shared = std::move(got.picture);
+    transfer_[screen] = got.sequence;
     result.region = got.region;
     result.width = got.region.width;  // (the size at the renderer's scale, as the CPU form of these screens has it)
     result.height = got.region.height;

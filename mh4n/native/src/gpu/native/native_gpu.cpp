@@ -54,6 +54,7 @@
 #include "gpu/cpuvertex/cpu_vertex.h"
 #include "mh4n/ab_switches.h"
 #include "mh4n/render2.h"
+#include "mh4n/village_entry.h"
 #include "gpu/cpuvertex/primitive_assembly.h"
 #include "gpu/cpuvertex/shader_interpreter.h"
 #include "gpu/cpuvertex/triangle_batch.h"
@@ -642,6 +643,7 @@ struct SharedSlot {
 // What a display transfer drew for one framebuffer (its output): the upright screen at the scale and its copy for the
 // host.
 struct ScaledScreen {
+    ScaledScreens::ScreenWork work;
     u32 address = 0;           // the transfer's output (physical)
     u32 bytes = 0;             // the bytes it wrote there
     u32 format = 0;            // its output format (gx::PixelFormat, the display's numbering)
@@ -1315,6 +1317,14 @@ public:
     RenderScale ScreenScale() const override { return scale_; }
     bool HasScreens() const override { return !scale_.IsOne() || async_; }
 
+    ScreenWork WorkFor(u64 transfer, const present::SharedPicture* picture) const override {
+        // A direct target's hand-over may share the touch screen's submission.
+        for (const ScaledScreen& s : scaled_screens_) {
+            if (s.valid && s.ready == transfer && s.picture.get() == picture) return s.work;
+        }
+        return {};
+    }
+
     u64 ScaledScreenSequence(u32 paddr, u32 format, u32 stride, u32 rows) override {
         if (!HasScreens() || !renderer_ready_) {
             return 0;
@@ -1454,6 +1464,12 @@ public:
         regs.output_size = w[4];
         regs.flags = w[5];
         const bool touch = regs.OutputWidth() == 240 && regs.OutputHeight() == 320;
+        // Attribute misses to the screen just drawn, independently of VBlanks, the
+        // counters' logging interval and whether the touch screen is visible.
+        transfer_work_ = {village::Current(), world_drawn_, hd_pending_, skipped_draws_ - skipped_at_transfer_};
+        skipped_at_transfer_ = skipped_draws_;
+        world_drawn_ = false;
+        hd_pending_ = 0;
         if (!touch) ++top_transfers_;  // (MH4N_TOUCH_DUTY's frames)
         NoteTurnShape(touch);
         transfer_alternations_ = touch != last_transfer_touch_ ? std::min<u32>(transfer_alternations_ + 1, 1000) : 0;
@@ -5046,6 +5062,7 @@ private:
         }
         FlushRecording();
         entry->ready = last_submit_;
+        entry->work = transfer_work_;
         entry->valid = picture;
         if (owed_check_entry_ == entry) {
             owed_check_entry_ = nullptr;
@@ -5618,6 +5635,7 @@ private:
                     hd_upload_bytes_ += hd_bytes;
                     break;
                 case HdTextures::Take::Pending:
+                    ++hd_pending_;
                     hd = nullptr;  // (the game's own texture this time)
                     break;
                 case HdTextures::Take::Failed:
@@ -7043,6 +7061,12 @@ private:
             ff.blend_enabled = ff.logic_op_enabled = false;
         }
         const bool wants_depth = ff.depth_test || ff.depth_write || ff.stencil_test;
+        // The village's lit meshes distinguish the world from 2D loading art. Count
+        // them even when the draw itself has to wait for a texture or pipeline.
+        if (transfer_work_.entry && !world_drawn_ && key.lighting.enable() && !shadow_write && !into_shadow_map &&
+            Ps1Draw3d(state)) {
+            world_drawn_ = true;
+        }
         if (width == 0 || height == 0 || (color_address == 0 && (shadow_write || !(depth_address != 0 && wants_depth)))) {
             return drop("no surface");
         }
@@ -9624,6 +9648,10 @@ private:
     // was 6 frames: 50 ms at 120 FPS, but 120-140 ms of a frozen picture on a Mali at 45-50 FPS, whose pipelines take
     // longer to build. MH4N_HOLD_INCOMPLETE=0: shown as they are.
     u64 skipped_draws_ = 0;      // draws left out so far
+    ScreenWork transfer_work_;
+    bool world_drawn_ = false;
+    u32 hd_pending_ = 0;
+    u64 skipped_at_transfer_ = 0;
     u64 skipped_big_draws_ = 0;  // ... of them big ones (BigDraw): only those hold a picture
 
     // A big draw: its box (the viewport within the scissor) covers a quarter of its target or more, and it is a full-screen

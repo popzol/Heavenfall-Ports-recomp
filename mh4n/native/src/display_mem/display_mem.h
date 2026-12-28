@@ -80,6 +80,16 @@ public:
     gpu::Gpu* WrappedGpu() override { return inner_.get(); }  // (render2: the queue finds the renderer's AheadGpu through it)
 
 private:
+    // At village entry keep just the last loading picture, never a queue of
+    // intermediate frames. Published sequence numbers and game time still advance.
+    struct VillageEntry {
+        u32 id = 0;
+        u64 armed_ns = 0, held_ns = 0;
+        present::DisplayFrame loading;
+    } village_;
+    u64 transfer_[2] = {};
+    void ShowVillageWhenReady(present::DisplayFrame& frame, u32 entry, u64 now);
+
     std::optional<present::ScreenImage> BuildScreen(u32 screen);
     // The screen from guest memory, decoded straight to RGBA; the last picture again (the same pixels) when the
     // framebuffer and its registers are as they were. nullopt: the slow path decides (a fill, an error).
