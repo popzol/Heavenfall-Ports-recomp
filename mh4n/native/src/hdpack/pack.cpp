@@ -205,7 +205,7 @@ std::optional<PackJson> ParsePackJson(const std::string& text, std::string* erro
     return result;
 }
 
-std::optional<Pack> ScanPack(const std::string& dir, std::string* error) {
+std::optional<Pack> ScanPack(const std::string& dir, std::string* error, FileMetadata metadata) {
     auto fail = [&](const std::string& message) -> std::optional<Pack> {
         if (error) {
             *error = message;
@@ -318,9 +318,11 @@ std::optional<Pack> ScanPack(const std::string& dir, std::string* error) {
             ++pack.stats.files_without_hash;
             continue;
         }
-        file.size = fs::file_size(path, ec);
-        const auto mtime = fs::last_write_time(path, ec);
-        file.mtime = static_cast<s64>(mtime.time_since_epoch().count());
+        if (metadata == FileMetadata::Read) {
+            file.size = fs::file_size(path, ec);
+            const auto mtime = fs::last_write_time(path, ec);
+            file.mtime = static_cast<s64>(mtime.time_since_epoch().count());
+        }
         pack.files.push_back(std::move(file));
     }
 

@@ -85,8 +85,11 @@ struct Pack {
     ScanStats stats;
 };
 
+enum class FileMetadata : u8 { Read, Skip };
+
 // Scans `dir` (up to 64 levels deep, like Azahar). nullopt, with a message, when `dir` is not a
-// directory or its pack.json is unusable.
-std::optional<Pack> ScanPack(const std::string& dir, std::string* error);
+// directory or its pack.json is unusable. Skip leaves PackFile::size and mtime at zero for callers
+// that only need the texture index. The converter needs both to detect changed files.
+std::optional<Pack> ScanPack(const std::string& dir, std::string* error, FileMetadata metadata = FileMetadata::Read);
 
 } // namespace mh4n::hdpack

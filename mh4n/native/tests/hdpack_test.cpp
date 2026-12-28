@@ -479,6 +479,21 @@ TEST_CASE("scan: a second file for the same map of one hash is ignored") {
     CHECK(pack->files[links + 1].path == "x/" + stem + ".png");
     CHECK(pack->stats.duplicate_maps == 1 + links);
     CHECK(pack->materials.at(0x21).file[0] == 0); // the first in path order
+
+    // The renderer needs the same winners without the converter's change tracking.
+    const auto index = ScanPack(dir.path("x/../."), &error, FileMetadata::Skip);
+    REQUIRE(index.has_value());
+    REQUIRE(index->files.size() == pack->files.size());
+    CHECK(index->materials.at(0x21).file[0] == 0);
+    CHECK(index->stats.duplicate_maps == pack->stats.duplicate_maps);
+    for (std::size_t i = 0; i < pack->files.size(); ++i) {
+        CHECK(pack->files[i].size == png.size());
+        const auto mtime = fs::last_write_time(dir.path(pack->files[i].path));
+        CHECK(pack->files[i].mtime == static_cast<s64>(mtime.time_since_epoch().count()));
+        CHECK(index->files[i].path == pack->files[i].path);
+        CHECK(index->files[i].size == 0);
+        CHECK(index->files[i].mtime == 0);
+    }
 }
 
 // ---- mip chains --------------------------------------------------------------------------------
