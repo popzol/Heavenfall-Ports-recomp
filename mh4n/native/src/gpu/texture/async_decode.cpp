@@ -40,6 +40,18 @@ AsyncDecoder::AsyncDecoder() {
     }
 }
 
+std::unique_ptr<AsyncDecoder> AsyncDecoder::TryCreate() {
+    try {
+        auto decoder = std::make_unique<AsyncDecoder>();
+        if (!decoder->threads_.empty()) return decoder;
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    } catch (const std::system_error&) {
+        return nullptr;
+    }
+    return nullptr;
+}
+
 AsyncDecoder::~AsyncDecoder() {
     {
         std::lock_guard lock(mutex_);
@@ -73,17 +85,10 @@ bool AsyncDecoder::Start(const CacheKey& key, const u8* bytes, std::size_t size)
     return true;
 }
 
-bool AsyncDecoder::Pending(const CacheKey& key) {
+std::optional<AsyncDecoder::Result> AsyncDecoder::Take(const CacheKey& key, bool& pending) {
     std::lock_guard lock(mutex_);
     auto it = jobs_.find(key);
-    if (it == jobs_.end()) return false;
-    it->second.unclaimed = false;
-    return true;
-}
-
-std::optional<AsyncDecoder::Result> AsyncDecoder::Take(const CacheKey& key) {
-    std::lock_guard lock(mutex_);
-    auto it = jobs_.find(key);
+    pending = it != jobs_.end() && !it->second.result;
     if (it == jobs_.end() || !it->second.result) {
         return std::nullopt;
     }

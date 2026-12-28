@@ -49,6 +49,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -59,6 +60,7 @@
 #include <thread>
 #include <vector>
 
+#include "gpu/texture/async_decode.h"
 #include "gpu/texture/cache.h"
 #include "gpu/texture/cityhash.h"
 #include "gpu/texture/decode.h"
@@ -595,6 +597,44 @@ TEST_CASE("LookupTexture finds the tile by row and column; DecodeToRgba8 keeps m
     CHECK_FALSE(DecodeToRgba8(texture.data(), texture.size() - 1, 16, 16, Format::I8, untouched));
     CHECK_FALSE(DecodeToRgba8(texture.data(), texture.size(), 12, 16, Format::I8, untouched));
     CHECK(untouched == Bytes{1, 2, 3});
+}
+
+TEST_CASE("deferred texture work owns its bytes and frees abandoned results without losing live requests") {
+    auto decoder = AsyncDecoder::TryCreate();
+    REQUIRE(decoder != nullptr);
+    const auto key = [](u32 i) { return CacheKey{0x18000000 + i * 64, Format::I8, 8, 8}; };
+    Bytes src(64, 0x7b);
+    const u64 expected_hash = ContentHash(src.data(), src.size());
+    bool pending = true;
+    CHECK_FALSE(decoder->Start(key(0), nullptr, src.size()));
+    CHECK_FALSE(decoder->Start(key(0), src.data(), src.size() - 1));
+    CHECK_FALSE(decoder->Take(key(0), pending));
+    CHECK_FALSE(pending);
+    REQUIRE(decoder->Start(key(0), src.data(), src.size()));
+    CHECK_FALSE(decoder->Start(key(0), src.data(), src.size()));
+    for (u32 i = 1; i < 512; ++i) REQUIRE(decoder->Start(key(i), src.data(), src.size()));
+    CHECK_FALSE(decoder->Start(key(512), src.data(), src.size()));
+    std::fill(src.begin(), src.end(), 0);
+
+    // At most two workers, FIFO. When the last job finishes at most one older job can still be active.
+    std::optional<AsyncDecoder::Result> last;
+    for (int i = 0; i < 1000; ++i) {
+        last = decoder->Take(key(511), pending);
+        if (!pending) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(last.has_value());
+    CHECK_FALSE(pending);
+    CHECK(last->hash == expected_hash);
+    REQUIRE(last->rgba8.size() == 8 * 8 * 4);
+    CHECK(last->rgba8.front() == 0x7b);
+    CHECK(last->rgba8.back() == 255);
+    REQUIRE(decoder->Start(key(512), src.data(), src.size()));
+    decoder->Sweep();  // retain completed requests for one sweep
+    CHECK_FALSE(decoder->Start(key(513), src.data(), src.size()));
+    decoder->Sweep();
+    CHECK(decoder->Start(key(513), src.data(), src.size()));
+    // Destroy with work outstanding. The destructor must join the workers.
 }
 
 TEST_CASE("large textures from two callers keep their own rows and finish before returning") {

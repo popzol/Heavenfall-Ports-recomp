@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -28,14 +29,14 @@ public:
     ~AsyncDecoder();
     AsyncDecoder(const AsyncDecoder&) = delete;
     AsyncDecoder& operator=(const AsyncDecoder&) = delete;
+    // Null when host resources are unavailable. The renderer can still decode synchronously.
+    static std::unique_ptr<AsyncDecoder> TryCreate();
 
     // Decodes a copy of exactly EncodedBytes for `key`. False for invalid input, a duplicate request
     // or insufficient resources. A rejected request creates no pending work.
     bool Start(const CacheKey& key, const u8* bytes, std::size_t size);
-    // A decode started for `key` and not taken yet (finished or not). Keeps the result wanted.
-    bool Pending(const CacheKey& key);
-    // The finished decode of `key`, taken out; nothing while it runs or when none was started.
-    std::optional<Result> Take(const CacheKey& key);
+    // Consume a finished result or report whether the request is still in flight, under one lock.
+    std::optional<Result> Take(const CacheKey& key, bool& pending);
     // Release results left unclaimed across two sweeps. Queued and running jobs always finish.
     void Sweep();
 
