@@ -214,6 +214,11 @@ Result GuestMemory::Map(u32 vaddr, u32 size, MemPerm perm, MemState state, u64 b
     if (end_in_block > it->second.size) {
         return kResultInvalidAddressState; // does not fit in the free block
     }
+    // A boot-time availability check cannot guarantee a later commit. Keep the
+    // block list unchanged if the OS has since run low on memory.
+    if (!HostMap(vaddr, vaddr + size)) {
+        return kResultOutOfMemory;
+    }
     if (end_in_block != it->second.size) {
         Split(it, static_cast<u32>(end_in_block));
     }
@@ -221,7 +226,6 @@ Result GuestMemory::Map(u32 vaddr, u32 size, MemPerm perm, MemState state, u64 b
         it = Split(it, static_cast<u32>(start_in_block));
     }
     it->second = Block{size, perm, state, true, backing};
-    HostMap(vaddr, vaddr + size);
     MergeAdjacent(it);
     map_changes_.fetch_add(1, std::memory_order_acq_rel);
     return 0;
@@ -322,11 +326,14 @@ bool GuestMemory::IsMappedLocked(u32 vaddr, u32 size) const {
 
 // ---- the host side ------------------------------------------------------------------------------
 
-void GuestMemory::HostMap(u32 lo, u32 hi) {
+bool GuestMemory::HostMap(u32 lo, u32 hi) {
     const u64 host_lo = AlignDown(lo, host_page_);
     const u64 host_hi = AlignUp(hi, host_page_);
     const bool ok = host::Commit(base_ + host_lo, host_hi - host_lo);
-    MH4N_ASSERT(ok, "cannot commit guest memory 0x{:08x}-0x{:08x}", lo, hi);
+    if (!ok) {
+        MH4N_LOG(Error, "Memory", "cannot commit guest memory 0x{:08x}-0x{:08x}", lo, hi);
+        return false;
+    }
 
     // Fresh host pages read as zero, but the parts of [lo, hi) that were accessible already may
     // hold what a stray access wrote: the edge host pages shared with other guest pages, and zero
@@ -352,6 +359,7 @@ void GuestMemory::HostMap(u32 lo, u32 hi) {
                   std::min<u64>(AlignUp(region.last + 1ull, host_page_), hi));
         }
     }
+    return true;
 }
 
 // True if some guest page of the host page [page, page + page_size) must stay accessible: it is
@@ -426,9 +434,11 @@ void GuestMemory::HostUnmap(u32 lo, u32 hi) {
 
 // ---- the physical view --------------------------------------------------------------------------
 
-void GuestMemory::SetLinearHeapArea(u32 vaddr) {
+void GuestMemory::SetLinearHeapArea(u32 vaddr, u32 fcram_size) {
     std::lock_guard lock(mutex_);
     linear_heap_area_ = vaddr;
+    linear_heap_size_ = vaddr == kNewLinearHeapVaddr && fcram_size == kFcramSizeNew3ds
+                            ? kFcramSizeNew3ds : kFcramSize;
 }
 
 u32 GuestMemory::LinearHeapArea() const {
@@ -445,7 +455,7 @@ u8* GuestMemory::PhysicalPointer(u32 paddr, u32 size) const {
         vaddr = static_cast<u64>(kVramVaddr) + (paddr - kVramPaddr);
     } else if (paddr >= kDspRamPaddr && end <= static_cast<u64>(kDspRamPaddr) + kDspRamSize) {
         vaddr = static_cast<u64>(kDspRamVaddr) + (paddr - kDspRamPaddr);
-    } else if (paddr >= kFcramPaddr && end <= static_cast<u64>(kFcramPaddr) + kFcramSize) {
+    } else if (paddr >= kFcramPaddr && end <= static_cast<u64>(kFcramPaddr) + linear_heap_size_) {
         if (linear_heap_area_ == 0) {
             return nullptr; // the loader has not set the linear heap yet
         }

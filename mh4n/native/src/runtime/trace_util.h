@@ -23,17 +23,17 @@ inline u64 TraceTick(u64 tick, u64 epoch) {
     return tick > epoch ? tick - epoch : 0;
 }
 
-// `# <tool> v1 <ISO date> game=0x<title id> cpu=native new3ds=off`: the header of N0-04's and
+// `# <tool> v1 <ISO date> game=0x<title id> cpu=native new3ds=on|off`: the header of N0-04's and
 // N0-07's formats (tools/native/tracefmt.py). The date is today's, UTC.
-inline std::string TraceHeader(const char* tool, u64 program_id) {
+inline std::string TraceHeader(const char* tool, u64 program_id, bool new_3ds) {
     const std::time_t now = std::time(nullptr);
     char date[16] = "0000-00-00";
     if (const std::tm* utc = std::gmtime(&now)) {
         std::strftime(date, sizeof(date), "%Y-%m-%d", utc);
     }
     char line[160];
-    std::snprintf(line, sizeof(line), "# %s v1 %s game=0x%016llx cpu=native new3ds=off\n", tool, date,
-                  static_cast<unsigned long long>(program_id));
+    std::snprintf(line, sizeof(line), "# %s v1 %s game=0x%016llx cpu=native new3ds=%s\n", tool, date,
+                  static_cast<unsigned long long>(program_id), new_3ds ? "on" : "off");
     return line;
 }
 

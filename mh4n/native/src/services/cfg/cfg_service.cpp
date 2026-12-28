@@ -313,15 +313,16 @@ private:
         reply.Push(module_.GetRegionValue(Context()) == 1);
     }
 
-    // Azahar's GetSystemModel with New 3DS mode off (D10: Old 3DS): a New 3DS model is reported as the
-    // Old 3DS XL.
+    // Keep the installed configuration untouched when switching the guest's model.
     void GetSystemModel(Request& request) {
         u32 data = 0;
         const Result result = Store().Get(kBlockConsoleModel, 4, kSystemRead, &data);
         const u8 model = data & 0xFF;
         u8 reported = model;
-        if (model == kNew3ds || model == kNew3dsXl || model == kNew2dsXl) {
-            reported = kNintendo3dsXl;
+        const bool stored_new = model == kNew3ds || model == kNew3dsXl || model == kNew2dsXl;
+        const bool running_new = Context().GetKernel().Regions().IsNew3ds();
+        if (stored_new != running_new) {
+            reported = running_new ? kNew3dsXl : kNintendo3dsXl;
         }
         Reply& reply = request.MakeReply(2, 0);
         reply.Push(result);

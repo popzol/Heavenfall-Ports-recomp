@@ -122,6 +122,8 @@ struct MemoryInfo {
 // Results of the mapping calls (Azahar src/core/hle/kernel/errors.h).
 inline constexpr Result kResultInvalidAddress = 0xE0E01BF5;       // misaligned, empty or outside
 inline constexpr Result kResultInvalidAddressState = 0xE0A01BF5;  // wrong state: mapped, or free
+inline constexpr Result kResultOutOfMemory = 0xD86007F3;         // allocation refused
+static_assert(kResultOutOfMemory == MakeResult(1011, 1, 3, 27));
 static_assert(kResultInvalidAddress == MakeResult(0x3F5, 6, 7, 28));
 static_assert(kResultInvalidAddressState == MakeResult(0x3F5, 6, 5, 28));
 
@@ -271,7 +273,8 @@ public:
     // contiguous only when the FCRAM is. ControlMemory (N1-07) passes the FCRAM address of each
     // piece, so that Query returns Azahar's extents.
     // Errors: kResultInvalidAddress (misaligned, empty, or vaddr outside the managed range),
-    // kResultInvalidAddressState (the range is not inside one free block).
+    // kResultInvalidAddressState (the range is not inside one free block), kResultOutOfMemory
+    // (the host refused to commit the range).
     Result Map(u32 vaddr, u32 size, MemPerm perm, MemState state, u64 backing = kNoBacking);
     // The whole range must be mapped, but may span blocks. Gives the pages back to the OS.
     // Error: kResultInvalidAddressState (part of the range is free), kResultInvalidAddress.
@@ -296,9 +299,9 @@ public:
     // ---- the physical view (the GPU and the DSP) ----
     // The guest address where FCRAM starts: kLinearHeapVaddr or kNewLinearHeapVaddr by the kernel
     // version (the loader sets it, N1-03). Until it is set, FCRAM has no physical view.
-    void SetLinearHeapArea(u32 vaddr);
+    void SetLinearHeapArea(u32 vaddr, u32 fcram_size = kFcramSize);
     u32 LinearHeapArea() const;
-    // Host pointer for a physical range inside one of: FCRAM [0x20000000, 0x28000000) through
+    // Host pointer for a physical range inside one of: FCRAM (128 or 256 MiB at 0x20000000) through
     // the linear heap (vaddr = paddr - 0x20000000 + the linear heap area), VRAM
     // [0x18000000, 0x18600000) at kVramVaddr, DSP RAM [0x1FF00000, 0x1FF80000). nullptr when
     // the range leaves its area or, for FCRAM, is not completely mapped. size 0 checks the byte
@@ -350,7 +353,7 @@ private:
     BlockMap::iterator MergeAdjacent(BlockMap::iterator it);
     static bool CanMerge(const Block& a, const Block& b);
     Result CarveRange(u32 vaddr, u32 size, BlockMap::iterator* first);
-    void HostMap(u32 lo, u32 hi);
+    bool HostMap(u32 lo, u32 hi);
     void HostUnmap(u32 lo, u32 hi);
     bool HostPageWanted(u64 page, u64 page_size) const;
     void HostCommitZeroRegions(u64 lo, u64 hi);
@@ -364,6 +367,7 @@ private:
     BlockMap blocks_;
     std::atomic<u64> map_changes_{0};
     u32 linear_heap_area_ = 0;
+    u32 linear_heap_size_ = kFcramSize;
 };
 
 // ---- the FCRAM allocator (Azahar's MemoryRegionInfo) -------------------------------------------
@@ -389,6 +393,7 @@ public:
     explicit FcramRegions(u32 memory_mode);  // aborts for an invalid mode
 
     u32 MemoryMode() const { return mode_; }
+    bool IsNew3ds() const { return TotalSize() == kFcramSizeNew3ds; }
     u32 TotalSize() const;
     u32 Base(FcramRegion region) const { return At(region).base; }
     u32 Size(FcramRegion region) const { return At(region).size; }

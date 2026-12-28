@@ -266,6 +266,7 @@ TEST_CASE("dma: copies and signals with the delay of the copy mode") {
     };
     const Case cases[] = {
         {kRam, kRam + 0x200000, kRamPhys, kRamPhys + 0x200000, 5263157},
+        {0x37FFF000, 0x38200000, 0x27FFF000, 0x28200000, 5263157},
         {kRam, kVram, kRamPhys, kVramPhys, 3225806},
         {kVram, kRam, kVramPhys, kRamPhys, 2631578},
         {kVram, kVram + 0x200000, kVramPhys, kVramPhys + 0x200000, 2631578},
@@ -689,6 +690,7 @@ TEST_CASE("texture copy: delay by the memory the buffers are in") {
         u64 delay;
     };
     const Case cases[] = {{kRam, kRam + 0x200000, 2222222},
+                          {0x38000000, 0x38200000, 2222222},
                           {kRam, kVram, 322580},
                           {kVram, kRam, 185185}};
     for (const Case& c : cases) {

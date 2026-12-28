@@ -204,7 +204,7 @@ public:
         Register(0x0057, "WakeupApplication2");
         Register(0x0058, "GetProgramId");
         Register(0x0101, "GetTargetPlatform", &AptInterface::GetTargetPlatform);
-        Register(0x0102, "CheckNew3DS");
+        Register(0x0102, "CheckNew3DS", &AptInterface::CheckNew3DS);
         Register(0x0103, "GetApplicationRunningMode", &AptInterface::GetApplicationRunningMode);
         Register(0x0104, "IsStandardMemoryLayout");
         Register(0x0105, "IsTitleAllowed");
@@ -637,6 +637,12 @@ private:
         Reply& reply = request.MakeReply(2, 0);
         reply.Push(kResultSuccess);
         reply.Push(apt_.GetTargetPlatform());
+    }
+
+    void CheckNew3DS(Request& request) {
+        Reply& reply = request.MakeReply(2, 0);
+        reply.Push(kResultSuccess);
+        reply.Push(Context().GetKernel().Regions().IsNew3ds());
     }
 
     void GetApplicationRunningMode(Request& request) {

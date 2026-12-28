@@ -752,7 +752,7 @@ void SvcTable::Impl::GetSystemInfo(SvcFrame& f) {
     s64 value = 0;
     Result result = kResultSuccess;
     // Azahar tells a New 3DS by its four cores; here the FCRAM size says it.
-    const bool new_3ds = regions.TotalSize() == kFcramSizeNew3ds;
+    const bool new_3ds = regions.IsNew3ds();
     switch (type) {
     case kSystemInfoRegionMemoryUsage:
         switch (param) {

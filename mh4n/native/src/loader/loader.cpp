@@ -215,6 +215,17 @@ std::unique_ptr<Loader> Loader::FromExHeader(const ExHeader& header, std::vector
     image.kernel_version = header.kernel_caps.kernel_version.value_or(0);
     image.linear_heap_area = LinearHeapAreaForKernelVersion(image.kernel_version);
     image.memory_region = RegionFromNumber(region_number);
+    // Read the effective exheader after all code mods. Only the new 96/178 MiB pair
+    // declares a port with heaps sized for mode 7. The old linear window ends at
+    // 128 MiB, so mode 7 also requires a kernel with the 0x30000000 window.
+    if (image.memory_region == FcramRegion::Application) {
+        const u32 profile = header.n3ds_mode & 0xF;
+        if (profile == 2 && header.system_mode == 2 && image.linear_heap_area == kNewLinearHeapVaddr) {
+            loader->expanded_mode_ = 7;
+        } else if (profile == 1) {
+            loader->expanded_mode_ = 6;
+        }
+    }
     image.resource_limit_category = header.resource_limit_category;
     // LoadExec applies the setting for the application category only.
     image.apply_app_max_cpu = header.resource_limit_category == 0;
@@ -263,6 +274,23 @@ std::unique_ptr<Loader> Loader::FromExHeader(const ExHeader& header, std::vector
     return loader;
 }
 
+bool Loader::TryExpandedMemory(long available_kb, std::string* reason) {
+    if (mapped_ || !expanded_mode_) {
+        SetError(reason, "no compatible New 3DS layout");
+        return false;
+    }
+    // Allow room for all three regions plus 512 MiB for the rest of the process and OS.
+    // The usual guest memory mapping commits pages on demand, with no second RAM buffer.
+    constexpr long minimum_kb = (kFcramSizeNew3ds >> 10) + 512 * 1024;
+    if (available_kb < minimum_kb) {
+        SetError(reason, available_kb < 0 ? "available host memory unknown" :
+                 fmt::format("only {} MiB available, need {} MiB", available_kb / 1024, minimum_kb / 1024));
+        return false;
+    }
+    image_.memory_mode = expanded_mode_;
+    return true;
+}
+
 bool Loader::Map(GuestMemory& memory, FcramRegions& regions, std::string* error) {
     if (mapped_) {
         SetError(error, "the process is already mapped");
@@ -308,7 +336,7 @@ bool Loader::Map(GuestMemory& memory, FcramRegions& regions, std::string* error)
             }
         }
     }
-    memory.SetLinearHeapArea(image_.linear_heap_area);
+    memory.SetLinearHeapArea(image_.linear_heap_area, regions.TotalSize());
     mapped_ = true;
     code_.clear();
     code_.shrink_to_fit();

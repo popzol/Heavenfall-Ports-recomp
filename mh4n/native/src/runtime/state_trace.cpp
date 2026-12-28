@@ -2,7 +2,7 @@
 // format (tools/native/state_diff.py). A line is written whenever the frame counter changes (the
 // runtime's frame watcher calls us):
 //
-//   # statetrace v1 <date> game=0x<title id> cpu=native new3ds=off
+//   # statetrace v1 <date> game=0x<title id> cpu=native new3ds=on|off
 //   f=<frame> t=<ticks> <name>=0x<hex, two digits per byte of the value's size> | <name>=-
 //
 // The observable file (config/native/observable.txt, parsed by tools/native/state_diff.py too) has
@@ -172,7 +172,7 @@ public:
 
     void WriteHeader() {
         const ProcessImage* image = rt_.Image();
-        file_.Write(detail::TraceHeader("statetrace", image ? image->program_id : 0));
+        file_.Write(detail::TraceHeader("statetrace", image ? image->program_id : 0, rt_.GetKernel().Regions().IsNew3ds()));
     }
 
     void OnFrame(u32 frame, u64 tick) {

@@ -59,6 +59,7 @@ set(memory_sources
     fault.cpp
     fcram_regions.cpp
     guest_memory.cpp
+    process_memory.cpp
 )
 if (WIN32)
     list(APPEND memory_sources host_win32.cpp)

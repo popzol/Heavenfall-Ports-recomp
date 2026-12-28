@@ -57,7 +57,8 @@ public:
 
     void Start() {
         const ProcessImage* image = rt_.Image();
-        const std::string header = HeaderLine(image != nullptr ? image->program_id : 0, rt_.GetOptions().Has("--deterministic"));
+        const std::string header = HeaderLine(image != nullptr ? image->program_id : 0,
+                                              rt_.GetOptions().Has("--deterministic"), rt_.GetKernel().Regions().IsNew3ds());
         std::fprintf(file_, "%s\n%s\n", header.c_str(), ColumnLine());
         before_ = Take();
     }
@@ -227,13 +228,13 @@ const char* ColumnLine() {
            "main_service_us";
 }
 
-std::string HeaderLine(u64 program_id, bool virtual_clock) {
+std::string HeaderLine(u64 program_id, bool virtual_clock, bool new_3ds) {
     const std::time_t now = std::time(nullptr);
     char date[16] = "0000-00-00";
     if (const std::tm* utc = std::gmtime(&now)) {
         std::strftime(date, sizeof(date), "%Y-%m-%d", utc);
     }
-    return fmt::format("# perf v2 {} game=0x{:016x} cpu=native new3ds=off clock={} mode={}", date, program_id,
+    return fmt::format("# perf v2 {} game=0x{:016x} cpu=native new3ds={} clock={} mode={}", date, program_id, new_3ds ? "on" : "off",
                        virtual_clock ? "virtual" : "host", virtual_clock ? "deterministic" : "realtime");
 }
 

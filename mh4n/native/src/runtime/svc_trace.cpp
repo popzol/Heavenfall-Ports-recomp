@@ -1,7 +1,7 @@
 // --trace-svc FILE: every system call in N0-04's format (tools/native/tracefmt.py), written by a
 // `tracing` boot step of the runtime:
 //
-//   # svctrace v1 <date> game=0x<title id> cpu=native new3ds=off
+//   # svctrace v1 <date> game=0x<title id> cpu=native new3ds=on|off
 //   # thread <id> parent=<id> entry=<hex> arg=<hex> stack=<hex> prio=<n> core=<requested>/<resolved>
 //   <thread> <svc> pc=<hex> lr=<hex> <r0> <r1> <r2> <r3> t=<ticks> in4=<r4>,<r5>,<r6> out=<r0>,<r1>,<r2>,<r3>
 //
@@ -33,7 +33,7 @@ public:
 
     void WriteHeader() {
         const ProcessImage* image = rt_.Image();
-        file_.Write(detail::TraceHeader("svctrace", image ? image->program_id : 0));
+        file_.Write(detail::TraceHeader("svctrace", image ? image->program_id : 0, rt_.GetKernel().Regions().IsNew3ds()));
     }
 
     SvcHooks Hooks() {

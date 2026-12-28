@@ -131,7 +131,7 @@ struct ProcessImage {
     s32 main_thread_priority = 0;
     u32 ideal_processor = 0;
     u32 main_thread_fpscr = kMainThreadFpscr;
-    u32 memory_mode = 0;                   // Old 3DS (0, 2, 3, 4, 5); FcramRegions' mode
+    u32 memory_mode = 0;                   // FcramRegions' mode, 6 or 7 with expanded memory
     u32 kernel_version = 0;
     u32 linear_heap_area = kLinearHeapVaddr;  // GuestMemory::SetLinearHeapArea's argument
     FcramRegion memory_region = FcramRegion::Application;  // where the segments are allocated
@@ -188,6 +188,13 @@ public:
 
     const ProcessImage& Image() const { return image_; }
 
+    // The port's 96/178 MiB exheader pair opts into expansion by default.
+    bool PrefersExpandedMemory() const { return expanded_mode_ == 7; }
+
+    // Before Map only. Select the program's New 3DS layout if supported and the host can
+    // spare it. A negative available_kb means the system did not report its free memory.
+    bool TryExpandedMemory(long available_kb, std::string* reason);
+
     // Maps the segments and the stack in Azahar's order (Process::Run), allocating each from
     // FCRAM with FcramRegions::HeapAllocate in the process's memory region so that later
     // allocations land where they do in Azahar, copies the code in (the bss stays zero), and sets
@@ -211,6 +218,7 @@ private:
     std::vector<u8> code_;
     std::vector<Piece> pieces_;  // one per segment of image_.segments, the stack last (no data)
     bool mapped_ = false;
+    u32 expanded_mode_ = 0;
 };
 
 // ---- configuration memory (0x1FF80000) ---------------------------------------------------------

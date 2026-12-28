@@ -51,7 +51,7 @@ struct FillRegs {
     bool Trigger() const {
         return (control & 1) != 0;
     }
-    // Azahar's IsVRAM: not inside the 128 MiB of the Old 3DS FCRAM.
+    // FCRAM can reach 256 MiB with the New 3DS layout.
     bool IsVram() const;
 };
 

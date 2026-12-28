@@ -977,8 +977,10 @@ ApplicationRunningMode AppletManager::GetApplicationRunningMode() {
         return ApplicationRunningMode::NoApplication;
     }
 
-    // APT checks whether the system is a New 3DS and the 804MHz CPU speed is enabled to determine the
-    // result: an Old 3DS is never in the New 3DS mode.
+    if (GetTargetPlatform() == TargetPlatform::New3ds) {
+        return slot_data->registered ? ApplicationRunningMode::New3dsRegistered
+                                     : ApplicationRunningMode::New3dsUnregistered;
+    }
     if (slot_data->registered) {
         return ApplicationRunningMode::Old3dsRegistered;
     }
