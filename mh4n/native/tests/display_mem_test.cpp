@@ -320,7 +320,10 @@ struct ScaledNullGpu final : gpu::Gpu, gpu::ScaledScreens {
     RenderScale scale;
     u32 address = kTopDefault;
     u64 sequence = 1;
+    u64 other_sequence = 0;
+    u64 completed = ~u64{0};
     int reads = 0;
+    int waits = 0;
 
     void Execute(const gpu::GxCommand& command) override { inner.Execute(command); }
     void WriteReg(u32 addr, u32 value) override { inner.WriteReg(addr, value); }
@@ -333,18 +336,27 @@ struct ScaledNullGpu final : gpu::Gpu, gpu::ScaledScreens {
 
     RenderScale ScreenScale() const override { return scale; }
     bool HasScreens() const override { return true; }
-    ScreenRead ReadScaledScreen(u32 paddr, u32 format, u32 stride, u32 rows, std::vector<u8>& rgba, bool,
+    ScreenRead ReadScaledScreen(u32 paddr, u32 format, u32 stride, u32 rows, std::vector<u8>& rgba, bool wait,
                                 u64* seq) override {
-        if (paddr != address) return ScreenRead::None;
+        const u64 picture = ScaledScreenSequence(paddr, format, stride, rows);
+        if (picture == 0) return ScreenRead::None;
+        if (picture > completed) {
+            if (!wait) return ScreenRead::Pending;
+            ++waits;
+            completed = picture;
+        }
         ++reads;
         const u32 bpp = format == 0 ? 4 : format == 1 ? 3 : 2;
         // (the size scaled_screens.h gives: rows across at y, a row's pixels down at x)
         rgba.resize(static_cast<std::size_t>(scale.y.Host(rows)) * scale.x.Host(stride / bpp) * 4);
-        std::fill(rgba.begin(), rgba.end(), static_cast<u8>(sequence));
-        if (seq != nullptr) *seq = sequence;
+        std::fill(rgba.begin(), rgba.end(), static_cast<u8>(picture));
+        if (seq != nullptr) *seq = picture;
         return ScreenRead::Ready;
     }
-    u64 ScaledScreenSequence(u32 paddr, u32, u32, u32) override { return paddr == address ? sequence : 0; }
+    u64 ScaledScreenSequence(u32 paddr, u32, u32, u32) override {
+        if (paddr == 0x1822C800) return other_sequence;  // the null GPU's second top framebuffer
+        return paddr == address ? sequence : 0;
+    }
     void PrepareMemory(u32, u32) override {}
 };
 
@@ -391,6 +403,30 @@ TEST_CASE("display_mem: a picture read back is read once, the VBlanks that show 
     const present::ScreenImage second = f.Top();
     CHECK(f.gpu->reads == 2);
     CHECK((*second.pixels)[0] == 2);
+}
+
+TEST_CASE("display_mem: a pending screen skips older pictures and waits on the eighth VBlank") {
+    for (u64 other : {1u, 3u}) {  // already obsolete, or newer but still pending
+        ScaledFixture f;
+        f.gpu->sequence = f.gpu->completed = 2;
+        const auto first = f.Top().pixels;
+        f.gpu->other_sequence = other;
+        f.gpu->sequence = 4;
+        for (int i = 1; i < 8; ++i) {
+            CHECK(f.Top().pixels == first);
+        }
+        CHECK(f.gpu->reads == 1);
+        CHECK(f.gpu->waits == 0);
+        CHECK((*f.Top().pixels)[0] == 4);
+        CHECK(f.gpu->waits == 1);
+        CHECK(f.gpu->reads == 2);
+        f.gpu->other_sequence = f.gpu->completed = 5;
+        f.gpu->sequence = 6;
+        CHECK((*f.Top().pixels)[0] == 5);
+        // The extra guest pixel may change even when both sequences are equal.
+        CHECK((*f.Top().pixels)[0] == 5);
+        CHECK(f.gpu->reads == 4);
+    }
 }
 
 TEST_CASE("display_mem: a new picture read back waits for the display's next vsync, and reuses a buffer nobody holds") {
