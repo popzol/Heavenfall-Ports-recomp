@@ -642,7 +642,11 @@ struct Rig {
     // textures from the scene. Returns the colour target's pixels.
     std::vector<u8> Render(const Scene& sc) {
         auto state = StateOf(sc);
+        // This fixture uploads every mip level directly. NativeGpu normally sets the key policy at startup.
+        const bool previous_levels = TextureLevels();
+        SetTextureLevels(true);
         const FragmentKey key = MakeKey(*state);
+        SetTextureLevels(previous_levels);
         FragmentBlock block;
         std::memset(&block, 0, sizeof(block));
         UniformDirty dirty;
@@ -1537,7 +1541,12 @@ std::vector<u8> FloatBytes(const std::vector<std::array<float, 4>>& vectors) {
 struct Sim {
     mh4n::gpu_capture::CaptureHost host;
     std::unique_ptr<native::NativeGpu> gpu;
-    Sim() : gpu(native::MakeNativeGpu(host, {})) {}
+    Sim() {
+        // A single draw supplies the pixels under test, including when its pipeline is cold.
+        native::NativeOptions options;
+        options.options = ParseOptions("runner", {"--pipeline-wait"});
+        gpu = native::MakeNativeGpu(host, options);
+    }
 
     void Write(u32 paddr, const std::vector<u8>& bytes) { REQUIRE(host.WriteBoth(paddr, bytes.data(), static_cast<u32>(bytes.size()))); }
     void Submit(const CmdList& list) {
@@ -1648,7 +1657,7 @@ TEST_CASE("native/a_draw_binds_the_texture_its_registers_name_from_guest_memory"
     std::vector<sw::Color> changed = texels;
     for (sw::Color& c : changed) c = {255 - c[0], 255 - c[1], 255 - c[2], c[3]};
     sim.WriteTexture(changed);
-    sim.gpu->FlushRegion(0x14000000, 256);
+    sim.gpu->FlushRegion(0x14000000u + (kTextureBase - kFcram), 256);
     sim.Submit(second);
     const sw::Color want3 = changed[7 * 8 + 6];
     CHECK_MESSAGE(Uniform(sim.ColorBuffer(), {want3[0], want3[1], want3[2], want3[3]}, &why), why);
