@@ -133,7 +133,6 @@ rhi::Result<StreamedBatch> UploadBatch(rhi::Ring& ring, const TriangleBatch& bat
         return rhi::Error{allocation.error()};
     }
     std::memcpy(allocation->data.data(), batch.Data(), static_cast<size_t>(size));
-    ring.GetBuffer()->Flush(allocation->offset, size);
     rhi::Result<void> committed = ring.Commit(size);
     if (!committed.ok()) {
         return rhi::Error{committed.error()};
