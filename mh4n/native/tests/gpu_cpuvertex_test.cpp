@@ -1244,6 +1244,24 @@ TEST_CASE("an Indexed draw: the order and repeats of the indices, the vertex cac
         // five vertices submitted, two shaded (the cache served the other three)
         CHECK(sc.runner.counters().vertices == 5);
         CHECK(sc.runner.counters().vs_invocations == 2);
+
+        // Run the same vertices as a native fan with the highest index of each width.
+        // Both 0xff and 0xffff are ordinary indices on the PICA.
+        const auto expected = sc.runner.output().vertices;
+        const u32 high = u16 ? 0xFFFFu : 0xFFu;
+        for (u32 stride : {8u, 4u}) {
+            const u32 base = kBase + (stride == 8 ? 0 : 0x1000);
+            const u8* pair = sc.host.PhysicalPointer(base + 2 * stride, 2 * stride);
+            REQUIRE(pair != nullptr);
+            REQUIRE(sc.host.WriteBoth(base + (high - 1) * stride, pair, 2 * stride));
+        }
+        sc.st->regs[kRegTopology] = pica::kTopologyFan << 8;
+        sc.Indexed({high, high - 1, high, high - 1, high}, u16);
+        REQUIRE(sc.Run(RunMode::VertexOnly) == RunStatus::Ok);
+        const auto& actual = sc.runner.output().vertices;
+        REQUIRE(actual.size() == expected.size());
+        CHECK(std::memcmp(actual.data(), expected.data(), expected.size() * sizeof(OutputVertex)) == 0);
+        CHECK(sc.runner.counters().vs_invocations == 4);
     }
     Scene sc;
     sc.Indexed({1, 0, 1}, false);
