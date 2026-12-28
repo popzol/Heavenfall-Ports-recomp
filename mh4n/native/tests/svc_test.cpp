@@ -631,6 +631,25 @@ TEST_CASE("ControlMemory linear allocation gives the physical view to the GPU") 
     }) == RunStatus::Idle);
 }
 
+TEST_CASE("mode 7 linear pages beyond 128 MiB reach the GPU without overlapping VRAM") {
+    World w(7, 0x23A);
+    w.memory->SetLinearHeapArea(kNewLinearHeapVaddr, w.Regions().TotalSize());
+    CHECK(w.Run([&] {
+        const u32 start = kNewLinearHeapVaddr + kFcramSize - kPageSize;
+        const u32 end = kNewLinearHeapVaddr + (178u << 20);
+        REQUIRE(w.Svc(0x01, {0x10003, start, 0, 2 * kPageSize, 3})[0] == kOk);
+        CHECK(w.memory->PhysicalPointer(0x27FFF000, 2 * kPageSize) == w.memory->Base() + start);
+        CHECK(w.memory->VirtualToPhysical(start + kPageSize) == 0x28000000u);
+        CHECK(w.memory->PhysicalPointer(0x28000000, 4) == w.memory->Base() + start + kPageSize);
+        REQUIRE(w.Svc(0x01, {0x10003, end - kPageSize, 0, kPageSize, 3})[0] == kOk);
+        CHECK(w.memory->PhysicalPointer(0x2B1FFFFF, 1) == w.memory->Base() + end - 1);
+        CHECK(w.Svc(0x01, {0x10003, end, 0, kPageSize, 3})[0] == kInvalidAddress);
+        CHECK(w.Svc(0x01, {1, start, 0, 2 * kPageSize, 0})[0] == kOk);
+        CHECK(w.memory->PhysicalPointer(0x28000000, 4) == nullptr);
+        CHECK(w.memory->PhysicalPointer(kVramPaddr, 4) == w.memory->Base() + kVramVaddr);
+    }) == RunStatus::Idle);
+}
+
 TEST_CASE("ControlMemory MAP and UNMAP check their arguments, then are refused (flat memory cannot alias)") {
     World w;
     CHECK(w.Run([&] {

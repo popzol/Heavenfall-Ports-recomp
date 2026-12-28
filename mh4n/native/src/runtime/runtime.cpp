@@ -428,11 +428,13 @@ int Runtime::Run(const Options& options) {
     if (is_folder) {
         game_folder_ = program_path_;
     }
-    if (options_.Has("--expanded-memory")) {
+    if (!options_.Has("--standard-memory") &&
+        (loader_->PrefersExpandedMemory() || options_.Has("--expanded-memory"))) {
         std::string reason;
         const long available = AvailableMemoryKb(true);
         if (loader_->TryExpandedMemory(available, &reason)) {
-            MH4N_LOG(Info, kLog, "expanded memory: New 3DS, 124 MiB for the game ({} MiB available)", available / 1024);
+            MH4N_LOG(Info, kLog, "expanded memory: New 3DS, {} MiB for the game ({} MiB available)",
+                     loader_->Image().memory_mode == 7 ? 178 : 124, available / 1024);
         } else {
             MH4N_LOG(Warning, kLog, "expanded memory unavailable: {}, keeping memory mode {}",
                      reason, loader_->Image().memory_mode);

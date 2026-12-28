@@ -10,7 +10,8 @@
 //               LowEnd = off|on|toaster (the preset's choice, as the panel last set it), FpsCounter = on|off,
 //               Shadows = on|off (at once: app_live.h), AdrenoFix = auto|off (first_run.h adreno_fix_applies; next start),
 //               FastTopScreen = on|off (off as it comes; at once: shared_screens.h shared_screens_set_fast_top)
-//   [System]    ExpandedMemory = on|off (request the game's 124 MiB profile at the next start, off by default)
+//   [System]    ExpandedMemory = auto|on|off (Auto uses 178 MiB on compatible builds, On also enables 124 MiB
+//               on older releases, Off keeps the Old 3DS layout. Applied at startup.)
 //   [Audio]     Volume = 0..100, Reverb = on|off (at once: app_live.h)
 //   [Display]   Layout = overlay|stacked|side, Corner = bottom-right|bottom-left|top-right|top-left,
 //               Size = 20..60 (% of the window's height), Opacity = 30..100, TouchScreen = shown|hidden
@@ -51,6 +52,9 @@ std::string app_setting(const char* section, const char* key, const std::string&
 int app_setting_int(const char* section, const char* key, int fallback);
 // on / 1 / true / yes / shown -> true; off / 0 / false / no / hidden -> false; anything else: `fallback`.
 bool app_setting_bool(const char* section, const char* key, bool fallback);
+int app_memory_mode();  // 0 Auto, 1 On, 2 Off
+// The memory switch for the native runner, or nullptr for automatic selection.
+const char* app_memory_option();
 
 // Sets a value in memory (app_settings_save writes it): under its section, where it was, else at the section's end.
 void app_setting_set(const char* section, const char* key, const std::string& value);

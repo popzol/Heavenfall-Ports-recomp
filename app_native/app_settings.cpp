@@ -195,6 +195,16 @@ int app_setting_int(const char* section, const char* key, int fallback) {
     return v.empty() || end == v.c_str() ? fallback : static_cast<int>(n);
 }
 
+int app_memory_mode() {
+    const std::string mode = app_setting("System", "ExpandedMemory", "auto");
+    return same(mode, "on") ? 1 : same(mode, "off") ? 2 : 0;
+}
+
+const char* app_memory_option() {
+    const int mode = app_memory_mode();
+    return mode == 1 ? "--expanded-memory" : mode == 2 ? "--standard-memory" : nullptr;
+}
+
 bool app_setting_bool(const char* section, const char* key, bool fallback) {
     const std::string v = app_setting(section, key);
     for (const char* on : {"on", "1", "true", "yes", "shown"})

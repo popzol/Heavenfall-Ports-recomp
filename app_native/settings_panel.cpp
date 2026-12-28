@@ -254,7 +254,7 @@ struct Draft {
     // mh4u-app.ini (app_settings.h)
     int scale = kRenderScaleDefault, volume = 100;  // scale: the 3D resolution, % of the phone's (0: the 3DS's)
     int low_end = LOW_END_OFF;
-    bool expanded_memory = false;
+    int expanded_memory = 0;  // Auto, On, Off
     // [Colour] (colour_filter.h, Graphics & Audio > Colour): every one 0, the screens as the game draws them
     int hue = 0, temperature = 0, tint = 0, brightness = 0, contrast = 0, saturation = 0, gamma = 0;
     int vignette = 0;  // (v11, B6: [Colour] Vignette 0..100, vignette.h; not in the colour presets)
@@ -1119,7 +1119,7 @@ Draft load() {
     d.scale_fit = app_render_scale_fit();
     d.dither = game_option_get("dither", !render_scale_used(d.scale, d.scale_fit, d.adreno_fix).IsOne() ? "off" : "on");  // (android_main.cpp)
     d.low_end = app_low_end_level(app_setting("Graphics", "LowEnd", "off"));
-    d.expanded_memory = app_setting_bool("System", "ExpandedMemory", false);
+    d.expanded_memory = app_memory_mode();
     d.stats = app_setting_bool("Graphics", "FpsCounter", false);
     {
         const std::string size = app_setting("Graphics", "FpsCounterSize", "medium");
@@ -1392,7 +1392,7 @@ bool save() {
     if (d.scale_fit != o.scale_fit) app_setting_set("Graphics", "RenderScaleFit", d.scale_fit ? "on" : "off");
     app_setting_set("Graphics", "LowEnd", LOW_END_KEYS[std::clamp(d.low_end, 0, 3)]);
     if (d.expanded_memory != o.expanded_memory)
-        app_setting_set("System", "ExpandedMemory", d.expanded_memory ? "on" : "off");
+        app_setting_set("System", "ExpandedMemory", d.expanded_memory == 1 ? "on" : d.expanded_memory == 2 ? "off" : "auto");
     app_setting_set("Graphics", "FpsCounter", d.stats ? "on" : "off");
     if (d.stats_size != o.stats_size)
         app_setting_set("Graphics", "FpsCounterSize", d.stats_size == 1 ? "small" : d.stats_size == 2 ? "large" : "medium");
@@ -5294,12 +5294,14 @@ void rows_system_10(std::vector<Row>& r) {
 void reset_system_10() { s.draft.language = defaults().language; }
 MENU_ENTRY("system", 10, rows_system_10, reset_system_10);
 void game_memory_row(std::vector<Row>& r) {
-    add_bool(r, "game.memory", en_es("Expanded game memory", "Memoria ampliada del juego"), &s.draft.expanded_memory);
+    add_choice(r, "game.memory", en_es("Expanded game memory", "Memoria ampliada del juego"), s.draft.expanded_memory,
+               {tr("Auto"), tr("On"), tr("Off")}, [](int v) { s.draft.expanded_memory = v; }, "ExpandedMemory");
     r.back().cold = true;
-    r.back().help = en_es("After a restart the game can use 124 MiB of RAM, as on a New 3DS. If the game lacks this "
-                          "mode or less than 768 MiB is available, it keeps its usual memory limit.",
-                          "Al reiniciar, el juego puede usar 124 MiB de RAM, como en una New 3DS. Si el juego no admite "
-                          "este modo o hay menos de 768 MiB disponibles, conserva el límite habitual.");
+    r.back().help = en_es("Auto gives compatible games 178 MiB of RAM. On also allows 124 MiB on older builds. "
+                          "Off keeps the original limit. Expansion needs 768 MiB available at startup.",
+                          "Auto permite usar 178 MiB de RAM en versiones compatibles. Activado también permite 124 MiB "
+                          "en versiones anteriores. Desactivado conserva el límite original. La ampliación necesita "
+                          "768 MiB disponibles al arrancar.");
 }
 void reset_game_memory() { s.draft.expanded_memory = defaults().expanded_memory; }
 MENU_ENTRY("system", 45, game_memory_row, reset_game_memory);

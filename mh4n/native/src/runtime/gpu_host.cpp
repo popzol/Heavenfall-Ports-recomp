@@ -17,8 +17,10 @@ u8* RuntimeGpuHost::PhysicalPointer(u32 paddr, u32 size) {
     if (paddr == kDspRamPaddr + kDspRamSize) {
         return base + kDspRamVaddr + kDspRamSize;
     }
-    if (paddr == kFcramPaddr + kFcramSize && memory_.LinearHeapArea() != 0) {
-        return base + memory_.LinearHeapArea() + kFcramSize;
+    const u32 area = memory_.LinearHeapArea();
+    const u32 bytes = area == kNewLinearHeapVaddr ? kernel_.Regions().TotalSize() : kFcramSize;
+    if (area != 0 && paddr == kFcramPaddr + bytes) {
+        return base + area + bytes;
     }
     return nullptr;
 }

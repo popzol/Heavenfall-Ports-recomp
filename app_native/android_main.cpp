@@ -1123,7 +1123,7 @@ int main(int argc, char* argv[]) {
         }
         args.push_back("--render-thread");
         args.push_back(render_thread);
-        if (app_setting_bool("System", "ExpandedMemory", false)) args.push_back("--expanded-memory");
+        if (const char* memory = app_memory_option()) args.push_back(memory);
         // PowerVR's shader compiler crashes building the ubershader (libusc.so, a GE8300): no background builds there, a
         // missing pipeline is built when it is first drawn (tested with --no-ubershader on a Mali: the same picture)
         // (its compiler also crashed building the saved list on a worker while the renderer built its own: so 0.1.6 to

@@ -434,9 +434,11 @@ void GuestMemory::HostUnmap(u32 lo, u32 hi) {
 
 // ---- the physical view --------------------------------------------------------------------------
 
-void GuestMemory::SetLinearHeapArea(u32 vaddr) {
+void GuestMemory::SetLinearHeapArea(u32 vaddr, u32 fcram_size) {
     std::lock_guard lock(mutex_);
     linear_heap_area_ = vaddr;
+    linear_heap_size_ = vaddr == kNewLinearHeapVaddr && fcram_size == kFcramSizeNew3ds
+                            ? kFcramSizeNew3ds : kFcramSize;
 }
 
 u32 GuestMemory::LinearHeapArea() const {
@@ -453,7 +455,7 @@ u8* GuestMemory::PhysicalPointer(u32 paddr, u32 size) const {
         vaddr = static_cast<u64>(kVramVaddr) + (paddr - kVramPaddr);
     } else if (paddr >= kDspRamPaddr && end <= static_cast<u64>(kDspRamPaddr) + kDspRamSize) {
         vaddr = static_cast<u64>(kDspRamVaddr) + (paddr - kDspRamPaddr);
-    } else if (paddr >= kFcramPaddr && end <= static_cast<u64>(kFcramPaddr) + kFcramSize) {
+    } else if (paddr >= kFcramPaddr && end <= static_cast<u64>(kFcramPaddr) + linear_heap_size_) {
         if (linear_heap_area_ == 0) {
             return nullptr; // the loader has not set the linear heap yet
         }

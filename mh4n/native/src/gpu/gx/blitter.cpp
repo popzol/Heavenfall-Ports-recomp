@@ -22,9 +22,10 @@ namespace {
 
 constexpr const char* kLog = "GxEngine";
 
-// Azahar's Memory::FCRAM_PADDR and FCRAM_PADDR_END (the Old 3DS size, also on the New 3DS).
+// Mode 7 can place transfers in the upper half of FCRAM. These bounds select the
+// transfer timing. The host checks the actual mapped byte range independently.
 constexpr u32 kFcramPaddr = 0x20000000;
-constexpr u32 kFcramPaddrEnd = kFcramPaddr + 0x08000000;
+constexpr u32 kFcramPaddrEnd = kFcramPaddr + 0x10000000;
 
 constexpr u32 AlignDown(u32 value, u32 size) {
     return value - value % size;

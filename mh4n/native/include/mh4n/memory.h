@@ -299,9 +299,9 @@ public:
     // ---- the physical view (the GPU and the DSP) ----
     // The guest address where FCRAM starts: kLinearHeapVaddr or kNewLinearHeapVaddr by the kernel
     // version (the loader sets it, N1-03). Until it is set, FCRAM has no physical view.
-    void SetLinearHeapArea(u32 vaddr);
+    void SetLinearHeapArea(u32 vaddr, u32 fcram_size = kFcramSize);
     u32 LinearHeapArea() const;
-    // Host pointer for a physical range inside one of: FCRAM [0x20000000, 0x28000000) through
+    // Host pointer for a physical range inside one of: FCRAM (128 or 256 MiB at 0x20000000) through
     // the linear heap (vaddr = paddr - 0x20000000 + the linear heap area), VRAM
     // [0x18000000, 0x18600000) at kVramVaddr, DSP RAM [0x1FF00000, 0x1FF80000). nullptr when
     // the range leaves its area or, for FCRAM, is not completely mapped. size 0 checks the byte
@@ -367,6 +367,7 @@ private:
     BlockMap blocks_;
     std::atomic<u64> map_changes_{0};
     u32 linear_heap_area_ = 0;
+    u32 linear_heap_size_ = kFcramSize;
 };
 
 // ---- the FCRAM allocator (Azahar's MemoryRegionInfo) -------------------------------------------
