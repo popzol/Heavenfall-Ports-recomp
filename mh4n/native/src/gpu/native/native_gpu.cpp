@@ -7081,7 +7081,6 @@ private:
         bool hold = false;          // a CPU-path draw held back for the next ones to join (JoinHeldCpuDraw)
         vertex::LoadedDraw& loaded = loaded_scratch_;  // its storage kept from draw to draw
         shader::VertexShaderConfig vs_config;
-        u64 vs_hash = 0;  // vs_config.Hash(), once a draw
         bool pull_draw = false;  // the lighting fix-up in the vertex stage, which reads its own vertices (PullRange)
         if (!use_cpu) {
             // (the vertices are copied once, into the ring, below; a draw that may take the fix-up in the vertex stage keeps
@@ -7106,7 +7105,7 @@ private:
                                                                 FixupGeneratorRegistry::Global().Has()) == FixupDecision::Applied;
             vs_config = shader::MakeVertexShaderConfig(state, &loaded, options);
             vs_config.ps1 = ps1_geometry && !vs_config.geometry_stage;  // (its own program id only when set)
-            vs_hash = vs_config.Hash();
+            const u64 vs_hash = vs_config.Hash();
             // The program is translated with its pipeline (PipelineBuilder::Build; under N2-16's provider on a worker). Azahar
             // falls back to the software path when AccelerateDrawBatch fails (a program that does not translate): Failed. A
             // pipeline still being built: the CPU path and the ubershader meanwhile (design 4.5, fallback (ii)).
@@ -7117,9 +7116,14 @@ private:
                 last_vs_source_ = vs_hash;
             }
             const bool big = BigDraw(draw, geometry, width, height, draw_scale);
-            const PipelineReadiness readiness = PrepareAccelerated(key, needs, ff, loaded, vs_hash, color_address != 0,
-                                                                   depth_address != 0 && wants_depth, depth_format, pull_draw,
-                                                                   big);
+            // The pipeline probe and the draw use the same vertex input. A pull shader reads its own vertices.
+            desc.vertex.kind = VertexStageKind::Translated;
+            desc.vertex.program = vs_hash;
+            if (!pull_draw) desc.vertex.input = MakeVertexInput(loaded);
+            desc.topology = pull_draw ? rhi::Topology::TriangleList : ToRhiTopology(loaded.topology);
+            const PipelineReadiness readiness =
+                PrepareAccelerated(key, needs, ff, desc.vertex, desc.topology, color_address != 0,
+                                   depth_address != 0 && wants_depth, depth_format, pull_draw, big);
             if (readiness == PipelineReadiness::Pending) {
                 // (neither its pipeline nor the fallback is built yet: left out this time, before any vertex work; the
                 // provider's workers build them)
@@ -7146,7 +7150,6 @@ private:
         const rhi::Buffer* index_buffer = nullptr;
         u64 index_offset = 0;
         rhi::IndexType index_type = rhi::IndexType::U16;
-        rhi::Topology topology = rhi::Topology::TriangleList;
 
         if (use_cpu && ahead_cpu_ != nullptr && ahead_cpu_->ran && !cpu_fallback) {
             // (render2) run on the decoding thread already: its outcome and triangles (pica_front.h)
@@ -7204,10 +7207,8 @@ private:
                 count = streamed->vertex_count;
             }
             vertex_bytes_in_recording_ += batch_.VertexCount() * cpuvertex::kHardwareVertexStride;
-            desc.vertex.kind = VertexStageKind::Trivial;
-            desc.vertex.program = 0;
-            static const rhi::VertexLayout layout = cpuvertex::MakeBatchVertexLayout();  // (the same for every CPU-path draw)
-            desc.vertex.input = InputKeyOf(layout);
+            desc.vertex = CpuBatchStage();
+            desc.topology = rhi::Topology::TriangleList;
             desc.fallback_only = cpu_fallback;
         } else {
             NoteRunner(draw);
@@ -7314,10 +7315,6 @@ private:
             vertex_bytes_in_recording_ += bytes;
             count = loaded.count;
             base_vertex = loaded.base_vertex;
-            topology = ToRhiTopology(loaded.topology);
-            desc.vertex.kind = VertexStageKind::Translated;
-            desc.vertex.program = vs_hash;
-            desc.vertex.input = MakeVertexInput(loaded);
             if (pull_draw) {
                 // the draw: an indexed list with no vertex input (its block and RecordFixupPasses' records and tables are
                 // in `bytes` already)
@@ -7344,8 +7341,6 @@ private:
                 index_type = rhi::IndexType::U32;
                 count = corners;
                 base_vertex = 0;
-                topology = rhi::Topology::TriangleList;
-                desc.vertex.input = VertexInputKey{};
                 ++frame_.pull_draws;
                 frame_.pull_vertices += count;
             }
@@ -7456,7 +7451,6 @@ private:
             desc.needs.fixup_gs = false;  // done in the vertex stage
         }
         desc.state = ff;
-        desc.topology = use_cpu ? rhi::Topology::TriangleList : topology;
         desc.color_format = color != nullptr && !shadow_write ? rhi::Format::Rgba8Unorm : rhi::Format::Undefined;
         desc.depth_format = depth != nullptr ? DepthImageFormat(depth_format) : rhi::Format::Undefined;
         desc.target.color = color != nullptr && !shadow_write ? color->image.get() : nullptr;
@@ -8331,12 +8325,17 @@ private:
         }
     }
 
+    static const VertexStageKey& CpuBatchStage() {
+        static const VertexStageKey stage{VertexStageKind::Trivial, 0, InputKeyOf(cpuvertex::MakeBatchVertexLayout())};
+        return stage;
+    }
+
     // N2-16 (design 4.5, fallback (ii)): PipelineProvider::Prepare for an accelerated draw, with the key of its own pipeline
     // and of the fallback it takes on the CPU path (the trivial vertex stage's ubershader pipeline), both with the targets the
     // draw is going to have (the draw path below makes the same adjustments once it has them).
     PipelineReadiness PrepareAccelerated(const fragment::FragmentKey& key, const fragment::Needs& needs, rhi::FixedFunctionState ff,
-                                         const vertex::LoadedDraw& loaded, u64 program, bool color, bool depth, u32 depth_format,
-                                         bool pull, bool big) {
+                                         const VertexStageKey& vertex, rhi::Topology topology, bool color, bool depth,
+                                         u32 depth_format, bool pull, bool big) {
         if (!depth) {
             ff.depth_test = ff.depth_write = ff.stencil_test = false;
         }
@@ -8345,23 +8344,20 @@ private:
             ff.logic_op_enabled = false;
         }
         DrawDesc probe;
-        probe.vertex.kind = VertexStageKind::Translated;
-        probe.vertex.program = program;
-        probe.vertex.input = pull ? VertexInputKey{} : MakeVertexInput(loaded);
+        probe.vertex = vertex;
         probe.fragment = &key;
         probe.needs = needs;
         probe.needs.fixup_gs = needs.fixup_gs && !pull;
         probe.state = ff;
-        probe.topology = pull ? rhi::Topology::TriangleList : ToRhiTopology(loaded.topology);
+        probe.topology = topology;
         probe.color_format = color ? rhi::Format::Rgba8Unorm : rhi::Format::Undefined;
         probe.depth_format = depth ? DepthImageFormat(depth_format) : rhi::Format::Undefined;
         const PipelineKey own = composer_->KeyOf(probe);
-        static const VertexInputKey batch_input = InputKeyOf(cpuvertex::MakeBatchVertexLayout());
         PipelineKey fallback;
         bool have_fallback = false;
         const auto fallback_key = [&]() -> const PipelineKey& {
             if (!have_fallback) {
-                probe.vertex = VertexStageKey{VertexStageKind::Trivial, 0, batch_input};
+                probe.vertex = CpuBatchStage();
                 probe.topology = rhi::Topology::TriangleList;
                 probe.fallback_only = true;
                 fallback = composer_->KeyOf(probe);
@@ -8407,6 +8403,7 @@ private:
         }
         // the quaternion pass (vertex_shader.h, `pull_fixup`): both pipelines, or the CPU path meanwhile; the last one found
         // ready is kept with its program (a pipeline never leaves the provider), for the draws of that program that follow
+        const u64 program = vertex.program;
         if (quaternion_program_ != program || quaternion_pipeline_ == nullptr) {
             PipelineKey quaternion_key;
             quaternion_key.vertex.kind = VertexStageKind::QuaternionPass;
