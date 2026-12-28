@@ -5249,6 +5249,7 @@ private:
         }
         if (frame % 600 == 0) {
             texture_cache_->Sweep(36000, 600);
+            if (decoder_) decoder_->Sweep();
         }
         Ps1Housekeeping(frame);
         if (const int low = g_memory_low.load(std::memory_order_relaxed); low != memory_low_taken_) {
@@ -5541,19 +5542,25 @@ private:
         for (size_t i = 0; i < faces.size() && levels > 1; ++i) {
             for (u32 n = 1; n < levels; ++n) level_keys.push_back(MipLevelKey(key.faces[i], n));
         }
-        if (texture_budget_us_ > 0) {
+        if (texture_budget_us_ > 0 && (decoder_ || texture_spent_us_ >= texture_budget_us_)) {
             // past the budget a texture never decoded before is decoded on AsyncDecoder's threads (mipmaps: its levels too)
-            if (decoder_ == nullptr) {
-                decoder_ = std::make_unique<texture::AsyncDecoder>();
-            }
             for (size_t j = 0; j < faces.size() + level_keys.size(); ++j) {
                 const texture::CacheKey& k = j < faces.size() ? key.faces[j] : level_keys[j - faces.size()];
                 if (texture_cache_->Has(k)) {
                     continue;
                 }
-                if (std::optional<texture::AsyncDecoder::Result> done = decoder_->Take(k)) {
+                if (!decoder_) {
+                    if (TextureFrame() < decoder_retry_frame_) break;
+                    decoder_ = texture::AsyncDecoder::TryCreate();
+                    if (!decoder_) {
+                        decoder_retry_frame_ = TextureFrame() + 120;
+                        break;  // no jobs in flight: Get below handles all levels on this thread
+                    }
+                }
+                bool pending;
+                if (auto done = decoder_->Take(k, pending)) {
                     texture_cache_->Insert(k, done->hash, std::move(done->rgba8));  // (else Get decodes it below)
-                } else if (decoder_->Pending(k)) {
+                } else if (pending) {
                     texture_pending_ = true;
                 } else if (texture_spent_us_ >= texture_budget_us_) {
                     const std::size_t bytes = texture::EncodedBytes(k.format, k.width, k.height);
@@ -9208,6 +9215,7 @@ private:
     std::chrono::steady_clock::time_point adapt_since_ = std::chrono::steady_clock::now();
     std::shared_ptr<std::atomic<bool>> reserving_ = std::make_shared<std::atomic<bool>>(false);
     std::unique_ptr<texture::AsyncDecoder> decoder_;
+    u64 decoder_retry_frame_ = 0;
     std::unique_ptr<fragment::sampling::SamplerCache> samplers_;
     std::map<TexImageKey, TexImage> texture_images_;
     // (render2) the last images TextureImage found, kept while none has been erased since (tex_image_gen_): every texture
