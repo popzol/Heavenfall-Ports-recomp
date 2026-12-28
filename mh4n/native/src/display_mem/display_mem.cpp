@@ -555,7 +555,11 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildScaledScreen(u32 screen)
         // (8: a phone's GPU often finishes a frame 3 to 5 VBlanks after the game made it; a wait there stops the
         // renderer, and the game behind it, every few frames: a Moto g06 showed one frame in five at 110-170 ms.)
         constexpr u64 kMaxRepeats = 8;
-        if (other != 0 && other != address &&
+        const bool has_other = other != 0 && other != address;
+        // Skip a whole readback we would discard. A known sequence does not imply readiness, and an equal
+        // picture can still pick up the display's extra pixel from guest memory.
+        const u64 known = has_other && last_fits ? scaled_->ScaledScreenSequence(other, format, stride, rows) : 0;
+        if (has_other && (known == 0 || known >= last.sequence) &&
             scaled_->ReadScaledScreen(other, format, stride, rows, *pixels, /*wait=*/false, &sequence) == Read::Ready &&
             (!last_fits || sequence >= last.sequence)) {
             read = Read::Ready;
