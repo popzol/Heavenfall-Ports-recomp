@@ -1747,6 +1747,7 @@ int main(int argc, char* argv[]) {
         if (!scale.IsOne() && !ReadKeyValues(user + "/mh4u.ini").count("dither")) SetEnv("MH4U_DITHER", "0");
         args.push_back("--render-thread");
         args.push_back(render_thread);
+        if (app_setting_bool("System", "ExpandedMemory", false)) args.push_back("--expanded-memory");
         {
             std::istringstream extra(Env("MH4U_ARGS"));
             std::string a;

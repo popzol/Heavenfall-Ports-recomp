@@ -129,8 +129,10 @@ Result SharedMemory::Map(Process& target, u32 address, MemoryPermission permissi
     for (const Piece& piece : pieces_) {
         const Result result = memory.Map(cursor, piece.size, ToMemPerm(permissions),
                                          MemState::Shared, kFcramPaddr + piece.offset);
-        MH4N_ASSERT(IsSuccess(result), "shared memory: mapping 0x{:08X} failed with 0x{:08X}",
-                    cursor, result);
+        if (IsError(result)) {
+            if (cursor != target_address) memory.Unmap(target_address, cursor - target_address);
+            return result;
+        }
         cursor += piece.size;
     }
     // The guest range becomes the home of the contents.

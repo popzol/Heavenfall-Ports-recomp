@@ -8,7 +8,7 @@
 // --trace-ipc FILE and --trace-ipc-full (N1-10): every IPC request with its reply, in the format of
 // N0-21 (tools/compare_ipc_traces.py, tools/native/tracefmt.py):
 //
-//   # ipctrace v1 <date> game=0x<title id> cpu=native new3ds=off
+//   # ipctrace v1 <date> game=0x<title id> cpu=native new3ds=on|off
 //   # thread <id> parent=<id> entry=<hex> arg=<hex> stack=<hex> prio=<n> core=<requested>/<resolved>
 //   <thread> seq=<n> session=<name> cmd=<header> in=<words> desc=<descriptors> out=<words>
 //            outdesc=<descriptors> t=<ticks> [data=<index>:<hex>]...
@@ -161,8 +161,8 @@ public:
         if (const std::tm* utc = std::gmtime(&now)) {
             std::strftime(date, sizeof(date), "%Y-%m-%d", utc);
         }
-        Write(fmt::format("# ipctrace v1 {} game=0x{:016x} cpu=native new3ds=off\n", date,
-                          image != nullptr ? image->program_id : 0));
+        Write(fmt::format("# ipctrace v1 {} game=0x{:016x} cpu=native new3ds={}\n", date,
+                          image != nullptr ? image->program_id : 0, rt_.GetKernel().Regions().IsNew3ds() ? "on" : "off"));
     }
 
     SvcHooks Hooks() {

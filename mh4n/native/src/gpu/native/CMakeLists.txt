@@ -31,7 +31,6 @@ mh4n_module(
         native_gpu.cpp
         pica_front.cpp
         pipeline_builder.cpp
-        process_memory.cpp
         provider_select.cpp
         vertex_input.cpp
     DEPENDS

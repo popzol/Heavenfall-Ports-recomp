@@ -37,5 +37,7 @@ MH4N_OPTION("runner", "--init-time", "SECONDS[.FRACTION]",
             "ends the run with status 2 (default 1767268800, 2026-01-01 12:00 UTC: the game seeds its "
             "random numbers from the clock)");
 MH4N_OPTION("runner", "--gpu", "NAME", "the GPU (default null)");
+MH4N_OPTION("runner", "--expanded-memory", "",
+            "use the game's New 3DS memory layout (124 MiB for the application) when available");
 MH4N_OPTION("runner", "--input-source", "NAME", "where the buttons, the circle pad and the touch screen come from (default script)");
 MH4N_OPTION("runner", "--audio", "NAME", "where the DSP's output goes (default null)");

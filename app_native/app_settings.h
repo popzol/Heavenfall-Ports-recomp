@@ -10,6 +10,7 @@
 //               LowEnd = off|on|toaster (the preset's choice, as the panel last set it), FpsCounter = on|off,
 //               Shadows = on|off (at once: app_live.h), AdrenoFix = auto|off (first_run.h adreno_fix_applies; next start),
 //               FastTopScreen = on|off (off as it comes; at once: shared_screens.h shared_screens_set_fast_top)
+//   [System]    ExpandedMemory = on|off (request the game's 124 MiB profile at the next start, off by default)
 //   [Audio]     Volume = 0..100, Reverb = on|off (at once: app_live.h)
 //   [Display]   Layout = overlay|stacked|side, Corner = bottom-right|bottom-left|top-right|top-left,
 //               Size = 20..60 (% of the window's height), Opacity = 30..100, TouchScreen = shown|hidden

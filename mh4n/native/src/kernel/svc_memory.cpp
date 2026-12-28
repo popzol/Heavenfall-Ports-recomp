@@ -176,7 +176,16 @@ Result SvcTable::Impl::HeapAllocate(u32* out_addr, u32 target, u32 size, MemPerm
                  piece.offset, piece.offset + piece.size);
         const Result mapped = memory.Map(vaddr, piece.size, perm, MemState::Private,
                                          static_cast<u64>(kFcramPaddr) + piece.offset);
-        MH4N_ASSERT(IsSuccess(mapped), "mapping the heap at 0x{:08X} failed: 0x{:08X}", vaddr, mapped);
+        if (IsError(mapped)) {
+            if (vaddr != target) {
+                memory.Unmap(target, vaddr - target);
+                heap_runs.erase(heap_runs.lower_bound(target), heap_runs.lower_bound(vaddr));
+            }
+            for (const FcramRange& reserved : pieces) {
+                kernel.Regions().Free(process.memory_region, reserved.offset, reserved.size);
+            }
+            return mapped;
+        }
         heap_runs[vaddr] = HeapRun{piece.size, piece.offset};
         vaddr += piece.size;
     }

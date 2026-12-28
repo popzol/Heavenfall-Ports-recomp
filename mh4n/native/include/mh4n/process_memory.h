@@ -1,11 +1,11 @@
-// The process's and the system's memory, for the renderer's memory line and its texture budget (4u-native: a long session
+// The process's and the system's memory, for guest RAM at boot and the renderer's texture budget (4u-native: a long session
 // on a 3-4 GB phone). The app's own [mem] line (app_native/perf_hint.c, on a thread of its own) counts the map entries:
 // reading /proc/self/maps takes the process's memory map lock, so it is not done here, on the renderer thread.
 #pragma once
 
 #include "mh4n/types.h"
 
-namespace mh4n::gpu::native {
+namespace mh4n {
 
 struct ProcessMemory {
     long resident_kb = -1;      // resident (Windows: the working set)
@@ -16,8 +16,9 @@ struct ProcessMemory {
 
 ProcessMemory ReadProcessMemory();
 // The system's available memory in KB (-1 when unknown); cheap enough every few seconds.
-long AvailableMemoryKb();
+// On Windows check_commit also caps this at the process's remaining commit allowance.
+long AvailableMemoryKb(bool check_commit = false);
 // The device's memory in MB (0 when unknown).
 u64 DeviceMemoryMb();
 
-}  // namespace mh4n::gpu::native
+}  // namespace mh4n

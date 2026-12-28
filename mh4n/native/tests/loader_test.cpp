@@ -335,6 +335,36 @@ TEST_CASE("a game folder: the memory mode follows the system mode") {
     }
 }
 
+TEST_CASE("expanded memory requires host headroom and the game's 124 MiB profile") {
+    const ExhParams p;
+    ExHeader h;
+    const auto bytes = MakeExheader(p);
+    REQUIRE(ParseExHeader(bytes.data(), bytes.size(), &h, nullptr));
+    std::string error;
+    struct Case { u32 profile; long available_kb; bool expanded; };
+    const Case cases[] = {{1, -1, false}, {1, 768 * 1024 - 1, false}, {1, 768 * 1024, true},
+                          {0, 4096 * 1024, false}, {2, 4096 * 1024, false}};
+    for (const auto& [profile, available_kb, expanded] : cases) {
+        CAPTURE(profile);
+        CAPTURE(available_kb);
+        h.n3ds_mode = profile;
+        auto loader = Loader::FromExHeader(h, MakeCode(p), "x", &error);
+        REQUIRE_MESSAGE(loader, error);
+        CHECK(loader->Image().memory_mode == 2);
+        CHECK(loader->TryExpandedMemory(available_kb, &error) == expanded);
+        auto memory = NewMemory();
+        FcramRegions regions(loader->Image().memory_mode);
+        REQUIRE_MESSAGE(loader->Map(*memory, regions, &error), error);
+        SystemPages pages;
+        REQUIRE(IsSuccess(pages.Map(*memory, regions)));
+        const u32 size = (expanded ? 124u : 96u) << 20;
+        CHECK(regions.Size(FcramRegion::Application) == size);
+        CHECK(memory->Read<u32>(kConfigMemoryVaddr + config_mem::kAppMemAlloc) == size);
+        CHECK(memory->Read<u32>(kConfigMemoryVaddr + config_mem::kAppMemType) == (expanded ? 6u : 2u));
+        CHECK_FALSE(loader->TryExpandedMemory(4096L * 1024, &error));
+    }
+}
+
 TEST_CASE("a game folder: what the loader refuses") {
     const ExhParams p;
     ExHeader h;

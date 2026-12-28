@@ -2,7 +2,7 @@
 // counters the scheduler keeps anyway (N1-06 and N1-32, SchedulerCounters); this log adds nothing to the
 // hot path.
 //
-//   # perf v2 <date> game=0x<title id> cpu=native new3ds=off clock=<host|virtual> mode=<realtime|deterministic>
+//   # perf v2 <date> game=0x<title id> cpu=native new3ds=on|off clock=<host|virtual> mode=<realtime|deterministic>
 //   frame,present_us,main_us,guest_us,svc_us,service_us,idle_us,switches,preempts,main_svc_us,main_service_us
 //   12,8333.511,2210.004,2890.113,640.220,95.300,4210.000,31,2,402.118,61.250
 //   ...
@@ -75,7 +75,7 @@ Totals Snapshot(const SchedulerCounters& counters, u32 main_thread_id, u64 now_n
 // The column line, without a newline.
 const char* ColumnLine();
 // `# perf v2 ...` line, without a newline.
-std::string HeaderLine(u64 program_id, bool virtual_clock);
+std::string HeaderLine(u64 program_id, bool virtual_clock, bool new_3ds = false);
 // The row of `frame`: what happened between `before` and `now`. No newline.
 std::string FormatRow(u32 frame, const Totals& before, const Totals& now);
 

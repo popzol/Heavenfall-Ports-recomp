@@ -11,6 +11,7 @@
 #include "mh4n/assert.h"
 #include "mh4n/crc32.h"
 #include "mh4n/log.h"
+#include "mh4n/process_memory.h"
 #include "timer_resolution.h"
 
 #if defined(MH4N_HAVE_SCHEDULE)
@@ -426,6 +427,16 @@ int Runtime::Run(const Options& options) {
     }
     if (is_folder) {
         game_folder_ = program_path_;
+    }
+    if (options_.Has("--expanded-memory")) {
+        std::string reason;
+        const long available = AvailableMemoryKb(true);
+        if (loader_->TryExpandedMemory(available, &reason)) {
+            MH4N_LOG(Info, kLog, "expanded memory: New 3DS, 124 MiB for the game ({} MiB available)", available / 1024);
+        } else {
+            MH4N_LOG(Warning, kLog, "expanded memory unavailable: {}, keeping memory mode {}",
+                     reason, loader_->Image().memory_mode);
+        }
     }
     const ProcessImage& image = loader_->Image();
 

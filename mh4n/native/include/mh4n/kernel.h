@@ -66,7 +66,6 @@ inline constexpr Result kResultOutOfRangeKernel = 0xD8E007FD;      // semaphore 
 inline constexpr Result kResultInvalidEnumValueFnd = 0xD8E093ED;   // unknown arbitration type
 inline constexpr Result kResultInvalidCombination = 0xE0E01BEE;    // shared memory permissions
 inline constexpr Result kResultWrongPermission = 0xD900182E;       // shared memory permissions
-inline constexpr Result kResultOutOfMemory = 0xD86007F3;           // see Kernel::NewSharedMemory
 static_assert(kResultOutOfHandles == MakeResult(19, 1, 3, 27));
 static_assert(kResultInvalidHandle == MakeResult(1015, 1, 7, 27));
 static_assert(kResultTimeout == MakeResult(1022, 6, 10, 1));
@@ -77,7 +76,6 @@ static_assert(kResultOutOfRangeKernel == MakeResult(1021, 1, 7, 27));
 static_assert(kResultInvalidEnumValueFnd == MakeResult(1005, 36, 7, 27));
 static_assert(kResultInvalidCombination == MakeResult(1006, 6, 7, 28));
 static_assert(kResultWrongPermission == MakeResult(46, 6, 8, 27));
-static_assert(kResultOutOfMemory == MakeResult(1011, 1, 3, 27));
 
 // ---- plain enumerations --------------------------------------------------------------------------
 

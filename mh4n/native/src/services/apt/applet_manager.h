@@ -78,7 +78,7 @@ struct AppletAttributes {
     void SetIsHomeMenu(bool value) { raw = (raw & ~(1u << 29)) | (value ? 1u << 29 : 0); }
 };
 
-// Application Old/New 3DS target platforms and running modes (only the Old 3DS ones are answered).
+// Application Old/New 3DS target platforms and running modes.
 enum class TargetPlatform : u8 { Old3ds = 0, New3ds = 1 };
 enum class ApplicationRunningMode : u8 {
     NoApplication = 0,
@@ -175,7 +175,9 @@ public:
 
     void SendCaptureBufferInfo(const std::vector<u8>& buffer);
 
-    TargetPlatform GetTargetPlatform() const { return TargetPlatform::Old3ds; }
+    TargetPlatform GetTargetPlatform() const {
+        return context_.GetKernel().Regions().IsNew3ds() ? TargetPlatform::New3ds : TargetPlatform::Old3ds;
+    }
     ApplicationRunningMode GetApplicationRunningMode();
 
     // ---- for the tests ----

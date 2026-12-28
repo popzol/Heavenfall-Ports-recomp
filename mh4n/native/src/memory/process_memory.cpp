@@ -1,4 +1,4 @@
-#include "gpu/native/process_memory.h"
+#include "mh4n/process_memory.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -14,7 +14,7 @@
 #include <unistd.h>
 #endif
 
-namespace mh4n::gpu::native {
+namespace mh4n {
 
 #if defined(_WIN32)
 
@@ -30,10 +30,13 @@ ProcessMemory ReadProcessMemory() {
     return m;
 }
 
-long AvailableMemoryKb() {
+long AvailableMemoryKb(bool check_commit) {
     MEMORYSTATUSEX status{};
     status.dwLength = sizeof status;
-    return GlobalMemoryStatusEx(&status) ? static_cast<long>(status.ullAvailPhys / 1024) : -1;
+    if (!GlobalMemoryStatusEx(&status)) return -1;
+    const auto available = check_commit && status.ullAvailPageFile < status.ullAvailPhys
+                               ? status.ullAvailPageFile : status.ullAvailPhys;
+    return static_cast<long>(available / 1024);
 }
 
 u64 DeviceMemoryMb() {
@@ -82,7 +85,7 @@ ProcessMemory ReadProcessMemory() {
     return m;
 }
 
-long AvailableMemoryKb() {
+long AvailableMemoryKb(bool /*check_commit*/) {
     char buf[4096];
     return ReadSmall("/proc/meminfo", buf, sizeof buf) ? KbField(buf, "MemAvailable:") : -1;
 }
@@ -94,4 +97,4 @@ u64 DeviceMemoryMb() {
 
 #endif
 
-}  // namespace mh4n::gpu::native
+}  // namespace mh4n

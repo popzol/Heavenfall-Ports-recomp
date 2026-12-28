@@ -133,11 +133,10 @@ private:
         reply.Push(false);
     }
 
-    // Old 3DS only (D10): `Settings::values.is_new_3ds` is off.
     void CheckNew3DS(Request& request) {
         Reply& reply = request.MakeReply(2, 0);
         reply.Push(kResultSuccess);
-        reply.Push(false);
+        reply.Push(Context().GetKernel().Regions().IsNew3ds());
     }
 
     static constexpr bool kShellOpen = true;
