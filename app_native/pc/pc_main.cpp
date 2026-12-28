@@ -1943,8 +1943,6 @@ int main(int argc, char* argv[]) {
         // as Android's). Online it never waits: in a room or a hub (a hub's session is its room's, through the tunnel),
         // joining one, or hosting one (the others' game goes on)
         if (auto* rt = g_runtime.load()) {
-            const bool alone = mh4n::rooms::GetStatus().state == mh4n::rooms::State::Idle && !mh4n::rooms::IsHosting() &&
-                               !net_in_hub() && !net_hosting_hub();
             static unsigned read_version = ~0u;
             static bool pause_in_menu = true;
             if (read_version != app_settings_version()) {
@@ -1952,9 +1950,12 @@ int main(int argc, char* argv[]) {
                 pause_in_menu = app_setting_bool("Interface", "PauseInMenu", true);
             }
             // (1.0.2: not the chat window afloat - the game goes on under it, settings_panel.h)
-            const bool want = ((ui_settings_open() && !settings_panel_chat_floating() && !touch_hud_size_runs()) || touch_editor_holds() ||
-                               pc_help_open()) && alone &&
-                              pause_in_menu;  // (the settings' HUD size just changed: a moment of every 100 ms runs, touch.cpp)
+            // The HUD size preview runs for a moment every 100 ms (touch.cpp). Only take the room and hub
+            // snapshots when a menu requests a pause. Keep checking while paused in case a session starts.
+            const bool menu = (ui_settings_open() && !settings_panel_chat_floating() && !touch_hud_size_runs()) ||
+                              touch_editor_holds() || pc_help_open();
+            const bool want = menu && pause_in_menu && mh4n::rooms::GetStatus().state == mh4n::rooms::State::Idle &&
+                              !mh4n::rooms::IsHosting() && !net_in_hub() && !net_hosting_hub();
             if (want && !paused_for_menu) {
                 rt->Clock().Pause();
                 paused_for_menu = true;
