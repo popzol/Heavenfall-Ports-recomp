@@ -89,7 +89,7 @@ enum Kind : std::uint32_t {
     kGuestIdle = 61,      // the scheduler's thread has no guest thread to run and waits (value: 1 in, 0 out)
     kGuestSleep = 62,     // a guest thread called SleepThread (value: the time asked for, us)
     kGuestSleepFrom = 63, // ... from this guest address (its return address, lr)
-    kAppTopTransfer = 64, // PC selected scaled transfer (low 32 bits; 0 if unknown)
+    kAppTopTransfer = 64, // selected scaled transfer (low 32 bits; 0 if unknown)
 };
 
 struct Entry {
