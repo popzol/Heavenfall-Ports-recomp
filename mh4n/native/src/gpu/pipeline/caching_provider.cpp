@@ -390,7 +390,9 @@ CachingProvider::CachingProvider(const native::ProviderHost& host, const Caching
         workers = std::clamp(cores / 2, 2u, 5u) - 1;
     }
     background_limit_ = std::max(1u, workers - 1);
-    if (options_.background || !background_.empty()) {
+    // A worker can take the last key before the constructor reaches WaitIdle.
+    const bool have_list = !background_.empty();
+    if (options_.background || have_list) {
         for (u32 i = 0; i < workers; ++i) {
             workers_.emplace_back([this] {
                 SetHostThreadName("mh4n-pipeline");
@@ -407,7 +409,7 @@ CachingProvider::CachingProvider(const native::ProviderHost& host, const Caching
     MH4N_LOG(Info, kLog, "{} worker{}, {}{}{}", workers_.size(), workers_.size() == 1 ? "" : "s",
              options_.background ? "background compilation behind the ubershader" : "a miss is built on the renderer thread",
              options_.force_ubershader ? ", every draw takes the ubershader" : "", options_.warm ? ", the list compiled first" : "");
-    if (options_.warm && !background_.empty()) {
+    if (options_.warm && have_list) {
         const auto t0 = Clock::now();
         WaitIdle();
         MH4N_LOG(Info, kLog, "--warm: the list compiled in {:.0f} ms", MsSince(t0));
