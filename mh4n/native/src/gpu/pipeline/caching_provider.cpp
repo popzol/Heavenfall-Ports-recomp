@@ -1075,7 +1075,7 @@ void CachingProvider::Load() {
                 continue;
             }
             std::optional<PipelineKey> key = DecodeKey(std::span<const u8>(r).subspan(8));
-            if (!key || (key->vertex.kind == native::VertexStageKind::Translated && restored.count(key->vertex.program) == 0) ||
+            if (!key || (key->vertex.kind != native::VertexStageKind::Trivial && restored.count(key->vertex.program) == 0) ||
                 (key->fixup == native::FixupStage::FixedGeometry && !geometry_shader) || table_.count(*key) != 0) {
                 ++dropped;  // not a key of this build, or a vertex stage that cannot be made here
                 continue;
@@ -1176,7 +1176,8 @@ void CachingProvider::WriteFiles(bool final) {
             Put32(r, item.order);
             EncodeKey(item.key, r);
             records.push_back(std::move(r));
-            if (item.key.vertex.kind == native::VertexStageKind::Translated && seen.insert(item.key.vertex.program).second) {
+            // A quaternion pass can outlive every graphics key for its vertex program in a capped list.
+            if (item.key.vertex.kind != native::VertexStageKind::Trivial && seen.insert(item.key.vertex.program).second) {
                 programs.push_back(item.key.vertex.program);
             }
         }

@@ -443,6 +443,32 @@ TEST_CASE("pipeline/the_workers_build_one_fallback_at_a_time") {
 
 // ---- the list ----------------------------------------------------------------------------------------------------------------
 
+TEST_CASE("pipeline/a_quaternion_pass_keeps_its_source_even_when_no_graphics_key_survives") {
+    TempDir dir;
+    pipeline::CachingOptions options = NoFiles();
+    options.folder = dir.path;
+    options.driver_cache = false;
+    native::PipelineKey pass;
+    pass.vertex.kind = native::VertexStageKind::QuaternionPass;
+    pass.vertex.program = 7;
+    native::PipelineKey stale = pass;
+    stale.vertex.program = 0xBAD;
+    {
+        FakeHost fake;
+        fake.known_programs = {7, 0xBAD};
+        auto provider = pipeline::MakeCachingProvider(fake.Host(), options);
+        REQUIRE(provider->Lookup(pass).ok());
+        REQUIRE(provider->Lookup(stale).ok());
+        pipeline::WaitIdle(*provider);
+    }
+    FakeHost fake;
+    auto provider = pipeline::MakeCachingProvider(fake.Host(), options);
+    pipeline::WaitIdle(*provider);
+    CHECK(fake.known_programs == std::set<u64>{7});
+    CHECK(fake.CountOf(pass) == 1);
+    CHECK(fake.CountOf(stale) == 0);
+}
+
 TEST_CASE("pipeline/the_keys_seen_are_compiled_at_the_next_start_the_fallbacks_first") {
     TempDir dir;
     std::vector<native::PipelineKey> seen;
