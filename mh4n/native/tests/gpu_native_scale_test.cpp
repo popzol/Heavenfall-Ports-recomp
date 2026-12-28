@@ -40,6 +40,7 @@
 #include <string>
 #include <vector>
 
+#include "gpu/backend/shared/shared_images.h"
 #include "gpu/native/native_gpu.h"
 #include "gpu/native/scaled_screens.h"
 #include "gpu_capture/capture_host.h"
@@ -693,6 +694,61 @@ std::optional<Picture> PictureAt(RenderScale s) {
 }
 
 }  // namespace
+
+TEST_CASE("native_scale/shared_pictures_keep_their_own_submission_while_the_next_one_is_drawn") {
+    using Screens = mh4n::gpu::ScaledScreens;
+    {
+        auto backend = test::RequireBackend();
+        if (!backend) return;
+        std::string why;
+        if (!mh4n::gpu::rhi::SharedImages::Create(backend, &why)) {
+            test::SkipCase("no shared images on this device: " + why);
+            return;
+        }
+    }
+    Sim sim(RenderScale::Whole(2));
+    auto* screens = dynamic_cast<Screens*>(sim.gpu.get());
+    REQUIRE(screens != nullptr);
+    screens->SetSharedScreens(true);
+    const Target screen{kScreenTarget, kScreenWidth, kScreenHeight, 0};
+    sim.Write(screen.address, std::vector<u8>(screen.Bytes()));
+    DrawDesc d;
+    d.target = screen;
+    d.colour = kScreenDrawn;
+    d.quad = Box{0, 0, static_cast<s32>(kScreenDrawnColumns), static_cast<s32>(kScreenHeight)};
+    // The touch screen always uses an upright copy. The top may use a direct target.
+    for (u32 rows : {320u, kScreenHeight}) {
+        Screens::SharedScreen pair[2];
+        for (auto& frame : pair) {
+            sim.Draw(d);
+            mh4n::gpu::GxCommand transfer{};
+            transfer.words[0] = 3;
+            transfer.words[1] = screen.address - kVram + kVramVaddr;
+            transfer.words[2] = kScreenOutput;
+            transfer.words[3] = transfer.words[4] = kScreenWidth | (rows << 16);
+            sim.gpu->Execute(transfer);
+            REQUIRE(screens->ReadSharedScreen(kScreenOutput, 0, kScreenWidth * 4, rows, frame) == Screens::ScreenRead::Ready);
+            REQUIRE(frame.picture != nullptr);
+        }
+        CHECK(pair[0].sequence < pair[1].sequence);
+        CHECK(pair[0].picture->BufferId() != pair[1].picture->BufferId());
+        for (const auto& frame : pair) {
+            const auto& picture = *frame.picture;
+            CHECK(picture.HardwareBuffer() != nullptr);
+            if (rows == 320) CHECK(picture.Target() == nullptr);
+            CHECK(picture.TransferSequence() == (picture.Target() ? 0 : frame.sequence));
+            REQUIRE(picture.WaitReady(2'000'000'000ull));
+            CHECK(picture.Ready());
+            CHECK(picture.TakeSyncFd() == -1);
+            if (const auto copy = picture.Reference()) {
+                CHECK(copy->Target() == nullptr);
+                CHECK(copy->TransferSequence() > 0);
+                CHECK(copy->TransferSequence() <= frame.sequence);
+                CHECK(copy->Ready());
+            }
+        }
+    }
+}
 
 // Catches a screen picture sized with one axis's scale for both or by the scale instead of the mapping, or laid out with the axes
 // swapped: the picture of the 240 x 400 target whose first 120 columns are drawn over is Host_y(400) pixels across and Host_x(240)

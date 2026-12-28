@@ -559,15 +559,22 @@ struct GxWrites {
 // A screen's picture drawn into a shared image (scaled_screens.h, SHARED SCREENS), as the display publishes it, or a
 // screen target's own image (gpu3, `layout`). While it lives its buffer is not drawn into again (`holders` counts the
 // pictures of it); it keeps the hardware buffer itself, and only a weak hold on the backend (to tell whether the GPU has
-// finished it). `ready`: the submission after which the app may read it (a target's: its hand-over, set once submitted).
+// finished it). An upright copy knows its submission at construction. Only a direct target needs to
+// share the release value that the renderer sets when it submits the hand-over.
 class SharedScreenPicture final : public present::SharedPicture {
 public:
     SharedScreenPicture(std::shared_ptr<std::atomic<int>> holders, std::shared_ptr<void> buffer, u64 id, u32 width,
-                        u32 height, std::weak_ptr<rhi::Backend> backend, std::shared_ptr<std::atomic<u64>> ready,
-                        std::optional<present::TargetLayout> layout = std::nullopt)
+                        u32 height, std::weak_ptr<rhi::Backend> backend, u64 transfer)
         : holders_(std::move(holders)), buffer_(std::move(buffer)), id_(id), width_(width), height_(height),
-          backend_(std::move(backend)), ready_(std::move(ready)), layout_(layout) {
+          backend_(std::move(backend)), transfer_(transfer) {
         holders_->fetch_add(1, std::memory_order_relaxed);
+    }
+    SharedScreenPicture(std::shared_ptr<std::atomic<int>> holders, std::shared_ptr<void> buffer, u64 id, u32 width,
+                        u32 height, std::weak_ptr<rhi::Backend> backend, std::shared_ptr<std::atomic<u64>> released_at,
+                        const present::TargetLayout& layout)
+        : SharedScreenPicture(std::move(holders), std::move(buffer), id, width, height, std::move(backend), 0) {
+        released_at_ = std::move(released_at);
+        layout_ = layout;
     }
     ~SharedScreenPicture() override { holders_->fetch_sub(1, std::memory_order_release); }
 
@@ -577,12 +584,9 @@ public:
     u32 BufferHeight() const override { return height_; }
     const present::TargetLayout* Target() const override { return layout_ ? &*layout_ : nullptr; }
     std::shared_ptr<const present::SharedPicture> Reference() const override { return reference_; }
-    u64 TransferSequence() const override {
-        // A direct target's release fence can belong to a later submission.
-        return layout_ ? 0 : ready_->load(std::memory_order_acquire);
-    }
+    u64 TransferSequence() const override { return transfer_; }
     bool Ready() const override {
-        const u64 ready = ready_->load(std::memory_order_acquire);
+        const u64 ready = ReadyValue();
         const std::shared_ptr<rhi::Backend> backend = backend_.lock();
         if (backend == nullptr || (ready != TargetBuffer::kNotYet && backend->CompletedValue() >= ready)) {
             return true;
@@ -601,7 +605,7 @@ public:
         return sync_ != nullptr ? sync_->Dup() : -1;
     }
     bool WaitReady(u64 timeout_ns) const override {
-        const u64 ready = ready_->load(std::memory_order_acquire);
+        const u64 ready = ReadyValue();
         const std::shared_ptr<rhi::Backend> backend = backend_.lock();
         return backend == nullptr ||
                (ready != TargetBuffer::kNotYet && rhi::SharedImages::WaitFor(*backend, ready, timeout_ns));
@@ -621,12 +625,17 @@ public:
     }
 
 private:
+    u64 ReadyValue() const {
+        return released_at_ ? released_at_->load(std::memory_order_acquire) : transfer_;
+    }
+
     std::shared_ptr<std::atomic<int>> holders_;
     std::shared_ptr<void> buffer_;
     u64 id_;
     u32 width_, height_;
     std::weak_ptr<rhi::Backend> backend_;
-    std::shared_ptr<std::atomic<u64>> ready_;
+    const u64 transfer_;
+    std::shared_ptr<std::atomic<u64>> released_at_;
     std::optional<present::TargetLayout> layout_;
     std::shared_ptr<const present::SharedPicture> reference_;
     mutable std::mutex mutex_;
@@ -5068,8 +5077,7 @@ private:
         std::shared_ptr<const SharedScreenPicture> upright_picture;
         if (slot != nullptr) {
             upright_picture = std::make_shared<const SharedScreenPicture>(
-                slot->busy, slot->image->BufferRef(), slot->image->Id(), image_width, image_height, backend_,
-                std::make_shared<std::atomic<u64>>(entry->ready));
+                slot->busy, slot->image->BufferRef(), slot->image->Id(), image_width, image_height, backend_, entry->ready);
         }
         if (direct != nullptr) {
             // the target's image, as it is (handed to the app before it is written again: Detach), with the mapping the
