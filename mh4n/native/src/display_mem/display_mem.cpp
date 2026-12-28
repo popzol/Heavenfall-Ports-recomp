@@ -56,10 +56,20 @@ constexpr u32 kLcdColorFillBottom = 0x281;
 // The upright RGBA8 `pixels` of a screen (width x height: across, down) at `scale`: Across().Host(width) x
 // Down().Host(height) pixels, each host pixel the 1x pixel the renderer's picture shows there (scaled_screens.h
 // ScreenColumnOf, ScreenRowOf): the size and the places ReadScaledScreen's pictures have.
-std::shared_ptr<std::vector<u8>> Enlarge(const std::vector<u8>& pixels, u32 width, u32 height, RenderScale scale) {
+std::shared_ptr<std::vector<u8>> Enlarge(const std::vector<u8>& pixels, u32 width, u32 height, RenderScale scale,
+                                         std::shared_ptr<std::vector<u8>> previous = {}) {
     const AxisScale across = scale.Across(), down = scale.Down();
     const u32 out_width = across.Host(width), out_height = down.Host(height);
-    auto out = std::make_shared<std::vector<u8>>(static_cast<std::size_t>(out_width) * out_height * 4);
+    const std::size_t bytes = static_cast<std::size_t>(out_width) * out_height * 4;
+    auto out = std::make_shared<std::vector<u8>>();
+    // The app recognises a new picture by its vector. Reuse only the bytes, all overwritten below,
+    // and only once the previous picture has no readers.
+    if (previous && previous.use_count() == 1 && previous->size() == bytes) {
+        out->swap(*previous);
+    } else {
+        previous.reset();
+        out->resize(bytes);
+    }
     std::vector<u32> column(out_width);  // the 1x column of each host column (below `width`: x < Host(width))
     for (u32 x = 0; x < out_width; ++x) {
         column[x] = gpu::ScreenColumnOf(across, width, x);
@@ -566,7 +576,6 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildMemoryScreen(u32 screen)
     } else {
         pixels = std::make_shared<std::vector<u8>>(bytes);
     }
-    last.storage.reset();
     switch (format) {
     case 0: DecodeFramebuffer<0, 4>(data, extra, stride, columns, pixels->data()); break;
     case 1: DecodeFramebuffer<1, 3>(data, extra, stride, columns, pixels->data()); break;
@@ -575,7 +584,7 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildMemoryScreen(u32 screen)
     default: DecodeFramebuffer<4, 2>(data, extra, stride, columns, pixels->data()); break;
     }
     if (!scale_.IsOne()) {
-        pixels = Enlarge(*pixels, result.width, result.height, scale_);
+        pixels = Enlarge(*pixels, result.width, result.height, scale_, std::move(last.storage));
         result.width = scale_.Across().Host(result.width);
         result.height = scale_.Down().Host(result.height);
     }
