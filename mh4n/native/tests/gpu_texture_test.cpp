@@ -599,7 +599,7 @@ TEST_CASE("LookupTexture finds the tile by row and column; DecodeToRgba8 keeps m
     CHECK(untouched == Bytes{1, 2, 3});
 }
 
-TEST_CASE("deferred texture work owns its bytes and frees abandoned results without losing live requests") {
+TEST_CASE("deferred textures release abandoned pixels and let a rare draw finish on its next visit") {
     auto decoder = AsyncDecoder::TryCreate();
     REQUIRE(decoder != nullptr);
     const auto key = [](u32 i) { return CacheKey{0x18000000 + i * 64, Format::I8, 8, 8}; };
@@ -633,6 +633,21 @@ TEST_CASE("deferred texture work owns its bytes and frees abandoned results with
     decoder->Sweep();  // retain completed requests for one sweep
     CHECK_FALSE(decoder->Start(key(513), src.data(), src.size()));
     decoder->Sweep();
+    // At most one of the first two jobs could have been unfinished at the first sweep.
+    // An expired result must remain available, even if the request recurs much later.
+    decoder->Sweep();
+    bool expired = false;
+    for (u32 i : {0u, 1u}) {
+        CHECK_FALSE(decoder->Start(key(i), src.data(), src.size()));
+        auto result = decoder->Take(key(i), pending);
+        REQUIRE((pending || result.has_value()));
+        if (result && result->rgba8.empty()) {
+            CHECK_FALSE(pending);
+            CHECK(result->rgba8.capacity() == 0);
+            expired = true;
+        }
+    }
+    CHECK(expired);
     CHECK(decoder->Start(key(513), src.data(), src.size()));
     // Destroy with work outstanding. The destructor must join the workers.
 }
