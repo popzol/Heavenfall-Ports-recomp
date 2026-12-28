@@ -285,11 +285,12 @@ TEST_CASE("dma: copies and signals with the delay of the copy mode") {
     }
 }
 
-TEST_CASE("dma: an address the host cannot translate copies nothing and still signals") {
+TEST_CASE("dma: an unmapped source clears the requested bytes and still signals") {
     Fixture f;
-    f.FillBytes(kRamPhys, 16, 0xEE);
+    f.FillBytes(kRamPhys, 32, 0xEE);
     f.Run({0, 0x08000000, kRam, 16});
-    CHECK(f.Read(kRamPhys, 16) == std::vector<u8>(16, 0xEE));
+    CHECK(f.Read(kRamPhys, 16) == std::vector<u8>(16, 0));
+    CHECK(f.Read(kRamPhys + 16, 16) == std::vector<u8>(16, 0xEE));
     const Signals s = f.Signals();
     REQUIRE(s.size() == 1);
     CHECK(s[0].id == Interrupt::DMA);
@@ -1268,8 +1269,8 @@ TEST_CASE("bounds: a fill with its end outside memory, or its start, is refused"
 }
 
 TEST_CASE("bounds: DMA whose size runs past the end of an area copies the part inside") {
-    // Source 16 bytes before the end of VRAM, size 0x20: the first 16 bytes are copied, the DMA
-    // still signals (size 0x20 at 380 MiB/s is under 1 ns).
+    // The last 16 VRAM bytes are copied. The next 16 come from an unmapped page (D41).
+    // Bytes beyond the requested length keep their sentinel value.
     {
         Fixture f;
         for (u32 i = 0; i < 16; ++i) {
@@ -1278,6 +1279,7 @@ TEST_CASE("bounds: DMA whose size runs past the end of an area copies the part i
         f.FillBytes(kRamPhys, 0x30, 0xEE);
         f.Run({0, kVram + 0x5FFFF0, kRam, 0x20});
         std::vector<u8> expected(0x30, 0xEE);
+        std::fill(expected.begin() + 16, expected.begin() + 32, 0);
         for (u32 i = 0; i < 16; ++i) {
             expected[i] = static_cast<u8>(0x30 + i);
         }
