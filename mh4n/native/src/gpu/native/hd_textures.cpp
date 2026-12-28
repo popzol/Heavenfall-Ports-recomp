@@ -400,7 +400,7 @@ void HdTextures::Load(const std::string& root, bool sync, bool bc7) {
     for (const fs::path& dir : dirs) {
         std::string error;
         const std::string dir_text = utf8::PathToUtf8(dir);
-        std::optional<hdpack::Pack> pack = hdpack::ScanPack(dir_text, &error);
+        std::optional<hdpack::Pack> pack = hdpack::ScanPack(dir_text, &error, hdpack::FileMetadata::Skip);
         if (!pack) {
             MH4N_LOG(Warning, kLog, "texture pack {}: {}", dir_text, error);
             continue;
