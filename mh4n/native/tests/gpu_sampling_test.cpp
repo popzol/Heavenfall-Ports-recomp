@@ -1717,6 +1717,22 @@ TEST_CASE("native/a_unit_with_levels_reads_the_level_after_level_0_in_memory") {
         CHECK_MESSAGE(Uniform(sim.ColorBuffer(), {want[0], want[1], want[2], want[3]}, &why), (mipmaps ? "on: " : "off: ") << why);
         CHECK(sim.Counter("texture_levels_missing") == (mipmaps ? 0 : 1));
         CHECK(sim.Counter("texture_uploads") == (mipmaps ? 2 : 1));  // (level 0, and level 1 with mipmaps)
+        if (!mipmaps) continue;
+
+        // Change just the retained level while the next draw requests only the base.
+        // The level must already be current when the sampler starts using it again.
+        std::vector<u8> changed(kLevel1, 0xFF);
+        for (u32 i = 0; i < kLevel1; i += 4) changed[i + 3] = 0x48;
+        sim.Write(kTextureBase + kLevel0, changed);
+        sim.gpu->FlushRegion(0x14000000u + (kTextureBase - kFcram) + kLevel0, kLevel1);
+        CmdList base;
+        base.Write(0x84, 0).Write(0x22E, 0);
+        sim.Submit(base);
+        CHECK_MESSAGE(Uniform(sim.ColorBuffer(), {level0[0], level0[1], level0[2], level0[3]}, &why), why);
+        CHECK(sim.Counter("texture_uploads") == 3);
+        sim.Submit(list);
+        CHECK_MESSAGE(Uniform(sim.ColorBuffer(), {0x48, 0xFF, 0xFF, 0xFF}, &why), why);
+        CHECK(sim.Counter("texture_uploads") == 3);
     }
     native::SetMipmaps(true);
 }
