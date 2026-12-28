@@ -32,9 +32,8 @@
 // scheduler.
 //
 // Departures from Azahar, all deliberate:
-//  - Processors 2 and 3 are New 3DS cores. Azahar lets them through svcCreateThread and then indexes
-//    a core that does not exist on an Old 3DS; here they are answered with kResultOutOfRange, the
-//    answer for any other processor id that is not valid.
+//  - The scheduler has two cores. Explicit svcCreateThread requests for the New 3DS render
+//    core (2) use core 1 in New 3DS layouts. Other unsupported processor IDs are rejected.
 //  - Azahar's SetupMainThread can put the main thread of the first application to sleep for 2.6 s
 //    while the LLE system modules start. There are none here, so the main thread starts at once.
 //  - The TLS slot of a thread that ended is found free by looking at the thread (Dead), not by a bit
@@ -173,8 +172,9 @@ public:
     //   1. a priority above 63: kResultOutOfRange;
     //   2. a priority numerically below the resource limit's Priority value (a better priority than
     //      the process may have): kResultNotAuthorized, unless NoThreadRestrictions();
-    //   3. processor -2 is the process's ideal processor, -1 is core 0, 0 and 1 are valid; 2 and 3
-    //      (New 3DS cores), 4 and above and below -2: kResultOutOfRange;
+    //   3. processor -2 is the process's ideal processor, -1 is core 0, 0 and 1 are valid.
+    //      An explicit 2 on New 3DS uses core 1. Other requests outside 0 and 1 after
+    //      resolution return kResultOutOfRange.
     //   4. one thread is reserved from the resource limit (kResultOutOfThreads if it refuses; the
     //      reservation is not given back if a later step fails, as in Azahar);
     //   5. an entry address that is not mapped: kResultInvalidEntryAddress;
