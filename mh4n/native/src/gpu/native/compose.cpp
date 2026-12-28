@@ -158,7 +158,7 @@ struct DrawComposer::Impl {
         } else {
             if (kept1.size() >= kKeptSets) EvictKept();
             std::shared_ptr<rhi::BindingSet> set;
-            const rhi::TimelineValue completed = backend->CompletedValue();
+            const rhi::TimelineValue completed = kept_free.empty() ? 0 : backend->CompletedValue();
             for (size_t i = 0; i < kept_free.size(); ++i) {
                 if (kept_free[i].first <= completed) {
                     set = std::move(kept_free[i].second);

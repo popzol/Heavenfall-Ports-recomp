@@ -1538,8 +1538,8 @@ public:
             // pictures it covers).
             if (backend_->CompletedValue() >= s.ready) {
                 pacing::Mark(pacing::kSharedFence, 1000u);  // (finished when published)
-            }
-            if (!s.picture->HasSync() && backend_->CompletedValue() < s.ready && shared_->CanExportFences()) {
+            } else if (shared_->CanExportFences() && !s.picture->HasSync() && backend_->CompletedValue() < s.ready) {
+                // Recheck after the picture lock only when we might actually export a fence.
                 if (shared_sync_ == nullptr || shared_sync_value_ < s.ready) {
                     shared_sync_ = shared_->ExportFence();
                     shared_sync_value_ = backend_->LastSubmittedValue();
