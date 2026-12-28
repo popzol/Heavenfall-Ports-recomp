@@ -37,6 +37,7 @@
 #include <map>
 #include <set>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -5505,16 +5506,16 @@ private:
     // Null when the memory cannot be read or decoded. `levels` (mipmaps, SetMipmaps: MipLevelsOf the unit's max_level, else 1):
     // the levels the draw reads, each a texture of the cache at its own address (AppendMipChain) uploaded into its level of the
     // image; a level memory cannot give, and those after it, are left out of a new image, and an HD pack's texture has one.
-    rhi::Image* TextureImage(const std::vector<const texture::TextureRef*>& faces, u32 levels = 1) {
+    rhi::Image* TextureImage(std::span<const texture::TextureRef> faces, u32 levels = 1) {
         TexImageKey key;
         key.cube = faces.size() == 6;
-        const texture::TextureRef& first = *faces[0];
+        const texture::TextureRef& first = faces[0];
         // Keep the requested stride even if a missing level later shortens the chain.
         const u32 extra_levels = levels - 1;
         auto& level_keys = level_keys_;
         level_keys.clear();
         for (size_t i = 0; i < faces.size(); ++i) {
-            const texture::TextureRef& f = *faces[i];
+            const texture::TextureRef& f = faces[i];
             if (f.width != first.width || f.height != first.height || f.format != first.format) {
                 return nullptr;  // a cube whose faces differ
             }
@@ -6685,7 +6686,7 @@ private:
     }
 
     // The binding of one unit (design 4.8: a texture and a sampler per unit; vk_rasterizer.cpp's SyncTextureUnits).
-    TextureBinding BindUnit(const pica::PicaState& state, u32 unit, const std::vector<texture::TextureRef>& refs) {
+    TextureBinding BindUnit(const pica::PicaState& state, u32 unit, std::span<const texture::TextureRef> faces) {
         using texture::Type;
         const auto& regs = state.regs;
         const u32 config[3] = {texture::kTexture0, texture::kTexture1, texture::kTexture2};
@@ -6710,13 +6711,6 @@ private:
         if (pica::BitsOf(regs[config[unit] + 4], 0, 28) == 0) {
             return null_texture(true);  // an enabled unit with address 0: opaque black
         }
-        std::vector<const texture::TextureRef*>& faces = unit_faces_;  // (kept from draw to draw: no allocation)
-        faces.clear();
-        for (const texture::TextureRef& ref : refs) {
-            if (ref.unit == unit) {
-                faces.push_back(&ref);
-            }
-        }
         // A unit 0 type the PICA does not define (6, 7) is sampled as Texture2D (sampling.cpp), but TexturesOfDraw leaves it out:
         // describe the 2D texture from the registers the same way.
         texture::TextureRef undefined_type;
@@ -6729,7 +6723,7 @@ private:
             const u32 format_value = pica::BitsOf(regs[texture::kTexture0Format], 0, 4);
             undefined_type.format = static_cast<texture::Format>(format_value);
             if (texture::IsValidFormat(format_value) && texture::IsValidSize(undefined_type.width, undefined_type.height)) {
-                faces.push_back(&undefined_type);
+                faces = {&undefined_type, 1};
             }
         }
         if (faces.empty() || (cube && faces.size() != 6)) {
@@ -6738,17 +6732,17 @@ private:
         }
         // A 2D texture that is exactly a colour target held here samples the target's image (at its scale: the game draws
         // its picture through such textures); any other texture is decoded from guest memory, at 1x.
-        rhi::Image* image = options_.target_textures && faces.size() == 1 ? TargetAsTexture(state, *faces[0], unit, type == Type::Texture2D)
+        rhi::Image* image = options_.target_textures && faces.size() == 1 ? TargetAsTexture(state, faces[0], unit, type == Type::Texture2D)
                                                                           : nullptr;
         const bool game_texture = image == nullptr;  // (decoded from guest memory: the only kind PS1 style pixelates)
         if (image == nullptr) {
             if (ScaleLogLimit() != 0 && !scale_.IsOne()) {
-                for (const texture::TextureRef* f : faces) ScaleLogTexture(*f);
+                for (const auto& f : faces) ScaleLogTexture(f);
             }
             // (mipmaps, SetMipmaps) the levels the unit's lod word says, as many as are whole tiles: a 2D texture's or each
             // face's of a cube; level 0 alone with mipmaps off
             const u32 max_level = pica::BitsOf(regs[config[unit] + 3], 16, 4);
-            image = TextureImage(faces, mipmaps_ && max_level > 0 ? MipLevelsOf(faces[0]->width, faces[0]->height, max_level) : 1);
+            image = TextureImage(faces, mipmaps_ && max_level > 0 ? MipLevelsOf(faces[0].width, faces[0].height, max_level) : 1);
             // MH4N_AB_FEATURE=notex (a measurement aid, not the picture): while the phase is off, the game's textures
             // are the 1x1 null texture, to tell what their reads cost the GPU (the render targets read as textures stay)
             if (image != nullptr && AbOffFor("notex")) {
@@ -6760,7 +6754,7 @@ private:
             return null_texture(false);
         }
         fragment::sampling::SamplerParams sampler_params = fragment::sampling::SamplerParamsOf(state, unit);
-        if (ps1_level_ > 0 && game_texture && !cube && Ps1World(state, unit, *faces[0])) {
+        if (ps1_level_ > 0 && game_texture && !cube && Ps1World(state, unit, faces[0])) {
             // PS1 style's pixelated textures: the texels drawn as squares (nearest, no smoothing between them), and from level 2
             // on bigger ones, the texture at a half, a quarter or an eighth of its size (Ps1Small; its own image if that fails)
             sampler_params.mag_filter = sampler_params.min_filter = sampler_params.mip_filter = 0;
@@ -6768,7 +6762,7 @@ private:
                 sampler_params.lod_min = sampler_params.lod_max = 0;  // (mipmaps: level 0 alone, as the PS1 had no levels)
             }
             if (ps1_level_ >= 2) {
-                if (rhi::Image* small = Ps1Small(*faces[0], static_cast<u32>(ps1_level_ - 1))) {
+                if (rhi::Image* small = Ps1Small(faces[0], static_cast<u32>(ps1_level_ - 1))) {
                     image = small;
                 }
             }
@@ -6837,13 +6831,11 @@ private:
             binding.view = rhi::ImageView::ShadowStorage;
         } else {
             std::array<texture::TextureRef, 6> refs{};
-            std::vector<const texture::TextureRef*> faces;
             for (u32 face = 0; face < 6; ++face) {
                 refs[face] = texture::TextureRef{0, face, true, shadow->paddr[face], shadow->width, shadow->height,
                                                  static_cast<texture::Format>(shadow->format)};
-                faces.push_back(&refs[face]);
             }
-            rhi::Image* image = TextureImage(faces);
+            rhi::Image* image = TextureImage(refs);
             if (image == nullptr) {
                 ++frame_.texture_unavailable;
                 return binding;
@@ -6877,9 +6869,14 @@ private:
             }
         }
         texture::TexturesOfDraw(state.regs.data(), draw_refs_);  // (into a vector kept from draw to draw)
+        // TexturesOfDraw emits units in order, with all faces of a cube together.
+        const std::span<const texture::TextureRef> refs(draw_refs_);
+        size_t end = 0;
         for (u32 unit = 0; unit < 3; ++unit) {
+            const size_t first = end;
+            while (end < refs.size() && refs[end].unit == unit) ++end;
             if (used[unit]) {
-                desc.units[unit] = BindUnit(state, unit, draw_refs_);
+                desc.units[unit] = BindUnit(state, unit, refs.subspan(first, end - first));
             }
         }
         for (std::size_t i = tex_old_before; i < tex_old_.size(); ++i) {
@@ -9376,7 +9373,6 @@ private:
     bool last_ready_valid_ = false;
     // the draw path's lists, kept from draw to draw so that a draw allocates none (BindTextures, BindUnit, DrawImpl)
     std::vector<texture::TextureRef> draw_refs_;
-    std::vector<const texture::TextureRef*> unit_faces_;
     std::vector<rhi::VertexBufferBinding> draw_buffers_;
     u64 seen_sampler_creates_ = 0;
 

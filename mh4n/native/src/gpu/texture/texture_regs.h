@@ -58,7 +58,7 @@ struct TextureRef {
 // rasterizers bind them: unit 0 by its type (2D and projection: one texture, cube: six faces),
 // units 1 and 2 as 2D textures. Shadow textures are not colour textures and are left out, as are
 // formats above 13 and sizes that are not a whole number of tiles. `skipped`, when given, counts
-// the units left out.
+// the units left out. Results are in unit order, with all six faces of a cube contiguous.
 std::vector<TextureRef> TexturesOfDraw(const u32* regs, u32* skipped = nullptr);
 // The same into `out` (cleared first): a draw path's own vector, kept from draw to draw, allocates nothing.
 void TexturesOfDraw(const u32* regs, std::vector<TextureRef>& out, u32* skipped = nullptr);
