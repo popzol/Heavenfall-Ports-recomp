@@ -912,18 +912,14 @@ inline u32 MipLevelsOf(u32 width, u32 height, u32 max_level) {
     }
     return levels;
 }
-// Level n of the texture whose level 0 is `key`: after the n levels before it, at 1/2^n of its size
-inline texture::CacheKey MipLevelKey(const texture::CacheKey& key, u32 n) {
-    u32 paddr = key.paddr;
-    for (u32 l = 0; l < n; ++l) {
-        paddr += static_cast<u32>(texture::EncodedBytes(key.format, key.width >> l, key.height >> l));
+// The write-back range and the keys after level zero share the same running byte offset.
+inline u64 AppendMipChain(const texture::CacheKey& base, u32 levels, std::vector<texture::CacheKey>& keys) {
+    u64 bytes = texture::EncodedBytes(base.format, base.width, base.height);
+    for (u32 n = 1; n < levels; ++n) {
+        const texture::CacheKey k{base.paddr + static_cast<u32>(bytes), base.format, base.width >> n, base.height >> n};
+        keys.push_back(k);
+        bytes += texture::EncodedBytes(k.format, k.width, k.height);
     }
-    return texture::CacheKey{paddr, key.format, key.width >> n, key.height >> n};
-}
-// The bytes of a texture's first `levels` levels in memory, and of their RGBA8 texels in an image
-inline u64 MipChainBytes(texture::Format format, u32 width, u32 height, u32 levels) {
-    u64 bytes = 0;
-    for (u32 l = 0; l < levels; ++l) bytes += texture::EncodedBytes(format, width >> l, height >> l);
     return bytes;
 }
 inline u64 MipImageBytes(u32 width, u32 height, u32 levels) {
@@ -5507,12 +5503,16 @@ private:
 
     // The image of a texture (one 2D face or the six of a cube), decoded by the cache and uploaded when new or changed.
     // Null when the memory cannot be read or decoded. `levels` (mipmaps, SetMipmaps: MipLevelsOf the unit's max_level, else 1):
-    // the levels the draw reads, each a texture of the cache at its own address (MipLevelKey) uploaded into its level of the
+    // the levels the draw reads, each a texture of the cache at its own address (AppendMipChain) uploaded into its level of the
     // image; a level memory cannot give, and those after it, are left out of a new image, and an HD pack's texture has one.
     rhi::Image* TextureImage(const std::vector<const texture::TextureRef*>& faces, u32 levels = 1) {
         TexImageKey key;
         key.cube = faces.size() == 6;
         const texture::TextureRef& first = *faces[0];
+        // Keep the requested stride even if a missing level later shortens the chain.
+        const u32 extra_levels = levels - 1;
+        auto& level_keys = level_keys_;
+        level_keys.clear();
         for (size_t i = 0; i < faces.size(); ++i) {
             const texture::TextureRef& f = *faces[i];
             if (f.width != first.width || f.height != first.height || f.format != first.format) {
@@ -5521,8 +5521,7 @@ private:
             key.faces[i] = texture::CacheKey{f.paddr, f.format, f.width, f.height};
             // A render target that holds this memory is written back first (until the surface cache, N2-15, samples it directly),
             // and a deferred framebuffer write there made. (Mipmaps: the memory of every level the draw reads.)
-            const u32 bytes = static_cast<u32>(levels > 1 ? std::min<u64>(MipChainBytes(f.format, f.width, f.height, levels), 0xFFFFFFFFull)
-                                                          : texture::EncodedBytes(f.format, f.width, f.height));
+            const u32 bytes = static_cast<u32>(std::min<u64>(AppendMipChain(key.faces[i], levels, level_keys), 0xFFFFFFFFull));
             MaterializeOverlapping(f.paddr, static_cast<u32>(std::min<u64>(u64{f.paddr} + bytes, 0xFFFFFFFFull)));
             const CauseScope cause(*this, WritebackCause::Texture);
             if (trace_.active) {
@@ -5535,12 +5534,6 @@ private:
                 }
             }
             WriteBackOverlapping(f.paddr, bytes, /*stale=*/false);
-        }
-        // (mipmaps) the keys of the levels after level 0: face i's level n at i * (levels - 1) + n - 1
-        std::vector<texture::CacheKey>& level_keys = level_keys_;  // (kept from draw to draw: no allocation)
-        level_keys.clear();
-        for (size_t i = 0; i < faces.size() && levels > 1; ++i) {
-            for (u32 n = 1; n < levels; ++n) level_keys.push_back(MipLevelKey(key.faces[i], n));
         }
         if (texture_budget_us_ > 0 && (decoder_ || texture_spent_us_ >= texture_budget_us_)) {
             // Check every face and mip before starting more work. Otherwise two levels evicted
@@ -5607,7 +5600,7 @@ private:
         for (u32 n = 1; n < levels; ++n) {
             bool had = true;
             for (size_t i = 0; i < faces.size() && had; ++i) {
-                had = texture_cache_->Get(level_keys[i * (levels - 1) + n - 1]) != nullptr;
+                had = texture_cache_->Get(level_keys[i * extra_levels + n - 1]) != nullptr;
             }
             if (!had) {
                 levels = n;
@@ -5815,9 +5808,17 @@ private:
         if (entry.hd < 0 && entry.levels > 1) {
             const u64 levels_before = texture_cache_->stats().work_ns;
             for (size_t i = 0; i < faces.size(); ++i) {
+                texture::CacheKey k = key.faces[i];
                 for (u32 n = 1; n < entry.levels; ++n) {
                     u32& held = entry.level_generation[i * (entry.levels - 1) + n - 1];
-                    const texture::CacheKey k = MipLevelKey(key.faces[i], n);
+                    if (n <= extra_levels) {
+                        k = level_keys[i * extra_levels + n - 1];
+                    } else {
+                        // An existing image can have more levels than this draw requested.
+                        k.paddr += static_cast<u32>(texture::EncodedBytes(k.format, k.width, k.height));
+                        k.width >>= 1;
+                        k.height >>= 1;
+                    }
                     const texture::CachedTexture* level = texture_cache_->Get(k);
                     if (level == nullptr || level->generation == held) {
                         continue;
