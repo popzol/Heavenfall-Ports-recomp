@@ -962,6 +962,8 @@ public:
     void Bind(const BindingSet& set, u32 index);
     // The same for a set with UniformBufferDynamic slots: one offset per such slot, in binding-number order.
     void Bind(const BindingSet& set, u32 index, std::span<const u32> dynamic_offsets);
+    // Graphics sets 0..2 in one call. Only set 0 has dynamic slots, in binding-number order.
+    void BindGraphics(const std::array<const BindingSet*, 3>& sets, const std::array<u32, 3>& offsets);
     // Binds vertex buffers from `first_binding`; at most kMaxVertexBindings bindings in all.
     void SetVertexBuffers(u32 first_binding, std::span<const VertexBufferBinding> buffers);
     void SetIndexBuffer(const Buffer& buffer, u64 offset, IndexType type);

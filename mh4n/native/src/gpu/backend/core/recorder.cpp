@@ -223,6 +223,21 @@ void Recorder::SetPipeline(const Pipeline& pipeline) {
     r.pipeline = &p;
 }
 
+// True if this graphics set needs a bind. Sets outside the command list's cache always do.
+static bool UpdateBoundSet(Recorder::Impl& r, u32 index, VkDescriptorSet set, std::span<const u32> offsets = {}) {
+    if (index >= r.bound_sets.size()) return true;
+    auto& bound = r.bound_sets[index];
+    if (offsets.size() > bound.offsets.size()) return true;
+    if (bound.set == set && bound.offset_count == offsets.size() &&
+        std::equal(offsets.begin(), offsets.end(), bound.offsets.begin())) {
+        return false;
+    }
+    bound.set = set;
+    bound.offset_count = static_cast<u32>(offsets.size());
+    std::copy(offsets.begin(), offsets.end(), bound.offsets.begin());
+    return true;
+}
+
 void Recorder::Bind(const BindingSet& set, u32 index) {
     Impl& r = *impl_;
     RHI_REQUIRE(r.pipeline != nullptr, "Bind before SetPipeline");
@@ -233,14 +248,9 @@ void Recorder::Bind(const BindingSet& set, u32 index) {
         r.vulkan_list()->setComputeDescriptorSet(plume_set, index);
     } else {
         const VkDescriptorSet vk_set = static_cast<::plume::VulkanDescriptorSet*>(plume_set)->vk;
-        if (index < r.bound_sets.size()) {
-            Impl::BoundSet& bound = r.bound_sets[index];
-            if (bound.set == vk_set && bound.offset_count == 0) {
-                return;
-            }
-            bound = Impl::BoundSet{vk_set, {}, 0};
+        if (UpdateBoundSet(r, index, vk_set)) {
+            r.vulkan_list()->setGraphicsDescriptorSet(plume_set, index);
         }
-        r.vulkan_list()->setGraphicsDescriptorSet(plume_set, index);
     }
 }
 
@@ -255,19 +265,39 @@ void Recorder::Bind(const BindingSet& set, u32 index, std::span<const u32> dynam
     const ::plume::VulkanPipelineLayout* layout =
         r.pipeline->compute ? list->activeComputePipelineLayout : list->activeGraphicsPipelineLayout;
     const VkDescriptorSet vk_set = static_cast<::plume::VulkanDescriptorSet*>(set.impl().set.get())->vk;
-    if (!r.pipeline->compute && index < r.bound_sets.size() && dynamic_offsets.size() <= 4) {
-        Impl::BoundSet& bound = r.bound_sets[index];
-        if (bound.set == vk_set && bound.offset_count == dynamic_offsets.size() &&
-            std::equal(dynamic_offsets.begin(), dynamic_offsets.end(), bound.offsets.begin())) {
-            return;
-        }
-        bound.set = vk_set;
-        bound.offset_count = static_cast<u32>(dynamic_offsets.size());
-        std::copy(dynamic_offsets.begin(), dynamic_offsets.end(), bound.offsets.begin());
-    }
+    if (!r.pipeline->compute && !UpdateBoundSet(r, index, vk_set, dynamic_offsets)) return;
     vkCmdBindDescriptorSets(list->vk, r.pipeline->compute ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS,
                             layout->vk, index, 1, &vk_set, static_cast<uint32_t>(dynamic_offsets.size()),
                             dynamic_offsets.data());
+}
+
+void Recorder::BindGraphics(const std::array<const BindingSet*, 3>& sets, const std::array<u32, 3>& offsets) {
+    Impl& r = *impl_;
+    RHI_REQUIRE(r.pipeline != nullptr && !r.pipeline->compute, "BindGraphics needs a graphics pipeline");
+    std::array<VkDescriptorSet, 3> handles;
+    u32 first = static_cast<u32>(sets.size()), end = 0;
+    for (u32 i = 0; i < sets.size(); ++i) {
+        RHI_REQUIRE(sets[i] != nullptr && sets[i]->impl().set.get() != nullptr, "missing graphics set {}", i);
+        const auto& set = sets[i]->impl();
+        const auto dynamic = i == 0 ? std::span<const u32>(offsets) : std::span<const u32>{};
+        RHI_REQUIRE(i < r.pipeline->set_shape_ids.size() && r.pipeline->set_shape_ids[i] == set.shape_id,
+                    "the binding set's shape differs from the pipeline's set {}", i);
+        RHI_REQUIRE(set.dynamic_count == dynamic.size(), "one dynamic offset per UniformBufferDynamic slot");
+        handles[i] = static_cast<const ::plume::VulkanDescriptorSet*>(set.set.get())->vk;
+        if (UpdateBoundSet(r, i, handles[i], dynamic)) {
+            first = std::min(first, i);
+            end = i + 1;
+        }
+    }
+    if (end == 0) return;
+
+    // Vulkan takes a contiguous range. If only 0 and 2 changed, include the unchanged set 1 as well.
+    auto* list = r.vulkan_list();
+    const auto* layout = list->activeGraphicsPipelineLayout;
+    RHI_REQUIRE(layout != nullptr && end <= layout->descriptorSetLayouts.size(), "graphics sets outside pipeline layout");
+    vkCmdBindDescriptorSets(list->vk, VK_PIPELINE_BIND_POINT_GRAPHICS, layout->vk,
+                            first, end - first, handles.data() + first,
+                            first == 0 ? static_cast<u32>(offsets.size()) : 0, offsets.data());
 }
 
 // MH4N_BIND_CACHE=0 (a measurement aid): every vertex and index buffer bound again at every call, as before
