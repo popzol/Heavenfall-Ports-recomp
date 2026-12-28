@@ -17,11 +17,11 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
-#include <deque>
 #include <functional>
 #include <mutex>
+#include <new>
+#include <system_error>
 #include <thread>
-#include <utility>
 #include <vector>
 #include "mh4n/host_thread_name.h"
 
@@ -39,59 +39,84 @@ public:
     }
     // fn(begin, end) over [0, count), split in up to threads + 1 parts
     void For(u32 count, const std::function<void(u32, u32)>& fn) {
-        const u32 parts = std::min<u32>(count, static_cast<u32>(threads_) + 1);
+        const u32 parts = std::min<u32>(count, static_cast<u32>(threads_.size()) + 1);
         if (parts <= 1) {
             fn(0, count);
             return;
         }
-        struct Done {
-            std::mutex mutex;
-            std::condition_variable cv;
-            u32 left = 0;
-        } done;
-        done.left = parts - 1;
+        // All the rows of one texture enter the queue together. The non-throwing decode
+        // only writes into the pre-sized output. Wait for every reader of this stack frame.
+        Batch batch{fn, count, parts, parts - 1};
         {
             std::lock_guard lock(mutex_);
-            for (u32 i = 1; i < parts; ++i) {
-                const u32 begin = count * i / parts, end = count * (i + 1) / parts;
-                queue_.push_back([&fn, &done, begin, end] {
-                    fn(begin, end);
-                    std::lock_guard l(done.mutex);
-                    if (--done.left == 0) done.cv.notify_one();
-                });
-            }
+            if (tail_) tail_->next = &batch;
+            else head_ = &batch;
+            tail_ = &batch;
         }
         work_.notify_all();
         fn(0, count / parts);
-        std::unique_lock l(done.mutex);
-        done.cv.wait(l, [&] { return done.left == 0; });
+        std::unique_lock lock(mutex_);
+        done_.wait(lock, [&] { return batch.left == 0; });
+    }
+
+    ~DecodePool() {
+        {
+            std::lock_guard lock(mutex_);
+            stop_ = true;
+        }
+        work_.notify_all();
+        for (auto& thread : threads_) thread.join();
     }
 
 private:
+    struct Batch {
+        const std::function<void(u32, u32)>& fn;
+        u32 count, parts, left;
+        u32 part = 1;  // the caller takes part zero
+        Batch* next = nullptr;
+    };
+
     DecodePool() {
         const char* v = std::getenv("MH4N_DECODE_THREADS");
         const unsigned cores = std::thread::hardware_concurrency();
-        threads_ = v != nullptr ? static_cast<unsigned>(std::max(0, std::atoi(v))) : std::min(3u, cores > 2 ? cores - 2 : 0u);
-        for (unsigned i = 0; i < threads_; ++i) {
-            std::thread([this] {
-                SetHostThreadName("mh4n-decode");
-                for (;;) {
-                    std::function<void()> job;
-                    {
-                        std::unique_lock lock(mutex_);
-                        work_.wait(lock, [this] { return !queue_.empty(); });
-                        job = std::move(queue_.front());
-                        queue_.pop_front();
-                    }
-                    job();
-                }
-            }).detach();  // (they live as long as the process: nothing to join at exit)
+        const unsigned n = v ? static_cast<unsigned>(std::max(0, std::atoi(v))) : std::min(3u, cores > 2 ? cores - 2 : 0u);
+        // A partial pool still works. With zero workers the caller decodes the whole texture.
+        for (unsigned i = 0; i < n; ++i) {
+            try {
+                threads_.emplace_back([this] { Run(); });
+            } catch (const std::bad_alloc&) {
+                break;
+            } catch (const std::system_error&) {
+                break;
+            }
         }
     }
+
+    void Run() {
+        SetHostThreadName("mh4n-decode");
+        std::unique_lock lock(mutex_);
+        for (;;) {
+            work_.wait(lock, [this] { return stop_ || head_; });
+            if (!head_) return;
+            Batch& batch = *head_;
+            const u32 part = batch.part++;
+            if (batch.part == batch.parts) {
+                head_ = batch.next;
+                if (!head_) tail_ = nullptr;
+            }
+            lock.unlock();
+            batch.fn(batch.count * part / batch.parts, batch.count * (part + 1) / batch.parts);
+            lock.lock();
+            if (--batch.left == 0) done_.notify_all();
+        }
+    }
+
     std::mutex mutex_;
-    std::condition_variable work_;
-    std::deque<std::function<void()>> queue_;
-    unsigned threads_ = 0;
+    std::condition_variable work_, done_;
+    Batch* head_ = nullptr;
+    Batch* tail_ = nullptr;
+    bool stop_ = false;
+    std::vector<std::thread> threads_;
 };
 
 // A texture of at least this many texels is decoded by DecodePool's threads too: ETC1's, and the others' (cheaper a
@@ -332,10 +357,10 @@ bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Fo
     const std::size_t tile_bytes = TileBytes(format);
     const std::size_t stride = tile_bytes * (width / 8);
     // the rows of tiles, on DecodePool's threads too for a big texture
-    const auto rows_of_tiles = [&](const std::function<void(u32, u32)>& fn) {
+    const auto rows_of_tiles = [&](const auto& fn) {
         const bool etc = format == Format::ETC1 || format == Format::ETC1A4;
         if (width * height >= (etc ? kParallelTexelsEtc : kParallelTexels)) {
-            DecodePool::Get().For(height / 8, fn);
+            DecodePool::Get().For(height / 8, std::cref(fn));
         } else {
             fn(0, height / 8);
         }
