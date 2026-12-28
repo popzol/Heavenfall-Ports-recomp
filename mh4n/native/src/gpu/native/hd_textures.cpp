@@ -401,24 +401,29 @@ void HdTextures::Load(const std::string& root, bool sync, bool bc7) {
         return;
     }
     std::error_code ec;
-    if (root.empty() || !fs::is_directory(utf8::PathFromUtf8(root), ec)) {
+    const auto root_path = utf8::PathFromUtf8(root);
+    if (root.empty() || !fs::is_directory(root_path, ec)) {
         if (!root.empty()) MH4N_LOG(Info, kLog, "no texture packs ({} is not a folder)", root);
         return;
     }
     // each folder under the root is a pack (Azahar's load/textures/<title id>/, or the pack's own folder), and the root
     // itself when it holds texture files or a pack.json
     std::vector<fs::path> dirs;
-    for (const auto& e : fs::directory_iterator(utf8::PathFromUtf8(root), fs::directory_options::skip_permission_denied, ec)) {
-        std::error_code de;
-        if (e.is_directory(de)) dirs.push_back(e.path());
+    if (fs::exists(root_path / "pack.json", ec)) {
+        dirs.push_back(root_path);
+    } else {
+        for (const auto& e : fs::directory_iterator(root_path, fs::directory_options::skip_permission_denied, ec)) {
+            std::error_code de;
+            if (e.is_directory(de)) {
+                dirs.push_back(e.path());
+            } else if (e.is_regular_file(de) && utf8::PathToUtf8(e.path().filename()).rfind("tex1_", 0) == 0) {
+                // ScanPack will visit all subdirectories as part of this pack.
+                dirs.assign(1, root_path);
+                break;
+            }
+        }
+        std::sort(dirs.begin(), dirs.end());
     }
-    std::sort(dirs.begin(), dirs.end());
-    bool root_pack = fs::exists(utf8::PathFromUtf8(root) / "pack.json", ec);
-    for (const auto& e : fs::directory_iterator(utf8::PathFromUtf8(root), fs::directory_options::skip_permission_denied, ec)) {
-        std::error_code de;
-        root_pack |= e.is_regular_file(de) && utf8::PathToUtf8(e.path().filename()).rfind("tex1_", 0) == 0;
-    }
-    if (root_pack) dirs.assign(1, utf8::PathFromUtf8(root));
     u64 total_files = 0;
     const auto t0 = std::chrono::steady_clock::now();
     for (const fs::path& dir : dirs) {
