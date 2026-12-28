@@ -5550,7 +5550,7 @@ private:
                 return j < faces.size() ? key.faces[j] : level_keys[j - faces.size()];
             };
             size_t first_missing = count;
-            bool waiting = false, received = false;
+            bool waiting = false, received = false, finish_now = false;
             for (size_t j = 0; j < count; ++j) {
                 const auto& k = key_at(j);
                 if (texture_cache_->Has(k)) continue;
@@ -5566,9 +5566,9 @@ private:
                 if (auto done = decoder_->Take(k, pending)) {
                     received = true;
                     if (!texture_cache_->Insert(k, done->hash, std::move(done->rgba8))) {
-                        // Expired, stale or failed. Get resolves this entire image below.
-                        waiting = false;
-                        break;
+                        // Get will resolve this entire image. Still take the other finished
+                        // levels now, since a future cache hit would bypass their requests.
+                        finish_now = true;
                     }
                 } else if (pending) {
                     waiting = true;
@@ -5589,7 +5589,7 @@ private:
                     }
                 }
             }
-            if (waiting) {
+            if (waiting && !finish_now) {
                 texture_pending_ = true;
                 return nullptr;  // (the draw is left out: DrawImpl)
             }
