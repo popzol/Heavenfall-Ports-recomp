@@ -253,6 +253,19 @@ public class HomePresenterTest {
         assertNull("no Play when the library is not good", screen(in, JobProgress.IDLE, true, false).play);
     }
 
+    @Test
+    public void playStillShowsWhyAddingMh4gStoppedAfterTheFolderChanged() {
+        HomeModel.Input in = good();
+        HomeModel.Block missing = HomeModel.sourceBlock("mh4g", Source.MISSING, null);
+        JobProgress failed = JobProgress.failed(new UpdateException(UpdateFailure.BUILD_GAME_FILES, missing.reason,
+                missing.advice, "mh4g", null), 0);
+        HomePresenter.Screen home = screen(in, failed, true, false);
+        assertEquals(Command.PLAY, home.main.press());
+        assertNull(home.bar);
+        assertEquals(missing.reason, home.failure.reason);
+        assertEquals(missing.advice, home.failure.advice);
+    }
+
     /** No failure card when the job did not fail (the model's own state line says what is going on). */
     @Test
     public void noFailureCardWithoutAFailure() {

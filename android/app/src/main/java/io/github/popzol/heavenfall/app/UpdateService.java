@@ -242,10 +242,17 @@ public final class UpdateService extends Service {
             if (!running()) stopSelf();
             return START_NOT_STICKY;
         }
-        UpdateRequest request = intent == null ? null : savedRequest(this);
         Thread w = worker;
-        if (request == null || (w != null && w.isAlive())) {
-            if (w == null || !w.isAlive()) stopSelf();
+        if (w != null && w.isAlive()) return START_NOT_STICKY;
+        UpdateRequest request = intent == null ? null : savedRequest(this);
+        if (request == null) {
+            if (progress.active()) {
+                JobProgress end = JobState.failedStart(Locations.places(this), Locations.gameFolder(this), progress.permille);
+                publish(end);
+                finish(end);
+            } else {
+                stopSelf();
+            }
             return START_NOT_STICKY;
         }
         timedOut = false;

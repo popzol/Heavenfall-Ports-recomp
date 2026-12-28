@@ -70,7 +70,7 @@ public class MorePresenterTest {
         for (MorePresenter.Row r : groups.get(1).rows) game.add(r.entry);
         for (MorePresenter.Row r : groups.get(2).rows) app.add(r.entry);
         assertEquals(Arrays.asList(More.IMPORT_SAVE, More.EXPORT_SAVE, More.UNDO_IMPORT, More.SAVE_FOLDER, More.EVENT_QUESTS), save);
-        assertEquals(Arrays.asList(More.GAME_FOLDER, More.MH_XX, More.MY_SONGS, More.CHECK_UPDATES, More.REINSTALL, More.REBUILD), game);
+        assertEquals(Arrays.asList(More.GAME_FOLDER, More.MH_XX, More.MH4G, More.MY_SONGS, More.CHECK_UPDATES, More.REINSTALL, More.REBUILD), game);
         assertEquals(Arrays.asList(More.LANGUAGE, More.CONTROLLERS, More.SHARE_LOG, More.CREDITS), app);
     }
 
@@ -103,6 +103,7 @@ public class MorePresenterTest {
         assertEquals(Command.EVENT_QUESTS, row(rows, More.EVENT_QUESTS).press());
         assertEquals(Command.CHOOSE_FOLDER, row(rows, More.GAME_FOLDER).press());
         assertEquals(Command.OPEN_XX, row(rows, More.MH_XX).press());
+        assertEquals(Command.OPEN_MH4G, row(rows, More.MH4G).press());
         assertEquals(Command.OPEN_SONGS, row(rows, More.MY_SONGS).press());
         assertEquals(Command.CHECK_UPDATES, row(rows, More.CHECK_UPDATES).press());
         assertEquals(Command.CONFIRM_REINSTALL, row(rows, More.REINSTALL).press());
@@ -120,7 +121,7 @@ public class MorePresenterTest {
         HomeModel.Input in = input();
         in.storage = Storage.NO_PERMISSION;
         List<MorePresenter.Row> rows = rows(in);
-        for (More m : new More[] {More.GAME_FOLDER, More.MH_XX, More.IMPORT_SAVE, More.EVENT_QUESTS}) {
+        for (More m : new More[] {More.GAME_FOLDER, More.MH_XX, More.MH4G, More.IMPORT_SAVE, More.EVENT_QUESTS}) {
             MorePresenter.Row r = row(rows, m);
             assertFalse(m.name(), r.enabled);
             assertEquals(m.name(), Command.NONE, r.press());
@@ -233,24 +234,41 @@ public class MorePresenterTest {
     public void xxPageStates() {
         HomeModel.Input in = input();
         in.xx = Source.MISSING;
-        MorePresenter.XxPage missing = MorePresenter.xxPage(model.compute(in), in);
+        MorePresenter.GamePage missing = MorePresenter.gamePage(in, More.MH_XX);
         assertEquals("hf_problem_xx_missing", missing.state.key);
         assertEquals("hf_advice_xx_missing", missing.advice.key);
 
         in.xx = Source.ENCRYPTED;
-        assertEquals("hf_problem_xx_encrypted", MorePresenter.xxPage(model.compute(in), in).state.key);
+        assertEquals("hf_problem_xx_encrypted", MorePresenter.gamePage(in, More.MH_XX).state.key);
 
         in.xx = Source.GOOD;
-        MorePresenter.XxPage found = MorePresenter.xxPage(model.compute(in), in);
+        MorePresenter.GamePage found = MorePresenter.gamePage(in, More.MH_XX);
         assertEquals("hf_xx_state_found", found.state.key);
         assertEquals("hf_xx_advice_update", found.advice.key);
 
         in.installed = Support.installed("beta", "0.2.3", "s", sha('a'), true, sha('b'), "t", sha('b'));
-        MorePresenter.XxPage used = MorePresenter.xxPage(model.compute(in), in);
+        MorePresenter.GamePage used = MorePresenter.gamePage(in, More.MH_XX);
         assertEquals("hf_xx_state_in_use", used.state.key);
         assertNull(used.advice);
         assertTrue(used.what.key.startsWith("hf_xx_"));
         assertEquals("hf_xx_where", used.where.key);
         assertNotNull(used.state);
+    }
+
+    @Test
+    public void mh4gPageFollowsItsOwnCopyReleaseAndInstalledState() {
+        HomeModel.Input in = input();
+        in.xx = Source.GOOD;
+        assertEquals("hf_problem_mh4g_missing", MorePresenter.gamePage(in, More.MH4G).state.key);
+        in.mh4g = Source.GOOD;
+        assertEquals("hf_note_mh4g_missing", MorePresenter.gamePage(in, More.MH4G).advice.key);
+        in.mh4gBytes = java.util.Collections.singletonMap("", 123L);
+        MorePresenter.GamePage page = MorePresenter.gamePage(in, More.MH4G);
+        assertEquals("hf_mh4g_state_found", page.state.key);
+        assertEquals("hf_mh4g_advice_update", page.advice.key);
+        in.installed = in.installed.applied("0.2.3", "s", sha('a'), false, true, sha('b'), sha('b'), "", Regions.USA);
+        assertEquals("hf_mh4g_state_in_use", MorePresenter.gamePage(in, More.MH4G).state.key);
+        in.mh4g = Source.MISSING;
+        assertEquals("hf_note_mh4g_save", MorePresenter.gamePage(in, More.MH4G).advice.key);
     }
 }

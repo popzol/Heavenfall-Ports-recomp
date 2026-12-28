@@ -13,7 +13,7 @@
 #define DUMP_ID_EUR 0x0004000000126100ull   /* the base game, EUR */
 #define DUMP_ID_USA 0x0004000000126300ull   /* the base game, USA */
 #define DUMP_ID_XX 0x0004000000197100ull    /* MH XX (JPN): the second game of an XX set (docs/install/launcher.md) */
-#define DUMP_ID_MH4G 0x000400000011D700ull  /* Monster Hunter 4G (JPN): emulator only, never read; the launcher names it */
+#define DUMP_ID_MH4G 0x000400000011D700ull  /* Monster Hunter 4G (JPN): Android donor only */
 #define DUMP_ID_UPDATE_EUR 0x0004000E00126100ull   /* MH4U's update, EUR: a format 4 set's code (patchset.h) */
 #define DUMP_ID_UPDATE_USA 0x0004000E00126300ull   /* MH4U's update, USA (v1.3.0: the recompiled game's) */
 #define DUMP_IDENTIFY_BYTES 0x200u
@@ -58,6 +58,11 @@ int dump_romfs_hash(TitleRead read, void *ctx, void *handle, uint8_t hash[32]);
 
 /* Everything above and the file list. On failure `d` holds nothing to free. */
 int dump_open(Dump *d, TitleRead read, void *ctx, void *handle);
+
+/* Like dump_identify and dump_open for MH4G alone. The Android donor needs only its RomFS and .code.
+ * An encrypted MH4G gives TITLE_E_ENCRYPTED, a different game TITLE_E_GAME. Release with dump_close. */
+int dump_identify_other(TitleRead read, void *ctx, void *handle, uint64_t *title_id, uint64_t *ncch_offset);
+int dump_open_other(Dump *d, TitleRead read, void *ctx, void *handle);
 
 /* MH4U's update (a decrypted CIA: header, certificate chain, ticket, TMD, then its content, an NCCH; or that NCCH
  * bare), as a format 4 set's code is read from it: its header (title id, region, the ExeFS superblock hash at

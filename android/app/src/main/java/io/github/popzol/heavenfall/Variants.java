@@ -48,7 +48,11 @@ public final class Variants {
 
     /** The key of editions.json's {@code sets}: {@code usa}, {@code usa_xx}, {@code usa.HUD80}, {@code usa_xx.HUD80}. */
     public static String setKey(String region, boolean withXx, String variant) {
-        String base = withXx ? region + "_xx" : region;
+        return setKey(region, withXx, false, variant);
+    }
+
+    public static String setKey(String region, boolean withXx, boolean withMh4g, String variant) {
+        String base = region + (withXx ? "_xx" : "") + (withMh4g ? "_4g" : "");
         return variant == null || variant.isEmpty() ? base : base + "." + variant;
     }
 

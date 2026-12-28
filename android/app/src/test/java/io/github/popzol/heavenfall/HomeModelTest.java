@@ -368,6 +368,27 @@ public class HomeModelTest {
         return in;
     }
 
+    @Test
+    public void applyingOptionsNeedsTheInstalledGamesEvenAfterSkippingRemoval() {
+        HomeModel.Input in = withVariants("HUD80");
+        in.installed = in.installed.applied("0.2.3", "s", sha('a'), true, true, sha('b'), sha('b'), "", Regions.USA);
+        in.releaseHasXxSet = true;
+        in.mh4gXxBytes = java.util.Collections.singletonMap("HUD80", 11 * MB);
+        in.skipped = run(in).skipRecord;
+        HomeModel.Output out = run(in);
+        assertEquals(Action.APPLY_OPTIONS, out.action);
+        assertFalse(out.enabled);
+        assertTrue(out.canPlay);
+        assertTrue(blocked(out, "hf_apply_xx_needed"));
+        assertTrue(blocked(out, "hf_apply_mh4g_needed"));
+        in.xx = Source.GOOD;
+        in.mh4g = Source.ENCRYPTED;
+        assertTrue(blocked(run(in), "hf_problem_mh4g_encrypted"));
+        in.mh4g = Source.GOOD;
+        assertEquals(Action.APPLY_OPTIONS, run(in).action);
+        assertTrue(run(in).enabled);
+    }
+
     /** Catches the main button staying "Play" while the chosen options need a version of the mod that is not installed. */
     @Test
     public void aChosenVariantOtherThanTheInstalledOneOffersToApplyTheOptions() {
@@ -702,11 +723,13 @@ public class HomeModelTest {
         for (More m : More.values()) assertTrue(m.labelKey().startsWith("hf_more_"));
     }
 
-    /** The checklist always lists the five lines, optional MH XX last, for the first-run assistant. */
+    /** The checklist always lists the six lines, optional games last, for the first-run assistant. */
     @Test
     public void checklist() {
         HomeModel.Output out = run(good());
-        assertEquals(5, out.checks.size());
+        assertEquals(6, out.checks.size());
+        assertEquals("hf_check_mh4g", out.checks.get(5).label.key);
+        assertFalse(out.checks.get(5).required);
         for (HomeModel.Check c : out.checks.subList(0, 4)) {
             assertEquals(HomeModel.CheckStatus.OK, c.status);
             assertTrue(c.label.key, c.required);
@@ -766,5 +789,79 @@ public class HomeModelTest {
         HomeModel.Input in = good();
         in.latestApp = "v1.1.0";
         assertEquals(Action.UPDATE, run(in).action);
+    }
+
+    @Test
+    public void addingMh4gOrReplacingTheModWarnsAboutMissingInstalledGames() {
+        HomeModel.Input in = good();
+        in.installed = installed("0.2.3", true);
+        in.releaseHasXxSet = true;
+        in.mh4g = Source.GOOD;
+        in.mh4gBytes = in.mh4gXxBytes = java.util.Collections.singletonMap("", 12 * MB);
+        Text lostXx = new Text("hf_note_remove_xx");
+        assertState("hf_state_mh4g_found", run(in));
+        assertTrue(run(in).notes.contains(lostXx));
+        in.xx = Source.GOOD;
+        assertFalse(run(in).notes.contains(lostXx));
+        in.xx = in.mh4g = Source.MISSING;
+        in.latestApp = "v1.1";
+        assertFalse(run(in).notes.contains(lostXx));
+        in.latestMod = "v0.3";
+        assertTrue(run(in).notes.contains(lostXx));
+        in.installed = in.installed.applied("0.2.3", "s", sha('a'), true, true, sha('b'), sha('b'), "", Regions.USA);
+        for (Text note : new Text[] {lostXx, new Text("hf_note_remove_mh4g")}) {
+            assertTrue(run(in).notes.contains(note));
+            assertTrue(StartChoice.reinstall(in).removals(in).contains(note));
+            assertFalse(StartChoice.rebuild(in).removals(in).contains(note));
+        }
+    }
+
+    @Test
+    public void mh4gChangesAreSkippableAndUseExactlyOneDelta() {
+        HomeModel.Input in = withVariants("HUD80");
+        in.mh4g = Source.GOOD;
+        in.mh4gBytes = java.util.Collections.singletonMap("HUD80", 11 * MB);
+        HomeModel.Output add = run(in);
+        assertEquals(Action.UPDATE, add.action);
+        assertState("hf_state_mh4g_found", add);
+        assertTrue(add.canPlay && add.includesBuild);
+        assertTrue(StartChoice.forAction(add.action, in).mh4g);
+        assertEquals(351 * MB, add.cost.downloadBytes);
+        in.skipped = Skipped.tryParse(add.skipRecord.toJson());
+        assertFalse(run(in).action == Action.UPDATE);
+        in.installed = in.installed.applied("0.2.3", "s", sha('a'), false, true, sha('b'), sha('b'), "HUD80", Regions.USA);
+        assertEquals(Action.PLAY, run(in).action);
+        in.mh4g = Source.MISSING;
+        HomeModel.Output remove = run(in);
+        assertEquals(Action.UPDATE, remove.action);
+        assertState("hf_state_mh4g_removed", remove);
+        assertTrue(remove.notes.contains(new Text("hf_note_mh4g_save")));
+        assertFalse(StartChoice.forAction(remove.action, in).mh4g);
+        assertEquals(346 * MB, remove.cost.downloadBytes);
+        in.skipped = Skipped.tryParse(remove.skipRecord.toJson());
+        assertEquals(Action.PLAY, run(in).action);
+        in.latestMod = null;
+        assertEquals(Action.PLAY, run(in).action);
+        assertTrue(StartChoice.rebuild(in).mh4g);
+    }
+
+    @Test
+    public void missingMh4gSetOrBadFileIsOnlyANote() {
+        HomeModel.Input in = good();
+        in.mh4g = Source.GOOD;
+        in.mh4gBytes = java.util.Collections.emptyMap();
+        assertEquals(Action.PLAY, run(in).action);
+        assertTrue(run(in).notes.contains(new Text("hf_note_mh4g_missing")));
+        in.mh4g = Source.WRONG_VERSION;
+        assertEquals(Action.PLAY, run(in).action);
+        assertTrue(run(in).notes.contains(new Text("hf_problem_mh4g_version")));
+        in.mh4g = Source.GOOD;
+        in.xx = Source.GOOD;
+        in.releaseHasXxSet = true;
+        in.mh4gXxBytes = java.util.Collections.singletonMap("", 12 * MB);
+        in.sharedBytes = 6 * MB;
+        in.setXxBytes = 42 * MB;
+        assertEquals(60 * MB, run(in).cost.downloadBytes);
+        assertTrue(run(in).notes.contains(new Text("hf_state_mh4g_found")));
     }
 }

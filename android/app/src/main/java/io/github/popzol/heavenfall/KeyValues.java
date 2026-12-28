@@ -56,6 +56,10 @@ final class KeyValues {
     }
 
     /** A SHA-256 as lower-case hex, or "" when the layer gave none. */
+    String optionalHash(String key) {
+        return values.containsKey(key) ? hash(key) : "";
+    }
+
     String hash(String key) {
         String v = string(key);
         if (!v.isEmpty() && !Json.isSha256(v)) throw new IllegalArgumentException("the native layer's " + key + " is not a SHA-256");

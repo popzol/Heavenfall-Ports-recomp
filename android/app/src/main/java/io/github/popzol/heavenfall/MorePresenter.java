@@ -11,7 +11,7 @@ import java.util.List;
  */
 public final class MorePresenter {
     public enum Command {
-        NONE, IMPORT_SAVE, EXPORT_SAVE, CONFIRM_UNDO_IMPORT, SAVE_FOLDER, EVENT_QUESTS, CHOOSE_FOLDER, OPEN_XX, OPEN_SONGS,
+        NONE, IMPORT_SAVE, EXPORT_SAVE, CONFIRM_UNDO_IMPORT, SAVE_FOLDER, EVENT_QUESTS, CHOOSE_FOLDER, OPEN_XX, OPEN_MH4G, OPEN_SONGS,
         /** Forgets a skipped update and asks for the latest releases again. */
         CHECK_UPDATES,
         CONFIRM_REINSTALL, CONFIRM_REBUILD, CHOOSE_LANGUAGE, OPEN_CONTROLLERS, SHARE_LOG, OPEN_CREDITS
@@ -52,16 +52,18 @@ public final class MorePresenter {
         }
     }
 
-    /** The MH XX page: what it adds, where to copy it, and how it stands. */
-    public static final class XxPage {
-        public final Text what = new Text("hf_xx_what");
-        public final Text where = new Text("hf_xx_where");
+    /** An optional game: what it adds, where to copy it, and how it stands. */
+    public static final class GamePage {
+        public final Text what;
+        public final Text where;
         /** The state of the dump now. */
         public final Text state;
         /** What to do about it; null when there is nothing to do. */
         public final Text advice;
 
-        XxPage(Text state, Text advice) {
+        GamePage(boolean mh4g, Text state, Text advice) {
+            what = new Text(mh4g ? "hf_mh4g_what" : "hf_xx_what");
+            where = new Text(mh4g ? "hf_mh4g_where" : "hf_xx_where");
             this.state = state;
             this.advice = advice;
         }
@@ -106,6 +108,7 @@ public final class MorePresenter {
             case EVENT_QUESTS: return Command.EVENT_QUESTS;
             case GAME_FOLDER: return Command.CHOOSE_FOLDER;
             case MH_XX: return Command.OPEN_XX;
+            case MH4G: return Command.OPEN_MH4G;
             case MY_SONGS: return Command.OPEN_SONGS;
             case CHECK_UPDATES: return Command.CHECK_UPDATES;
             case REINSTALL: return Command.CONFIRM_REINSTALL;
@@ -129,16 +132,19 @@ public final class MorePresenter {
                 : c == Command.CONFIRM_UNDO_IMPORT ? "hf_confirm_undo_import_text" : "hf_confirm_rebuild_text");
     }
 
-    public static XxPage xxPage(HomeModel.Output out, HomeModel.Input in) {
-        HomeModel.Check xx = null;
-        for (HomeModel.Check c : out.checks) {
-            if (c.label.key.equals("hf_check_xx")) xx = c;
+    public static GamePage gamePage(HomeModel.Input in, HomeModel.More game) {
+        boolean mh4g = game == HomeModel.More.MH4G;
+        HomeModel.Source source = mh4g ? in.mh4g : in.xx;
+        boolean used = in.installed != null && (mh4g ? in.installed.withMh4g : in.installed.withXx);
+        if (source != HomeModel.Source.GOOD) {
+            HomeModel.Block problem = HomeModel.sourceBlock(mh4g ? "mh4g" : "xx", source, null);
+            Text advice = mh4g && used && source == HomeModel.Source.MISSING ? new Text("hf_note_mh4g_save") : problem.advice;
+            return new GamePage(mh4g, problem.reason, advice);
         }
-        if (xx == null || xx.status == HomeModel.CheckStatus.OK) {
-            boolean used = in.installed != null && in.installed.withXx;
-            return new XxPage(new Text(used ? "hf_xx_state_in_use" : "hf_xx_state_found"),
-                    used ? null : new Text("hf_xx_advice_update"));
-        }
-        return new XxPage(xx.problem.reason, xx.problem.advice);
+        Text state = new Text(mh4g ? (used ? "hf_mh4g_state_in_use" : "hf_mh4g_state_found")
+                : (used ? "hf_xx_state_in_use" : "hf_xx_state_found"));
+        Text advice = used ? null : new Text(mh4g ? "hf_mh4g_advice_update" : "hf_xx_advice_update");
+        if (mh4g && in.latestMod != null && !in.hasMh4gDelta()) advice = new Text("hf_note_mh4g_missing");
+        return new GamePage(mh4g, state, advice);
     }
 }

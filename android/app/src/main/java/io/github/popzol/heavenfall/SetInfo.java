@@ -1,7 +1,7 @@
 package io.github.popzol.heavenfall;
 
 /**
- * A downloaded set's head, read without applying it: its format, edition, version and region, whether it needs MH XX,
+ * A downloaded set's head, read without applying it: its format, edition, version and region, whether it needs MH XX or MH4G,
  * the shared file it names (hash and size) and the update it was made for (title and ExeFS hash). A format newer than
  * the applier reads is {@link #needsNewerApp}: only that and the format are known then.
  */
@@ -17,6 +17,9 @@ public final class SetInfo {
     public final boolean needsXx;
     public final String xxTitleId;
     public final String xxRomfsSha256;
+    public final boolean needsOther;
+    public final String otherTitleId;
+    public final String otherRomfsSha256;
     public final boolean needsShared;
     public final long sharedSize;
     public final String sharedSha256;
@@ -36,6 +39,9 @@ public final class SetInfo {
         needsXx = kv.flag("xx");
         xxTitleId = TitleIds.normalize(kv.string("xx_title"));
         xxRomfsSha256 = kv.hash("xx_romfs_sha256");
+        needsOther = kv.flag("other", false);
+        otherTitleId = needsOther ? TitleIds.normalize(kv.string("other_title")) : "";
+        otherRomfsSha256 = needsOther ? kv.hash("other_romfs_sha256") : "";
         needsShared = kv.flag("shared");
         sharedSize = kv.longValue("shared_size");
         sharedSha256 = kv.hash("shared_sha256");

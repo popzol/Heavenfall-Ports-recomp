@@ -16,7 +16,7 @@ import java.util.Locale;
  * its start and when the folder's files change, the game folder screen, Play), so that Share log answers "which file
  * did the app read, and why did it say no" without asking the player for a listing. Every file of the folder's top
  * level is named with its size and, for a dump's extension, what the reader said of it; the subfolders that hold dumps
- * (never read) are named; the three choices close each look. No folder path (only its name), no save, nothing of the
+ * (never read) are named; the four choices close each look. No folder path (only its name), no save, nothing of the
  * player's but the files' names. The file keeps its newest entries within {@link #CAP} bytes.
  */
 public final class FolderLog {
@@ -29,7 +29,7 @@ public final class FolderLog {
     private FolderLog() {
     }
 
-    /** The lines of one look at the folder: its files, what each is, the subfolders with dumps and the three choices. */
+    /** The lines of one look at the folder: its files, what each is, the subfolders with dumps and the four choices. */
     public static List<String> scanLines(DumpScan.Found found, String preferRegion) {
         List<String> out = new ArrayList<>();
         int dumps = 0;
@@ -40,7 +40,7 @@ public final class FolderLog {
             out.add("subfolders with dumps (not read: only the folder's own files are): " + String.join(", ", found.subfolders));
         }
         out.add("taken: game " + choice(found.game, found.gameFile) + "; update " + choice(found.update, found.updateFile)
-                + "; MH XX " + choice(found.xx, found.xxFile));
+                + "; MH XX " + choice(found.xx, found.xxFile) + "; MH4G " + choice(found.mh4g, found.mh4gFile));
         out.add("region: " + (found.region == null ? "none known" : found.region)
                 + (preferRegion == null ? "" : " (the installed mod's: " + preferRegion + ")"));
         return out;
@@ -64,7 +64,8 @@ public final class FolderLog {
             b.append(", code ").append(id.exefsSha256.isEmpty() ? "unknown" : id.exefsSha256.substring(0, Math.min(16, id.exefsSha256.length())));
             b.append(", TMD ").append(id.titleVersion < 0 ? "none" : version(id.titleVersion));
         }
-        b.append(" -> ").append(DumpScan.sourceOf(id, id.kind));
+        if (id.mh4g != HomeModel.Source.MISSING) b.append(" -> MH4G ").append(id.mh4g);
+        else b.append(" -> ").append(DumpScan.sourceOf(id, id.kind));
         if (!id.detail.isEmpty()) b.append(" (the reader: ").append(id.detail).append(')');
         return b.toString();
     }

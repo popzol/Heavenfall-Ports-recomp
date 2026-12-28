@@ -26,7 +26,7 @@ public final class Installed {
     public final String modVersion;
     public final String setName;
     public final String setSha256;
-    public final boolean withXx;
+    public final boolean withXx, withMh4g;
     public final String codeSha256;
     /** The mod's code digest when it was applied ({@link ModCode}). */
     public final String modCodeSha256;
@@ -80,6 +80,13 @@ public final class Installed {
     public Installed(String edition, String modVersion, String setName, String setSha256, boolean withXx,
                      String codeSha256, String modCodeSha256, String libraryId, String libraryCodeSha256,
                      LibraryFile libraryFile, String libraryKey, long fullBuildSeconds, String variant, String region) {
+        this(edition, modVersion, setName, setSha256, withXx, false, codeSha256, modCodeSha256, libraryId,
+                libraryCodeSha256, libraryFile, libraryKey, fullBuildSeconds, variant, region);
+    }
+
+    private Installed(String edition, String modVersion, String setName, String setSha256, boolean withXx, boolean withMh4g,
+                     String codeSha256, String modCodeSha256, String libraryId, String libraryCodeSha256,
+                     LibraryFile libraryFile, String libraryKey, long fullBuildSeconds, String variant, String region) {
         if (!Regions.isKnown(region)) throw new InvalidException("installed.json: region " + region);
         this.region = region;
         this.variant = variant == null ? "" : variant;
@@ -90,6 +97,7 @@ public final class Installed {
         this.setName = require(setName, "set_name");
         this.setSha256 = sha(setSha256, "set_sha256", false);
         this.withXx = withXx;
+        this.withMh4g = withMh4g;
         this.codeSha256 = sha(codeSha256, "code_sha256", false);
         this.modCodeSha256 = sha(modCodeSha256, "mod_code_sha256", false);
         this.libraryId = libraryId == null ? "" : libraryId;
@@ -137,7 +145,7 @@ public final class Installed {
         if (libraryId == null || libraryId.trim().isEmpty() || file == null) {
             throw new InvalidException("installed.json: a library needs its tools' id and its file");
         }
-        return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, libraryId,
+        return new Installed(edition, modVersion, setName, setSha256, withXx, withMh4g, codeSha256, modCodeSha256, libraryId,
                 builtFrom, file, objectsKey, fullBuildSeconds > 0 ? fullBuildSeconds : this.fullBuildSeconds, variant, region);
     }
 
@@ -153,7 +161,7 @@ public final class Installed {
     /** The same for the set of {@code variant} ({@link Variants}), applied over the default set {@code setName}. */
     public Installed applied(String modVersion, String setName, String setSha256, boolean withXx, String codeSha256,
                              String modCodeSha256, String variant) {
-        return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, libraryId,
+        return new Installed(edition, modVersion, setName, setSha256, withXx, withMh4g, codeSha256, modCodeSha256, libraryId,
                 libraryCodeSha256, libraryFile, libraryKey, fullBuildSeconds, variant, region);
     }
 
@@ -164,10 +172,16 @@ public final class Installed {
      */
     public Installed applied(String modVersion, String setName, String setSha256, boolean withXx, String codeSha256,
                              String modCodeSha256, String variant, String region) {
+        return applied(modVersion, setName, setSha256, withXx, withMh4g, codeSha256, modCodeSha256, variant, region);
+    }
+
+    public Installed applied(String modVersion, String setName, String setSha256, boolean withXx, boolean withMh4g,
+                             String codeSha256, String modCodeSha256, String variant, String region) {
         if (region.equals(this.region)) {
-            return applied(modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, variant);
+            return new Installed(edition, modVersion, setName, setSha256, withXx, withMh4g, codeSha256, modCodeSha256,
+                    libraryId, libraryCodeSha256, libraryFile, libraryKey, fullBuildSeconds, variant, region);
         }
-        return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, "", "", null, "",
+        return new Installed(edition, modVersion, setName, setSha256, withXx, withMh4g, codeSha256, modCodeSha256, "", "", null, "",
                 fullBuildSeconds, variant, region);
     }
 
@@ -187,8 +201,13 @@ public final class Installed {
     /** (E3) The record for an edition's first install of {@code region}'s game. */
     public static Installed fresh(String edition, String modVersion, String setName, String setSha256, boolean withXx,
                                   String codeSha256, String modCodeSha256, String variant, String region) {
-        return new Installed(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, "", "", null, "", 0,
-                variant, region);
+        return fresh(edition, modVersion, setName, setSha256, withXx, false, codeSha256, modCodeSha256, variant, region);
+    }
+
+    public static Installed fresh(String edition, String modVersion, String setName, String setSha256, boolean withXx,
+                                  boolean withMh4g, String codeSha256, String modCodeSha256, String variant, String region) {
+        return new Installed(edition, modVersion, setName, setSha256, withXx, withMh4g, codeSha256, modCodeSha256, "", "",
+                null, "", 0, variant, region);
     }
 
     /**
@@ -218,6 +237,7 @@ public final class Installed {
         Json.put(o, "set_name", setName);
         Json.put(o, "set_sha256", setSha256);
         Json.put(o, "xx", withXx);
+        Json.put(o, "mh4g", withMh4g);
         Json.put(o, "code_sha256", codeSha256);
         Json.put(o, "mod_code_sha256", modCodeSha256);
         Json.put(o, "library_id", libraryId);
@@ -242,6 +262,8 @@ public final class Installed {
         if (format == null || format != FORMAT) throw new InvalidException("installed.json: format " + format);
         Boolean xx = Json.bool(o, "xx");
         if (xx == null) throw new InvalidException("installed.json: no xx");
+        Boolean mh4g = o.has("mh4g") ? Json.bool(o, "mh4g") : Boolean.FALSE;
+        if (mh4g == null) throw new InvalidException("installed.json: invalid mh4g");
         String libSha = Json.string(o, "library_sha256");
         Long libSize = Json.integer(o, "library_size");
         Long libTime = Json.integer(o, "library_modified_ms");
@@ -257,7 +279,7 @@ public final class Installed {
             }
         }
         return new Installed(Json.string(o, "edition"), Json.string(o, "mod_version"), Json.string(o, "set_name"),
-                Json.string(o, "set_sha256"), xx, Json.string(o, "code_sha256"), Json.string(o, "mod_code_sha256"),
+                Json.string(o, "set_sha256"), xx, mh4g, Json.string(o, "code_sha256"), Json.string(o, "mod_code_sha256"),
                 Json.string(o, "library_id"), Json.string(o, "library_code_sha256"), file, hint(Json.string(o, "library_key")),
                 seconds(Json.integer(o, "full_build_s")), variantOf(Json.string(o, "variant")), regionOf(o));
     }

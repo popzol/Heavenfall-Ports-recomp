@@ -405,6 +405,15 @@ public class UpdatePlanTest {
         in.setAsset = null;
         in.forceBuild = true;
         assertEquals(Arrays.asList(StepKind.BUILD), kinds(make(in)));
+        in = base();
+        in.forceBuild = true;
+        in.latestApp = "v1.1.0";
+        in.appAsset = asset(APP_REPO, "v1.1.0", "Heavenfall-android.apk", 150L << 20);
+        in.installed = in.installed.applied("0.2.3", "s", sha('a'), true, true, sha('b'), sha('b'), "HUD80", Regions.USA);
+        UpdatePlan build = make(in);
+        assertEquals(Arrays.asList(StepKind.BUILD), kinds(build));
+        assertTrue(build.withXx && build.withMh4g);
+        assertEquals("HUD80", build.variant);
     }
 
     /** Every reason a plan cannot be made is named. */
@@ -502,5 +511,24 @@ public class UpdatePlanTest {
         UpdatePlan.Input in = base();
         in.library = HomeModel.Library.NONE;
         return in;
+    }
+
+    @Test
+    public void defaultMh4gIsADeltaEvenAcrossAnAppRestart() {
+        UpdatePlan.Input in = base();
+        in.mh4g = true;
+        in.variantAsset = asset(REPO, "v0.3", "HeavenfallBeta-android-USA-4G.hfpatch", 2L << 20);
+        in.latestApp = "v1.1.0";
+        in.appAsset = asset(APP_REPO, "v1.1.0", "Heavenfall-android.apk", 150L << 20);
+        UpdatePlan p = make(in);
+        Resume resume = p.resumeNote();
+        assertTrue(resume.withMh4g);
+        UpdatePlan rest = p.afterRestart(resume);
+        assertEquals(Arrays.asList(StepKind.SET, StepKind.VARIANT, StepKind.SHARED, StepKind.APPLY, StepKind.BUILD), kinds(rest));
+        assertEquals("", rest.variant);
+        assertTrue(rest.withBuildConfirmed().withMh4g && rest.withoutBuild().withMh4g);
+        assertTrue(rest.steps().get(4).conditional);
+        in.variantAsset = null;
+        assertEquals(UpdatePlan.Refusal.NO_SET, make(in).refusal);
     }
 }

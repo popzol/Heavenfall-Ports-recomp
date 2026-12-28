@@ -66,8 +66,12 @@ static int locate(TitleRead read, void *ctx, void *h, uint64_t *at, uint64_t *ci
     return TITLE_E_FORMAT;
 }
 
-/* The region of a game the dump reader takes: MH4U's base of either region, or MH XX. 0 for any other title. */
-static int known_game(uint64_t id, int *region) {
+/* Only the dedicated Android donor reader accepts MH4G. The launcher still identifies it as another game. */
+static int known_game(uint64_t id, int *region, int other) {
+    if (other) {
+        *region = REGION_JPN;
+        return id == DUMP_ID_MH4G;
+    }
     if (id == DUMP_ID_EUR) *region = REGION_EUR;
     else if (id == DUMP_ID_USA) *region = REGION_USA;
     else if (id == DUMP_ID_XX) *region = REGION_JPN;
@@ -76,31 +80,39 @@ static int known_game(uint64_t id, int *region) {
 }
 
 /* The game first, then whether it is decrypted: an encrypted copy of another game is not said to be encrypted. */
-static int check_ncch(const uint8_t *header, uint64_t *title_id, int *region) {
+static int check_ncch(const uint8_t *header, uint64_t *title_id, int *region, int other) {
     uint64_t id;
     int r;
     if (memcmp(header + 0x100, "NCCH", 4)) return TITLE_E_FORMAT;
     id = le64(header + 0x108);
     if (title_id) *title_id = id;   /* another game's too: the launcher names MH4G (find.c) */
-    if (!known_game(id, &r)) return TITLE_E_GAME;
+    if (!known_game(id, &r, other)) return TITLE_E_GAME;
     if (!(header[0x18F] & NO_CRYPTO)) return TITLE_E_ENCRYPTED;
     if (region) *region = r;
     return TITLE_OK;
 }
 
-int dump_identify(TitleRead read, void *ctx, void *handle, uint64_t *title_id, uint64_t *ncch_offset) {
+static int identify(TitleRead read, void *ctx, void *handle, uint64_t *title_id, uint64_t *ncch_offset, int other) {
     uint8_t header[NCCH_HEADER_SIZE];
     uint64_t at, cia_title = 0;
     int region, rc = locate(read, ctx, handle, &at, &cia_title);
     if (rc == TITLE_E_ENCRYPTED) {
         if (title_id) *title_id = cia_title;
-        return known_game(cia_title, &region) ? rc : TITLE_E_GAME;
+        return known_game(cia_title, &region, other) ? rc : TITLE_E_GAME;
     }
     if (rc) return rc;
     if (read(ctx, handle, at, header, sizeof header)) return TITLE_E_IO;
-    rc = check_ncch(header, title_id, NULL);
+    rc = check_ncch(header, title_id, NULL, other);
     if (!rc && ncch_offset) *ncch_offset = at;
     return rc;
+}
+
+int dump_identify(TitleRead read, void *ctx, void *handle, uint64_t *title_id, uint64_t *ncch_offset) {
+    return identify(read, ctx, handle, title_id, ncch_offset, 0);
+}
+
+int dump_identify_other(TitleRead read, void *ctx, void *handle, uint64_t *title_id, uint64_t *ncch_offset) {
+    return identify(read, ctx, handle, title_id, ncch_offset, 1);
 }
 
 int dump_romfs_hash(TitleRead read, void *ctx, void *handle, uint8_t hash[32]) {
@@ -294,7 +306,7 @@ static int read_exefs(Dump *d, TitleRead read, void *ctx, void *h, int code_only
     return TITLE_OK;
 }
 
-int dump_open(Dump *d, TitleRead read, void *ctx, void *handle) {
+static int open_game(Dump *d, TitleRead read, void *ctx, void *handle, int other) {
     uint8_t ivfc[IVFC_HEADER], l3[LEVEL3_HEADER];
     uint8_t *dirs = NULL, *files = NULL;
     uint32_t romfs_off, romfs_size, master, block_log, dir_off, dir_len, file_off, file_len, data_off;
@@ -306,12 +318,14 @@ int dump_open(Dump *d, TitleRead read, void *ctx, void *handle) {
     d->handle = handle;
     if ((rc = locate(read, ctx, handle, &d->ncch_offset, &d->title_id))) return rc;
     if (read(ctx, handle, d->ncch_offset, d->header, sizeof d->header)) return TITLE_E_IO;
-    if ((rc = check_ncch(d->header, &d->title_id, &d->region))) return rc;
+    if ((rc = check_ncch(d->header, &d->title_id, &d->region, other))) return rc;
     if (read(ctx, handle, d->ncch_offset + NCCH_HEADER_SIZE, d->exheader, sizeof d->exheader)) return TITLE_E_IO;
-    if ((rc = read_region(read, ctx, handle, d->ncch_offset, d->header, 0x190, &d->plain, &d->plain_len)) ||
-        (rc = read_region(read, ctx, handle, d->ncch_offset, d->header, 0x198, &d->logo, &d->logo_len)) ||
-        (rc = read_exefs(d, read, ctx, handle, 0)))
-        goto fail;
+    if (!other) {
+        if ((rc = read_region(read, ctx, handle, d->ncch_offset, d->header, 0x190, &d->plain, &d->plain_len)) ||
+            (rc = read_region(read, ctx, handle, d->ncch_offset, d->header, 0x198, &d->logo, &d->logo_len)))
+            goto fail;
+    }
+    if ((rc = read_exefs(d, read, ctx, handle, other))) goto fail;
 
     romfs_off = get_le32(d->header + 0x1B0);
     romfs_size = get_le32(d->header + 0x1B4);
@@ -358,6 +372,14 @@ fail:
     free(files);
     dump_close(d);
     return rc;
+}
+
+int dump_open(Dump *d, TitleRead read, void *ctx, void *handle) {
+    return open_game(d, read, ctx, handle, 0);
+}
+
+int dump_open_other(Dump *d, TitleRead read, void *ctx, void *handle) {
+    return open_game(d, read, ctx, handle, 1);
 }
 
 /* The region of MH4U's update of this title id; 0 for any other title. */

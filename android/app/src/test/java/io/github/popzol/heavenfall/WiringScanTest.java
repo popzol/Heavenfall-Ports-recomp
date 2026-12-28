@@ -110,7 +110,7 @@ public class WiringScanTest {
         assertEquals(java.util.Arrays.asList(".GameActivity", "io.github.popzol.heavenfall.app.HomeActivity"), exported);
         String debug = read("android/app/src/debug/AndroidManifest.xml");
         for (String name : new String[] {"com.mh4u.port.GameFolderActivity", "io.github.popzol.heavenfall.app.AssistantActivity",
-                "io.github.popzol.heavenfall.app.MoreActivity", "io.github.popzol.heavenfall.app.XxActivity"}) {
+                "io.github.popzol.heavenfall.app.MoreActivity", "io.github.popzol.heavenfall.app.OptionalGameActivity"}) {
             assertTrue(name, debug.contains("android:name=\"" + name + "\" android:exported=\"true\""));
         }
         String home = read(JAVA + "io/github/popzol/heavenfall/app/HomeActivity.java");

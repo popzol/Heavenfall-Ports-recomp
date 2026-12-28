@@ -24,11 +24,14 @@ in its releases: everything is made on your phone from your own copy of the game
 2. Your own decrypted copy of Monster Hunter 4 Ultimate, European or American (a `.3ds`, `.cci` or `.cxi` file).
 3. Your own decrypted copy of that same game's 1.1 update (a `.cia` file). It is the game's only update.
 4. Optional: your own decrypted copy of Monster Hunter XX, to add its gear looks and rare materials. You can skip it.
+5. On Android you can also copy your decrypted Monster Hunter 4G 1.2 (Rev 1) into the same folder, with or without
+   Monster Hunter XX. Open **More → Monster Hunter 4G** to check it. Update Heavenfall to add its exclusive weapons,
+   armor, Palico gear and event quests. If you remove MH4G and update, the gear stays in your save until you add it again.
 
 **Which game works.** The European and the American Monster Hunter 4 Ultimate both do, on Android and on Windows. Each one
 needs its own 1.1 update, of the same region: a European game with an American update, or the reverse, does not work. Some
-programs show the European update as version 1.1.0 and the American one as 1.3.0; both are the 1.1 update. Monster Hunter
-4G, the Japanese game, does not work in this app.
+programs show the European update as version 1.1.0 and the American one as 1.3.0; both are the 1.1 update. You still need MH4U
+to play, even with Monster Hunter 4G in the folder.
 
 **If your European game never started in version 1.2.0 on Android** (it built the game's code and closed on Play, every
 time): the fault was the app's, and your files and your save are fine. Update the app, open it and tap the button on the

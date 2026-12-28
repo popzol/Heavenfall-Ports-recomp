@@ -123,4 +123,25 @@ public class UpdateCheckTest {
             java.nio.file.Files.deleteIfExists(dir);
         }
     }
+
+    @Test
+    public void mh4gAvailabilityIsSpecificToRegionXxAndOptions() {
+        publish(beta.repository, "v0.4", beta.setName("eur", true), beta.setName("eur", true, true, "HUD80"),
+                beta.setName("usa", false, true, ""));
+        UpdateCheck.Latest latest = UpdateCheck.fetch(new ReleaseClient(server.map()), editions, beta);
+        HomeModel.Input in = new HomeModel.Input();
+        in.region = Regions.EUR;
+        in.xx = HomeModel.Source.GOOD;
+        in.chosenVariant = "HUD80";
+        UpdateCheck.fill(latest, editions, in);
+        assertTrue(in.hasMh4gDelta());
+        assertEquals(Long.valueOf(1001), in.mh4gXxBytes.get("HUD80"));
+        in.xx = HomeModel.Source.MISSING;
+        assertFalse(in.hasMh4gDelta());
+        in.chosenVariant = "";
+        assertFalse(in.hasMh4gDelta());
+        in.region = Regions.USA;
+        UpdateCheck.fill(latest, editions, in);
+        assertTrue(in.hasMh4gDelta());
+    }
 }

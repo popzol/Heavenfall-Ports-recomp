@@ -23,10 +23,11 @@ import io.github.popzol.heavenfall.MorePresenter;
 import io.github.popzol.heavenfall.ScreenTexts;
 import io.github.popzol.heavenfall.Skipped;
 import io.github.popzol.heavenfall.StartChoice;
+import io.github.popzol.heavenfall.Text;
 
 /**
  * More, in three groups side by side, each under its title: Your save (Import save, Export save, Undo the import while
- * its copy is there, Save folder, DLC and event quests), Game and mod (the game folder, MH XX, My songs, Check for updates,
+ * its copy is there, Save folder, DLC and event quests), Game and mod (the game folder, MH XX, MH4G, My songs, Check for updates,
  * Reinstall, Build again) and App (the language, the controllers, Share the log, Credits and licences). Only the
  * entries the home model enables take a tap; the others are drawn dim with why. Reinstall, Build again and Undo the
  * import ask first; the first two start the update job and leave the screen for Home's bar. Home may open it with a
@@ -181,7 +182,9 @@ public final class MoreActivity extends ScreenActivity implements SongJob.Listen
                 Actions.chooseFolder(this, this::refresh);
                 break;
             case OPEN_XX:
-                startActivity(new Intent(this, XxActivity.class));
+            case OPEN_MH4G:
+                startActivity(new Intent(this, OptionalGameActivity.class)
+                        .putExtra(OptionalGameActivity.MH4G, command == MorePresenter.Command.OPEN_MH4G));
                 break;
             case OPEN_SONGS:
                 startActivity(new Intent(this, SongsActivity.class));
@@ -216,22 +219,25 @@ public final class MoreActivity extends ScreenActivity implements SongJob.Listen
     }
 
     private void confirm(MorePresenter.Command command) {
-        HeavenfallScreens.notice(this, str(MorePresenter.confirmTitle(command)), str(MorePresenter.confirmText(command)),
-                new HeavenfallScreens.Choice(str(ScreenTexts.CONTINUE), true, () -> start(command)),
+        if (snapshot == null) return;
+        Snapshot selected = snapshot;
+        StartChoice choice = command == MorePresenter.Command.CONFIRM_REINSTALL ? StartChoice.reinstall(selected.input)
+                : StartChoice.rebuild(selected.input);
+        String message = str(MorePresenter.confirmText(command));
+        for (Text note : choice.removals(selected.input)) message += "\n\n" + str(note);
+        HeavenfallScreens.notice(this, str(MorePresenter.confirmTitle(command)), message,
+                new HeavenfallScreens.Choice(str(ScreenTexts.CONTINUE), true, () -> start(selected, choice)),
                 new HeavenfallScreens.Choice(str(ScreenTexts.CANCEL), false, null));
     }
 
-    private void start(MorePresenter.Command command) {
-        if (snapshot == null) return;
-        if (HomePresenter.asksToAllowInstalls(snapshot.input, SelfUpdate.canInstall(this))) {
+    private void start(Snapshot selected, StartChoice choice) {
+        if (!choice.forceBuild && HomePresenter.asksToAllowInstalls(selected.input, SelfUpdate.canInstall(this))) {
             Actions.askAllowInstalls(this);
             return;
         }
-        StartChoice choice = command == MorePresenter.Command.CONFIRM_REINSTALL ? StartChoice.reinstall(snapshot.input)
-                : StartChoice.rebuild(snapshot.input);
         // (both entries build: Android's request to leave the app out of battery optimisation comes first, once)
         Actions.askBatteryThen(this, true, () -> {
-            boolean started = Actions.start(this, snapshot.facts, choice);
+            boolean started = Actions.start(this, selected.facts, choice);
             if (started) finish();
             return started;
         });

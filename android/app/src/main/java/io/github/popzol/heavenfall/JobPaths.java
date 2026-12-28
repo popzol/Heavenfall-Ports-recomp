@@ -50,9 +50,15 @@ public final class JobPaths {
     public final File gameDump;
     public final File updateDump;
     public final File xxDump;
+    public final File mh4gDump;
     public final File libraryDir;
 
     public JobPaths(Places places, File gameDump, File updateDump, File xxDump) {
+        this(places, gameDump, updateDump, xxDump, null);
+    }
+
+    public JobPaths(Places places, File gameDump, File updateDump, File xxDump, File mh4gDump) {
+        this.mh4gDump = mh4gDump;
         this.places = require(places, "places");
         this.downloads = places.downloads;
         this.staging = places.staging;
@@ -76,6 +82,7 @@ public final class JobPaths {
         JSONObject o = new JSONObject();
         Json.put(o, "game", gameDump.getPath());
         Json.put(o, "update", updateDump.getPath());
+        if (mh4gDump != null) Json.put(o, "mh4g", mh4gDump.getPath());
         if (xxDump != null) Json.put(o, "xx", xxDump.getPath());
         return o;
     }
@@ -90,8 +97,10 @@ public final class JobPaths {
         File update = dump(Json.string(dumps, "update"), gameFolder);
         String xxPath = Json.string(dumps, "xx");
         File xx = xxPath == null ? null : dump(xxPath, gameFolder);
-        if (game == null || update == null || (xxPath != null && xx == null)) return null;
-        return new JobPaths(places, game, update, xx);
+        String mh4gPath = Json.string(dumps, "mh4g");
+        File mh4g = mh4gPath == null ? null : dump(mh4gPath, gameFolder);
+        if (game == null || update == null || (xxPath != null && xx == null) || (mh4gPath != null && mh4g == null)) return null;
+        return new JobPaths(places, game, update, xx, mh4g);
     }
 
     /** {@code path} when it names a file right in {@code folder}, else null. */

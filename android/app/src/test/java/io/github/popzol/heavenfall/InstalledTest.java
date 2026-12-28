@@ -142,4 +142,14 @@ public class InstalledTest {
         assertEquals(sha('b'), i.codeSha256);
         assertEquals(sha('c'), i.modCodeSha256);
     }
+
+    @Test
+    public void missingMh4gMeansAnOlderInstallAndMalformedFlagsAreRefused() {
+        Installed made = Installed.fresh("beta", "0.3", "set", Support.sha('a'), false, true, Support.sha('b'),
+                Support.sha('c'), "HUD80", Regions.EUR);
+        String record = made.toJson();
+        assertTrue(Installed.parse(record).withMh4g);
+        assertFalse(Installed.parse(record.replace("\"mh4g\":true,", "").replace(",\"mh4g\":true", "")).withMh4g);
+        org.junit.Assert.assertNull(Installed.tryParse(record.replace("\"mh4g\":true", "\"mh4g\":1")));
+    }
 }

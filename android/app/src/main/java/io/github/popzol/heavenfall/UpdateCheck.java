@@ -64,22 +64,29 @@ public final class UpdateCheck {
         in.latestAppBuild = apk != null ? latest.appBuild : null;
         in.appBytes = apk != null ? apk.size : -1;
         in.setBytes = in.setXxBytes = in.sharedBytes = -1;
-        in.variantBytes = in.variantXxBytes = null;   // (A16: not known until the mod's release is)
+        in.variantBytes = in.variantXxBytes = in.mh4gBytes = in.mh4gXxBytes = null;   // (A16: not known until the mod's release is)
         if (latest.mod.ok()) {
-            in.variantBytes = new java.util.HashMap<>();
-            in.variantXxBytes = new java.util.HashMap<>();
-            for (String v : Variants.others()) {
-                long plain = sizeOf(latest.mod.release, latest.edition.setName(in.region, false, v));
-                long xx = sizeOf(latest.mod.release, latest.edition.setName(in.region, true, v));
-                if (plain > 0) in.variantBytes.put(v, plain);
-                if (xx > 0) in.variantXxBytes.put(v, xx);
-            }
+            in.variantBytes = deltas(latest, in.region, false, false);
+            in.variantXxBytes = deltas(latest, in.region, true, false);
+            in.mh4gBytes = deltas(latest, in.region, false, true);
+            in.mh4gXxBytes = deltas(latest, in.region, true, true);
             Editions.Edition edition = latest.edition;
             in.setBytes = sizeOf(latest.mod.release, edition.setName(in.region, false));
             in.setXxBytes = sizeOf(latest.mod.release, edition.setName(in.region, true));
             in.sharedBytes = sizeOf(latest.mod.release, edition.sharedFile);
         }
         // END heavenfall
+    }
+
+    private static java.util.Map<String, Long> deltas(Latest latest, String region, boolean xx, boolean mh4g) {
+        java.util.Map<String, Long> sizes = new java.util.HashMap<>();
+        java.util.List<String> variants = new java.util.ArrayList<>(Variants.others());
+        if (mh4g) variants.add(Variants.DEFAULT);
+        for (String v : variants) {
+            long size = sizeOf(latest.mod.release, latest.edition.setName(region, xx, mh4g, v));
+            if (size > 0) sizes.put(v, size);
+        }
+        return sizes;
     }
 
     private static long sizeOf(ReleaseRules.Release release, String name) {
@@ -95,17 +102,19 @@ public final class UpdateCheck {
                                              Installed installed, HomeModel.Library library) {
         UpdatePlan.Input in = new UpdatePlan.Input();
         in.appVersion = request.appVersion;
-        ReleaseRules.Asset apk = latest.apk(editions.app());
-        if (apk != null) {
-            in.latestApp = latest.app.release.tag;
-            in.appAsset = apk;
-        }
         in.installed = installed;
         in.region = request.region;   // (E3)
         in.library = library;
         in.forceMod = request.forceMod;
         in.forceBuild = request.forceBuild;
         in.basePermille = request.basePermille;
+        if (request.forceBuild) return in;   // Build again has no release lookup.
+        ReleaseRules.Asset apk = latest.apk(editions.app());
+        if (apk != null) {
+            in.latestApp = latest.app.release.tag;
+            in.appAsset = apk;
+        }
+        in.variant = request.variant;
         if (latest.mod.ok()) {
             ReleaseRules.Release release = latest.mod.release;
             Editions.Edition edition = latest.edition;
@@ -114,15 +123,23 @@ public final class UpdateCheck {
             String setName = edition.setName(request.region, in.xx);
             in.setAsset = setName == null ? null : release.asset(setName);
             // BEGIN heavenfall (A16): the variant of the player's options, when the release carries its set
-            in.variant = request.variant;
-            String variantName = request.variant.isEmpty() ? null : edition.setName(request.region, in.xx, request.variant);
-            in.variantAsset = variantName == null ? null : release.asset(variantName);
+            // The MH4G delta already includes the variant. Never stack it on the ordinary variant.
+            if (request.mh4g) {
+                String name = edition.setName(request.region, in.xx, true, request.variant);
+                in.variantAsset = name == null ? null : release.asset(name);
+                in.mh4g = in.variantAsset != null;
+            }
+            if (!in.mh4g && !request.variant.isEmpty()) {
+                String name = edition.setName(request.region, in.xx, request.variant);
+                in.variantAsset = name == null ? null : release.asset(name);
+            }
             // END heavenfall
             in.setNamesShared = edition.sharedFile != null;
             in.sharedAsset = edition.sharedFile == null ? null : release.asset(edition.sharedFile);
         } else {
-            // the mod's release is not known: nothing about the mod is asked for beyond what is installed
-            in.xx = installed != null ? installed.withXx : request.xx;
+            // Until the release answers, compare the saved choices to what is installed.
+            in.xx = request.xx;
+            in.mh4g = request.mh4g;
         }
         return in;
     }

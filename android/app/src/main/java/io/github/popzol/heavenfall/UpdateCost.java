@@ -87,34 +87,26 @@ public final class UpdateCost {
      * no objects. The app is not replaced.
      */
     static UpdateCost ofVariant(HomeModel.Input in, Installed installed, String variant, boolean libraryBad, Tuning tuning) {
-        long bytes = 0;
-        long set = installed.withXx ? in.setXxBytes : in.setBytes;
-        if (set > 0) bytes += set;
-        java.util.Map<String, Long> sizes = installed.withXx ? in.variantXxBytes : in.variantBytes;
-        Long extra = variant.isEmpty() || sizes == null ? null : sizes.get(variant);
-        if (extra != null && extra > 0) bytes += extra;
-        if (in.sharedBytes > 0) bytes += in.sharedBytes;
+        long bytes = modBytes(in, installed.withXx, installed.withMh4g, variant);
         Build build = libraryBad && in.objectCacheBytes <= 0 ? Build.ALL : Build.PART;
         long seconds = installed.fullBuildSeconds > 0 ? installed.fullBuildSeconds : tuning.buildSeconds;
         return new UpdateCost(bytes, false, build, Math.max(1, (seconds + 59) / 60), tuning.bigDownloadMb);
     }
 
-    /**
-     * The cost of an update from {@code in} (what the check found: sizes, the app's build file, the mod's code digest when
-     * known) and {@code installed}. {@code appNewer}, {@code modNewer} and {@code xxCame} are the parts on offer;
-     * {@code libraryBad} that the library is not good (it is built whatever the update is).
-     */
-    static UpdateCost of(HomeModel.Input in, Installed installed, boolean appNewer, boolean modNewer, boolean xxCame,
+    /** A default set, at most one delta and the shared file, as in UpdateCheck.planInput. */
+    private static long modBytes(HomeModel.Input in, boolean xx, boolean mh4g, String variant) {
+        long bytes = Math.max(0, xx ? in.setXxBytes : in.setBytes) + Math.max(0, in.sharedBytes);
+        java.util.Map<String, Long> sizes = mh4g ? (xx ? in.mh4gXxBytes : in.mh4gBytes)
+                : (xx ? in.variantXxBytes : in.variantBytes);
+        Long delta = sizes == null ? null : sizes.get(variant);
+        return bytes + (delta == null ? 0 : delta);
+    }
+
+    static UpdateCost of(HomeModel.Input in, Installed installed, boolean appNewer, boolean modOffered,
                          boolean libraryBad, Tuning tuning) {
-        boolean withXx = installed.withXx || xxCame;
-        long bytes = 0;
-        if (appNewer && in.appBytes > 0) bytes += in.appBytes;
-        if (modNewer || xxCame) {
-            long set = withXx ? in.setXxBytes : in.setBytes;
-            if (set > 0) bytes += set;
-            if (in.sharedBytes > 0) bytes += in.sharedBytes;
-        }
-        Build build = buildOf(in, installed, appNewer, modNewer || xxCame, libraryBad);
+        long bytes = appNewer ? Math.max(0, in.appBytes) : 0;
+        if (modOffered) bytes += modBytes(in, in.targetXx(), in.targetMh4g(), in.chosenVariant);
+        Build build = buildOf(in, installed, appNewer, modOffered, libraryBad);
         long seconds = installed.fullBuildSeconds > 0 ? installed.fullBuildSeconds : tuning.buildSeconds;
         long minutes = Math.max(1, (seconds + 59) / 60);
         return new UpdateCost(bytes, appNewer, build, minutes, tuning.bigDownloadMb);

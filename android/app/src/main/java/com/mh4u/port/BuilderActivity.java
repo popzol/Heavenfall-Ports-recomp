@@ -731,8 +731,7 @@ public class BuilderActivity extends Activity {
                                 show();
                             }, null, true);
                 }),
-                new Look.Choice(es ? "Usar " + android.os.Environment.DIRECTORY_DOCUMENTS + "/" + PublicFolder.NAME
-                                   : "Use " + android.os.Environment.DIRECTORY_DOCUMENTS + "/" + PublicFolder.NAME, false, () -> {
+                new Look.Choice((es ? "Usar " : "Use ") + PublicFolder.shown(this, true), false, () -> {
                     PublicFolder.choose(this, null);
                     show();
                 }),

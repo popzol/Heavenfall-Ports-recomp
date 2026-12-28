@@ -94,7 +94,11 @@ public final class Editions {
         // BEGIN heavenfall (A16): a variant's set holds only what differs from the default set of the same MH XX state
         /** The variant's set ({@link Variants}), keyed {@code usa.HUD80} / {@code usa_xx.HUD80}; the default's for "". */
         public String setName(String region, boolean withXx, String variant) {
-            return sets.get(Variants.setKey(region, withXx, variant));
+            return setName(region, withXx, false, variant);
+        }
+
+        public String setName(String region, boolean withXx, boolean withMh4g, String variant) {
+            return sets.get(Variants.setKey(region, withXx, withMh4g, variant));
         }
         // END heavenfall
 

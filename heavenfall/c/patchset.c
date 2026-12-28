@@ -91,13 +91,14 @@ struct Patchset {
     char edition[17], version[17];
     uint64_t second_title;               /* format 2 (3: 0 for none): the second game's title id and RomFS hash */
     uint8_t second_hash[32];
+    uint8_t other_hash[32];              /* format 6: MH4G RomFS superblock hash */
     uint8_t shared_sha[32];              /* format 3: the shared file the set reads (zeros: none), its size */
     uint64_t shared_size;
     uint8_t stamp[32];                   /* format 3: the source stamp */
     uint32_t flags;                      /* format 3: PS_FLAG_* */
-    uint64_t update_title;               /* format 4 and 5: the update's title id and ExeFS superblock hash (0 otherwise) */
+    uint64_t update_title;               /* formats 4 to 6: the update's title id and ExeFS superblock hash */
     uint8_t update_hash[32];
-    uint8_t base_sha[32];                /* format 5: the base set's whole file's SHA-256 and its file name */
+    uint8_t base_sha[32];                /* formats 5 and 6: the base set's SHA-256 and its file name */
     char base_name[PS_BASE_NAME_SIZE];
     PsSrc *src;
     size_t nsrc;
@@ -220,7 +221,8 @@ static int part_check(const Patchset *ps, const PsPart *p) {
     uint32_t kind;
     if (p->src >= ps->nsrc) return TITLE_E_FORMAT;
     kind = ps->src[p->src].kind;
-    return p->entry == PS_NONE || kind == PS_SRC_FILE || kind == PS_SRC_SECOND ? TITLE_OK : TITLE_E_FORMAT;
+    if (p->entry == PS_NONE || kind == PS_SRC_FILE || kind == PS_SRC_SECOND) return TITLE_OK;
+    return kind == PS_SRC_OTHER && ps->src[p->src].path[0] ? TITLE_OK : TITLE_E_FORMAT;
 }
 
 /* A record's base: format 2's `b` parts from part `a`; format 1's one (source a, entry b), made a part of its own (its
@@ -303,7 +305,7 @@ static int parse_file(Patchset *ps, Cur *fc, const Want *want, size_t cap) {
         return rc;
     if (ps->format != PS_FORMAT && ((rc = cur_u32(fc, &count)) || (rc = cur_u32(fc, &reserved)))) return rc;
     if ((rc = cur_name(fc, pathlen, &path))) return rc;
-    if (rec.kind > PS_FILE_REMOVE || (rec.kind == PS_FILE_REMOVE && ps->format != PS_FORMAT_DELTA) || !pathlen ||
+    if (rec.kind > PS_FILE_REMOVE || (rec.kind == PS_FILE_REMOVE && ps->format < PS_FORMAT_DELTA) || !pathlen ||
         rec.ops_off > ps->size || rec.ops_len > ps->size - rec.ops_off || (rec.kind != PS_FILE_ARC && rec.nent) ||
         rec.nent > 65535u)
         return TITLE_E_FORMAT;
@@ -369,13 +371,6 @@ static int parts_keep_read(Patchset *ps) {
     return TITLE_OK;
 }
 
-/* The highest source kind of the set's format: a shared file's only when the header names one. */
-static uint32_t max_kind(const Patchset *ps) {
-    if (ps->format == PS_FORMAT) return PS_SRC_CODE;
-    if (ps->format < PS_FORMAT_SHARED || !ps->shared_size) return PS_SRC_SECOND;
-    return PS_SRC_SHARED;
-}
-
 /* One source at `sc`: source `i` of the set, or only stepped over (PS_NONE). */
 static int parse_source(Patchset *ps, Cur *sc, uint32_t i) {
     const uint8_t *sha, *path;
@@ -386,8 +381,10 @@ static int parse_source(Patchset *ps, Cur *sc, uint32_t i) {
     if ((rc = cur_u32(sc, &kind)) || (rc = cur_u32(sc, &pathlen)) || (rc = cur_u64(sc, &size)) ||
         (rc = cur_take(sc, &sha, 32)) || (rc = cur_name(sc, pathlen, &path)))
         return rc;
-    if (kind > max_kind(ps) || (kind == PS_SRC_SECOND && !ps->second_title) ||
-        ((kind == PS_SRC_EXHEADER || kind == PS_SRC_CODE) && pathlen) || (kind == PS_SRC_SHARED && !pathlen))
+    if (kind > PS_SRC_OTHER || (kind == PS_SRC_OTHER && ps->format != PS_FORMAT_OTHER) ||
+        (kind == PS_SRC_SHARED && (!ps->shared_size || !pathlen)) ||
+        (kind == PS_SRC_SECOND && !ps->second_title) ||
+        ((kind == PS_SRC_EXHEADER || kind == PS_SRC_CODE) && pathlen))
         return TITLE_E_FORMAT;
     if (i == PS_NONE) return TITLE_OK;
     s = &ps->src[i];
@@ -467,7 +464,7 @@ static int base_known(const uint8_t *h) {
 
 /* patchset_open, keeping every file or (want) only those named, with no build data. */
 static int open_set(Patchset **out, TitleRead read, void *ctx, void *handle, uint64_t size, int check, const Want *want) {
-    uint8_t h[PS_HEADER5_SIZE];
+    uint8_t h[PS_HEADER6_SIZE];
     uint64_t tables_off, field, ops_off, total, build_off, build_len, at, stored, inflated, head_size;
     uint32_t format, nsrc, nfiles, nparts = 0, parts_at, files_at;
     uint8_t *tab = NULL;
@@ -480,8 +477,9 @@ static int open_set(Patchset **out, TitleRead read, void *ctx, void *handle, uin
     memset(h, 0, sizeof h);
     if (read(ctx, handle, 0, h, PS_HEADER_SIZE)) return TITLE_E_IO;
     format = get_le32(h + 4);
-    if (memcmp(h, MAGIC, 4) || format < PS_FORMAT || format > PS_FORMAT_DELTA) return TITLE_E_FORMAT;
-    head_size = format == PS_FORMAT ? PS_HEADER_SIZE : format == PS_FORMAT_DELTA ? PS_HEADER5_SIZE
+    if (memcmp(h, MAGIC, 4) || format < PS_FORMAT || format > PS_FORMAT_OTHER) return TITLE_E_FORMAT;
+    head_size = format == PS_FORMAT ? PS_HEADER_SIZE : format == PS_FORMAT_OTHER ? PS_HEADER6_SIZE
+                : format == PS_FORMAT_DELTA ? PS_HEADER5_SIZE
                 : format == PS_FORMAT_UPDATE ? PS_HEADER4_SIZE : PS_HEADER2_SIZE;
     if (format != PS_FORMAT) {
         if (size < head_size) return TITLE_E_FORMAT;
@@ -520,7 +518,12 @@ static int open_set(Patchset **out, TitleRead read, void *ctx, void *handle, uin
                 return TITLE_E_FORMAT;
         }
         if (format >= PS_FORMAT_UPDATE && (build_len || !update_known(h))) return TITLE_E_FORMAT;  /* no slot */
-        if (format == PS_FORMAT_DELTA && !base_known(h)) return TITLE_E_FORMAT;
+        if (format >= PS_FORMAT_DELTA && !base_known(h)) return TITLE_E_FORMAT;
+        if (format == PS_FORMAT_OTHER) {
+            static const uint8_t zero[PS_HEADER6_SIZE - PS_HEADER5_SIZE - 40];
+            if (le64(h + PS_HEADER5_SIZE) != DUMP_ID_MH4G || memcmp(h + PS_HEADER5_SIZE + 40, zero, sizeof zero))
+                return TITLE_E_FORMAT;
+        }
     }
     if (stored > MAX_TABLES || inflated > MAX_TABLES) return TITLE_E_FORMAT;
     if (check) {
@@ -566,7 +569,8 @@ static int open_set(Patchset **out, TitleRead read, void *ctx, void *handle, uin
         ps->update_title = le64(h + PS_HEADER2_SIZE);
         memcpy(ps->update_hash, h + PS_HEADER2_SIZE + 8, 32);
     }
-    if (format == PS_FORMAT_DELTA) {
+    if (format == PS_FORMAT_OTHER) memcpy(ps->other_hash, h + PS_HEADER5_SIZE + 8, 32);
+    if (format >= PS_FORMAT_DELTA) {
         memcpy(ps->base_sha, h + PS_HEADER4_SIZE, 32);
         memcpy(ps->base_name, h + PS_HEADER4_SIZE + 32, PS_BASE_NAME_SIZE);
     }
@@ -644,6 +648,15 @@ int patchset_second_game(const Patchset *ps, uint64_t *title_id, uint8_t romfs_h
     if (romfs_hash) memcpy(romfs_hash, ps->second_hash, 32);
     return 1;
 }
+int patchset_needs_other(const Patchset *ps) {
+    return ps && ps->format == PS_FORMAT_OTHER;
+}
+int patchset_other_game(const Patchset *ps, uint64_t *title_id, uint8_t romfs_hash[32]) {
+    if (!patchset_needs_other(ps)) return 0;
+    if (title_id) *title_id = DUMP_ID_MH4G;
+    if (romfs_hash) memcpy(romfs_hash, ps->other_hash, 32);
+    return 1;
+}
 int patchset_shared(const Patchset *ps, uint8_t sha256[32], uint64_t *size) {
     if (!ps->shared_size) return 0;
     if (sha256) memcpy(sha256, ps->shared_sha, 32);
@@ -657,7 +670,7 @@ int patchset_update(const Patchset *ps, uint64_t *title_id, uint8_t exefs_hash[3
     return 1;
 }
 int patchset_base(const Patchset *ps, char name[PS_BASE_NAME_SIZE], uint8_t sha256[32]) {
-    if (ps->format != PS_FORMAT_DELTA) return 0;
+    if (ps->format < PS_FORMAT_DELTA) return 0;
     if (name) memcpy(name, ps->base_name, PS_BASE_NAME_SIZE);
     if (sha256) memcpy(sha256, ps->base_sha, 32);
     return 1;
@@ -667,7 +680,7 @@ int patchset_check_base(const Patchset *ps, TitleRead read, void *ctx, void *han
     uint8_t digest[32], *buf;
     uint64_t at;
     if (!ps || !read) return TITLE_E_ARG;
-    if (ps->format != PS_FORMAT_DELTA) return TITLE_OK;
+    if (ps->format < PS_FORMAT_DELTA) return TITLE_OK;
     if (!(buf = (uint8_t *)malloc(CHUNK))) return TITLE_E_MEM;
     sha256_init(&sha);
     for (at = 0; at < size;) {
@@ -759,7 +772,7 @@ static int bind_code(Patchset *ps, size_t i, const Dump *d) {
 int patchset_bind_dump(Patchset *ps, const Dump *dump) {
     Dump *d = (Dump *)dump;
     size_t i;
-    int rc, own_code = ps && ps->format < PS_FORMAT_UPDATE;   /* the code of format 4 and 5 is the update's */
+    int rc, own_code = ps && ps->format < PS_FORMAT_UPDATE;   /* formats 4 to 6 use the update */
     if (!ps || !d) return TITLE_E_ARG;
     if (d->region != (int)ps->region) return TITLE_E_GAME;
     if (own_code) {
@@ -768,7 +781,7 @@ int patchset_bind_dump(Patchset *ps, const Dump *dump) {
     }
     for (i = 0; i < ps->nsrc; i++) {
         PsSrc *s = &ps->src[i];
-        if (s->kind == PS_SRC_SECOND || s->kind == PS_SRC_SHARED) continue;   /* bound by their own calls */
+        if (s->kind >= PS_SRC_SECOND) continue;   /* bound by their own calls */
         if (s->kind == PS_SRC_FILE) rc = bind_file(ps, i, d);
         else rc = own_code ? bind_code(ps, i, d) : TITLE_OK;                 /* format 4: patchset_bind_update */
         if (rc) return rc;
@@ -794,17 +807,28 @@ int patchset_bind_update(Patchset *ps, const Dump *update) {
     return TITLE_OK;
 }
 
-int patchset_bind_second_dump(Patchset *ps, const Dump *xx) {
-    Dump *d = (Dump *)xx;
+static int bind_donor(Patchset *ps, Dump *d, uint32_t kind, uint64_t title, const uint8_t hash[32]) {
     size_t i;
-    int rc;
+    if (!d || d->title_id != title || memcmp(d->header + DUMP_ROMFS_HASH, hash, 32)) return TITLE_E_GAME;
+    for (i = 0; i < ps->nsrc; i++) {
+        int rc;
+        if (ps->src[i].kind != kind) continue;
+        rc = kind == PS_SRC_OTHER && !ps->src[i].path[0] ? bind_code(ps, i, d) : bind_file(ps, i, d);
+        if (rc) return rc;
+    }
+    return TITLE_OK;
+}
+
+int patchset_bind_second_dump(Patchset *ps, const Dump *xx) {
     if (!ps) return TITLE_E_ARG;
     if (!patchset_second_game(ps, NULL, NULL)) return TITLE_OK;
-    if (!d || d->title_id != ps->second_title || memcmp(d->header + DUMP_ROMFS_HASH, ps->second_hash, 32))
-        return TITLE_E_GAME;
-    for (i = 0; i < ps->nsrc; i++)
-        if (ps->src[i].kind == PS_SRC_SECOND && (rc = bind_file(ps, i, d))) return rc;
-    return TITLE_OK;
+    return bind_donor(ps, (Dump *)xx, PS_SRC_SECOND, ps->second_title, ps->second_hash);
+}
+
+int patchset_bind_other_dump(Patchset *ps, const Dump *other) {
+    if (!ps) return TITLE_E_ARG;
+    if (!patchset_needs_other(ps)) return TITLE_OK;
+    return bind_donor(ps, (Dump *)other, PS_SRC_OTHER, DUMP_ID_MH4G, ps->other_hash);
 }
 
 /* A record of the shared file's index: its entry's offset, size, SHA-256 (at 16) and name (after the record). */

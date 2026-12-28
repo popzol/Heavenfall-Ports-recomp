@@ -35,17 +35,19 @@ public class AssistantPresenterTest {
         return false;
     }
 
-    /** The checklist has the five steps in order, whatever is wrong. */
+    /** The checklist has the six steps in order, whatever is wrong. */
     @Test
-    public void fiveStepsInOrder() {
+    public void sixStepsInOrder() {
         AssistantPresenter.Screen s = screen(Storage.NO_PERMISSION, Source.MISSING, Source.MISSING, Source.MISSING, false);
-        assertEquals(5, s.steps.size());
+        assertEquals(6, s.steps.size());
         assertEquals(Kind.PERMISSION, s.steps.get(0).kind);
         assertEquals(Kind.FOLDER, s.steps.get(1).kind);
         assertEquals(Kind.GAME, s.steps.get(2).kind);
         assertEquals(Kind.UPDATE, s.steps.get(3).kind);
         assertEquals(Kind.XX, s.steps.get(4).kind);
         assertFalse(s.steps.get(4).required);
+        assertEquals(Kind.MH4G, s.steps.get(5).kind);
+        assertFalse(s.steps.get(5).required);
     }
 
     /** The assistant is on the first required step that is not right, and the permission and the folder open upstream's flows. */
@@ -110,7 +112,16 @@ public class AssistantPresenterTest {
 
         s = screen(Storage.READY, Source.GOOD, Source.GOOD, Source.GOOD, false);
         assertTrue(s.done);
-        assertNull("nothing left to offer", s.current);
+        assertEquals(Kind.MH4G, s.current.kind);
+        assertTrue(has(s.current.help, "hf_help_mh4g"));
+        HomeModel.Input in = new HomeModel.Input();
+        in.game = in.update = in.xx = in.mh4g = Source.GOOD;
+        assertNull("nothing left to offer", AssistantPresenter.present(model.compute(in)).current);
+        in.xx = Source.MISSING;
+        in.mh4g = Source.ENCRYPTED;
+        s = AssistantPresenter.present(model.compute(in));
+        assertTrue(s.done);
+        assertEquals("hf_problem_mh4g_encrypted", s.current.problem.reason.key);
     }
 
     /** MH XX copied but unusable stops nothing. */

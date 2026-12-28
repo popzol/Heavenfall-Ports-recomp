@@ -5,12 +5,12 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * The first-run assistant: the model's checklist as steps (the permission, the folder, the American game, its 1.3.0
- * update, MH XX), each with what to do when it is missing or wrong, and the one step the screen is on. It is done
- * when every required step is right; MH XX never holds it back.
+ * The first-run assistant: the model's checklist as steps (the permission, the folder, MH4U, its update,
+ * MH XX and MH4G), each with what to do when it is missing or wrong, and the one step the screen is on. It is done
+ * when every required step is right; optional games never hold it back.
  */
 public final class AssistantPresenter {
-    public enum Kind { PERMISSION, FOLDER, GAME, UPDATE, XX }
+    public enum Kind { PERMISSION, FOLDER, GAME, UPDATE, XX, MH4G }
 
     /** What the step's button does. */
     public enum Do { NONE, GIVE_ACCESS, CHOOSE_FOLDER }
@@ -82,7 +82,9 @@ public final class AssistantPresenter {
         if (done) {
             // everything required is right: MH XX, when it is not there, is offered as the optional last word
             for (Step s : steps) {
-                if (s.kind == Kind.XX && s.status != HomeModel.CheckStatus.OK) current = s;
+                if (s.required || s.status == HomeModel.CheckStatus.OK) continue;
+                if (current == null || s.status == HomeModel.CheckStatus.PROBLEM) current = s;
+                if (s.status == HomeModel.CheckStatus.PROBLEM) break;
             }
         }
         return new Screen(steps, current, done);
@@ -95,6 +97,7 @@ public final class AssistantPresenter {
             case "hf_check_game": return Kind.GAME;
             case "hf_check_update": return Kind.UPDATE;
             case "hf_check_xx": return Kind.XX;
+            case "hf_check_mh4g": return Kind.MH4G;
             default: return null;
         }
     }
@@ -120,7 +123,7 @@ public final class AssistantPresenter {
                 action = Do.CHOOSE_FOLDER;
                 if (!ok) {
                     help.add(new Text(kind == Kind.GAME ? "hf_help_game" : kind == Kind.UPDATE ? "hf_help_update"
-                            : "hf_help_xx"));
+                            : kind == Kind.MH4G ? "hf_help_mh4g" : "hf_help_xx"));
                     if (c.status == HomeModel.CheckStatus.MISSING) help.add(new Text("hf_help_where"));
                     help.add(new Text("hf_help_decrypt"));
                 }

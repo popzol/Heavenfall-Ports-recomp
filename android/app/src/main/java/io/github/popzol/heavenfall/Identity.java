@@ -18,6 +18,8 @@ public final class Identity {
     public final String titleId;
     /** 64 lower-case hex digits, or "" when the file is encrypted or has none. */
     public final String revision;
+    /** MH4G also needs the ExeFS hash to identify Rev 1. */
+    public final String exefs;
     /**
      * False for a copy cut short: the file ends before the end of the game its header names (a download or a copy
      * stopped half way). True when it holds all of it, or when that cannot be told (an encrypted copy) (B563).
@@ -29,6 +31,12 @@ public final class Identity {
     }
 
     Identity(int rc, Kind kind, String region, boolean encrypted, String titleId, String revision, boolean whole) {
+        this(rc, kind, region, encrypted, titleId, revision, whole, "");
+    }
+
+    private Identity(int rc, Kind kind, String region, boolean encrypted, String titleId, String revision,
+                     boolean whole, String exefs) {
+        this.exefs = exefs;
         this.rc = rc;
         this.kind = kind;
         this.region = region;
@@ -62,7 +70,7 @@ public final class Identity {
         }
         return new Identity(kv.integer("rc"), kind, kv.string("region"), kv.flag("encrypted"),
                 TitleIds.normalize(kv.string("title")),
-                kv.hash("revision"), kv.flag("whole", true));
+                kv.hash("revision"), kv.flag("whole", true), kv.optionalHash("exefs"));
     }
 
     @Override

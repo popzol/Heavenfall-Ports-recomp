@@ -17,8 +17,8 @@ import io.github.popzol.heavenfall.ScreenTexts;
 import io.github.popzol.heavenfall.Text;
 
 /**
- * The first-run assistant: the checklist on the left (the permission, the folder, the American game, its 1.3.0 update,
- * MH XX), the step that is not right on the right with what to do about it, and its button. It reads the phone again
+ * The first-run assistant: the checklist on the left (the permission, the folder, MH4U, its update,
+ * MH XX and MH4G), the step that is not right on the right with what to do about it, and its button. It reads the phone again
  * every time it comes to the front (after Android's all-files page) and on Check again; it ends when every required
  * step is right.
  */
@@ -51,7 +51,9 @@ public final class AssistantActivity extends ScreenActivity {
         steps = column();
         steps.setId(R.id.hf_steps);
         list.addView(steps);
-        body.addView(list, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 4));
+        ScrollView checklist = new ScrollView(this);
+        checklist.addView(list);
+        body.addView(checklist, weight(4));
 
         detail = column();
         detail.setPadding(dp(18), 0, 0, 0);
@@ -125,7 +127,14 @@ public final class AssistantActivity extends ScreenActivity {
         }
         detail.removeAllViews();
         AssistantPresenter.Step current = screen.current;
-        if (screen.done) detail.addView(text(str(ScreenTexts.ASSISTANT_DONE_TEXT), 15, HeavenfallScreens.CREAM, false), wide(-1, 0));
+        if (screen.done) {
+            detail.addView(text(str(ScreenTexts.ASSISTANT_DONE_TEXT), 15, HeavenfallScreens.CREAM, false), wide(-1, 0));
+            for (AssistantPresenter.Step s : screen.steps) {
+                if (s.required || s == current || s.problem == null) continue;
+                detail.addView(text(str(s.problem.reason), 15, HeavenfallScreens.CREAM, true), wide(-1, 10));
+                detail.addView(text(str(s.problem.advice), 14, HeavenfallScreens.CREAM, false), wide(-1, 2));
+            }
+        }
         if (current != null) {
             TextView head = text(str(current.label), 17, HeavenfallScreens.GOLD, true);
             head.setId(R.id.hf_step_title);
@@ -154,7 +163,7 @@ public final class AssistantActivity extends ScreenActivity {
         boolean hasAction = current != null && current.action != AssistantPresenter.Do.NONE;
         action.setVisibility(hasAction ? View.VISIBLE : View.GONE);
         if (hasAction) action.setText(str(current.actionLabel));
-        again.setVisibility(screen.done ? View.GONE : View.VISIBLE);
+        again.setVisibility(current == null ? View.GONE : View.VISIBLE);
         again.setText(str(screen.checkAgainLabel));
         leave.setText(str(screen.leaveLabel));
         (hasAction ? action : screen.done ? leave : again).requestFocus();

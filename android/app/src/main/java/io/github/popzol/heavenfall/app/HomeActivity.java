@@ -29,6 +29,7 @@ import io.github.popzol.heavenfall.ScreenTexts;
 import io.github.popzol.heavenfall.Skipped;
 import io.github.popzol.heavenfall.StartChoice;
 import io.github.popzol.heavenfall.Text;
+import io.github.popzol.heavenfall.UpdateCheck;
 
 /**
  * The app's entry: one state line, one big button (Set up, Install, Update to X, Build, Resume or Play), what blocks
@@ -278,6 +279,8 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
     private void recompute() {
         if (!loaded) return;
         facts.applyTo(input);
+        // The folder can change region after the network answer arrived.
+        if (UpdateChecker.last() != null) UpdateCheck.fill(UpdateChecker.last(), Config.editions(this), input);
         if (UpdateService.running()) input.job = HomeModel.Job.RUNNING;
         output = model().compute(input);
         input.autoResumed = resumedByItself && UpdateService.running();

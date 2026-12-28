@@ -125,7 +125,7 @@ final class SaveBackup {
     }
 
     /** The last KEEP backups of a kind (their names end with it, after the date) kept; the older ones deleted. */
-    private static void prune(File base, String kind) {
+    static void prune(File base, String kind) {
         File[] all = base.listFiles((d, n) -> n.matches("\\d{4}-\\d{2}-\\d{2}_\\d{4}" + kind + ".*") && !n.endsWith(".part"));
         if (all == null || all.length <= KEEP) return;
         Arrays.sort(all, (a, b) -> a.getName().compareTo(b.getName()));

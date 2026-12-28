@@ -144,7 +144,7 @@ public final class UpdatePlan {
         /** The mod release's tag and the set chosen for this phone (with MH XX or not), its shared file. */
         public String latestMod;
         public ReleaseRules.Asset setAsset;
-        public boolean xx;
+        public boolean xx, mh4g;
         /** The set names a shared file and the release carries it. */
         public boolean setNamesShared;
         /**
@@ -168,7 +168,7 @@ public final class UpdatePlan {
     public final Refusal refusal;
     /** The mod version the plan goes to (null for a plan that changes only the app or only the library). */
     public final String modTarget;
-    public final boolean withXx;
+    public final boolean withXx, withMh4g;
     /** (A16) The variant this plan installs: the options' when the release carries its set, else the default (""). */
     public final String variant;
     public final int basePermille;
@@ -177,7 +177,7 @@ public final class UpdatePlan {
     private final String appTarget;
 
     private UpdatePlan(Status status, Refusal refusal, List<Step> steps, String editionId, String appTarget,
-                       String modTarget, boolean withXx, String variant, int basePermille) {
+                       String modTarget, boolean withXx, boolean withMh4g, String variant, int basePermille) {
         this.variant = variant;
         this.status = status;
         this.refusal = refusal;
@@ -186,15 +186,22 @@ public final class UpdatePlan {
         this.appTarget = appTarget;
         this.modTarget = modTarget;
         this.withXx = withXx;
+        this.withMh4g = withMh4g;
         this.basePermille = basePermille;
     }
 
     private static UpdatePlan refused(Refusal refusal) {
-        return new UpdatePlan(Status.REFUSED, refusal, new ArrayList<Step>(), null, null, null, false, "", 0);
+        return new UpdatePlan(Status.REFUSED, refusal, new ArrayList<Step>(), null, null, null, false, false, "", 0);
     }
 
     /** The plan for the edition {@code editionId} from what the app found. */
     public static UpdatePlan make(String editionId, Input in, Tuning tuning) {
+        if (in.forceBuild) {
+            Step build = new Step(StepKind.BUILD, null, tuning.buildSeconds * 1000L, false, false, Leftover.BUILD_CACHE);
+            return new UpdatePlan(Status.STEPS, null, Collections.singletonList(build), editionId, null, null,
+                    in.installed != null && in.installed.withXx, in.installed != null && in.installed.withMh4g,
+                    in.installed == null ? "" : in.installed.variant, in.basePermille);
+        }
         if ((in.latestApp != null && !Version.isValid(in.latestApp))
                 || (in.latestMod != null && !Version.isValid(in.latestMod))) {
             return refused(Refusal.BAD_TAG);
@@ -202,15 +209,16 @@ public final class UpdatePlan {
         boolean appNewer = in.latestApp != null && in.appAsset != null
                 && Version.newer(in.latestApp, in.appVersion) == 1;
         // BEGIN heavenfall (A16): the variant of the set follows the player's options (the default when the release lacks it)
-        final String variant = Variants.effective(in.variant, in.variantAsset != null);
+        final String variant = in.latestMod == null ? in.variant
+                : Variants.effective(in.variant, in.variantAsset != null);
         boolean modNeeded = in.forceMod || in.installed == null
                 || (in.latestMod != null && Version.updateTo(in.latestMod, in.installed.modVersion))
-                || in.installed.withXx != in.xx || !in.installed.variant.equals(variant)
+                || in.installed.withXx != in.xx || in.installed.withMh4g != in.mh4g || !in.installed.variant.equals(variant)
                 || !in.installed.region.equals(in.region);   // (E3)
         // END heavenfall
-        boolean libraryNeeded = in.forceBuild || in.library != HomeModel.Library.GOOD;
+        boolean libraryNeeded = in.library != HomeModel.Library.GOOD;
         if (modNeeded && in.latestMod == null) return refused(Refusal.NO_RELEASE);
-        if (modNeeded && in.setAsset == null) return refused(Refusal.NO_SET);
+        if (modNeeded && (in.setAsset == null || (in.mh4g && in.variantAsset == null))) return refused(Refusal.NO_SET);
         if (modNeeded && in.setNamesShared && in.sharedAsset == null) return refused(Refusal.NO_SHARED);
         if (modNeeded && in.setNeedsNewerApp && !appNewer) return refused(Refusal.NEEDS_NEWER_APP);
 
@@ -226,7 +234,7 @@ public final class UpdatePlan {
             steps.add(new Step(StepKind.SET, in.setAsset, downloadMs(in.setAsset.size, tuning), after, false,
                     Leftover.PARTIAL_DOWNLOAD));
             long applied = in.setAsset.size;
-            if (!variant.isEmpty()) {   // heavenfall (A16): the variant's set is downloaded after the default's
+            if (in.mh4g || !variant.isEmpty()) {   // heavenfall (A16): the variant's set is downloaded after the default's
                 steps.add(new Step(StepKind.VARIANT, in.variantAsset, downloadMs(in.variantAsset.size, tuning), after, false,
                         Leftover.PARTIAL_DOWNLOAD));
                 applied += in.variantAsset.size;
@@ -245,10 +253,10 @@ public final class UpdatePlan {
                     Leftover.BUILD_CACHE));
         }
         if (steps.isEmpty()) {
-            return new UpdatePlan(Status.UP_TO_DATE, null, steps, editionId, null, null, false, "", in.basePermille);
+            return new UpdatePlan(Status.UP_TO_DATE, null, steps, editionId, null, null, false, false, "", in.basePermille);
         }
         return new UpdatePlan(Status.STEPS, null, steps, editionId, appNewer ? in.latestApp : null,
-                modNeeded ? in.latestMod : null, in.xx, modNeeded ? variant : "", in.basePermille);
+                modNeeded ? in.latestMod : null, in.xx, in.mh4g, modNeeded ? variant : "", in.basePermille);
     }
 
     private static long downloadMs(long bytes, Tuning t) {
@@ -290,7 +298,7 @@ public final class UpdatePlan {
     public Resume resumeNote() {
         int at = indexOf(StepKind.APP_INSTALL);
         if (appTarget == null || at < 0) return null;
-        return new Resume(editionId, appTarget, modTarget, withXx, Math.min(999, permille(at, 0.0)));
+        return new Resume(editionId, appTarget, modTarget, withXx, withMh4g, Math.min(999, permille(at, 0.0)));
     }
 
     /** The place of the first step of this kind, or -1. */
@@ -334,7 +342,7 @@ public final class UpdatePlan {
             for (Step s : mod) list.add(s.afterRestart(false));
             list.add(install);
         }
-        return new UpdatePlan(status, refusal, list, editionId, appTarget, modTarget, withXx, variant, basePermille);
+        return new UpdatePlan(status, refusal, list, editionId, appTarget, modTarget, withXx, withMh4g, variant, basePermille);
     }
 
     /**
@@ -347,7 +355,7 @@ public final class UpdatePlan {
             if (s.kind != StepKind.APP && s.kind != StepKind.APP_INSTALL) rest.add(s.withoutRestart());
         }
         return new UpdatePlan(rest.isEmpty() ? Status.UP_TO_DATE : Status.STEPS, null, rest, editionId, null, modTarget,
-                withXx, variant, note.basePermille);
+                withXx, withMh4g, variant, note.basePermille);
     }
 
     /** The plan without its BUILD step (the applied code did not need a build). */
@@ -357,7 +365,7 @@ public final class UpdatePlan {
             if (s.kind != StepKind.BUILD) rest.add(s);
         }
         return new UpdatePlan(rest.isEmpty() ? Status.UP_TO_DATE : status, refusal, rest, editionId, appTarget,
-                modTarget, withXx, variant, basePermille);
+                modTarget, withXx, withMh4g, variant, basePermille);
     }
 
     /**
@@ -367,7 +375,7 @@ public final class UpdatePlan {
     public UpdatePlan withBuildConfirmed() {
         List<Step> list = new ArrayList<>();
         for (Step s : steps) list.add(s.kind == StepKind.BUILD ? s.confirmed() : s);
-        return new UpdatePlan(status, refusal, list, editionId, appTarget, modTarget, withXx, variant, basePermille);
+        return new UpdatePlan(status, refusal, list, editionId, appTarget, modTarget, withXx, withMh4g, variant, basePermille);
     }
 
     /**

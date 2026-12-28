@@ -29,14 +29,17 @@ import java.io.OutputStream;
 final class PublicFolder {
     private static final String TAG = "MH4U";
     // heavenfall (B487): isolated from upstream's Documents/MH4U so saves, backups and logs never mix
-    static final String NAME = "MH4UHeavenfall";
+    private static final String NAME = "MH4UHeavenfall";
+    private static final String TEST_NAME = NAME + "Test";
     private static final String CHOSEN = "public_folder.txt";
 
     private PublicFolder() {}
 
-    /** Documents/MH4UHeavenfall on the phone's own storage. */
-    static File fallback() {
-        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), NAME);
+    /** A test install must never prune the player's backups, even if both picked the same folder. */
+    static File location(String packageName, File documents, File chosen) {
+        if (!packageName.endsWith(".test")) return chosen == null ? new File(documents, NAME) : chosen;
+        if (chosen == null || chosen.equals(new File(documents, NAME))) return new File(documents, TEST_NAME);
+        return new File(chosen, TEST_NAME);
     }
 
     /** The folder the player chose (public_folder.txt), or null for the default. */
@@ -54,7 +57,8 @@ final class PublicFolder {
     /** The folder, made when missing; null without access to it (the app's folder is used instead, as before). */
     static File dir(Context c) {
         if (!SaveFolder.hasAccess(c)) return null;
-        File chosen = chosen(c), d = chosen != null ? chosen : fallback();
+        File d = location(c.getPackageName(), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+                chosen(c));
         if (!d.isDirectory() && !d.mkdirs()) {
             Log.w(TAG, "visible folder: can't make " + d);
             return null;
@@ -62,12 +66,14 @@ final class PublicFolder {
         return d.canWrite() ? d : null;
     }
 
-    /** The folder's place as the player reads it: "Documents/MH4UHeavenfall", or the chosen path. */
-    static String shown(Context c) {
-        File chosen = chosen(c);
-        if (chosen != null) return chosen.getAbsolutePath();
-        return Environment.DIRECTORY_DOCUMENTS + "/" + NAME;
+    /** The folder's place as the player reads it, or the default offered in the folder picker. */
+    static String shown(Context c, boolean useDefault) {
+        File documents = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
+        File d = location(c.getPackageName(), documents, useDefault ? null : chosen(c));
+        return documents.equals(d.getParentFile()) ? Environment.DIRECTORY_DOCUMENTS + "/" + d.getName() : d.getAbsolutePath();
     }
+
+    static String shown(Context c) { return shown(c, false); }
 
     private static File sub(Context c, String name) {
         File d = dir(c);

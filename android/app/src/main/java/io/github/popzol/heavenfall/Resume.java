@@ -22,9 +22,15 @@ public final class Resume {
     public final String appTarget;     // the app version the note waits for
     public final String modTarget;     // the mod version the update is going to (null when only the app changes)
     public final boolean withXx;       // the update makes the set with MH XX
+    public final boolean withMh4g;
     public final int basePermille;     // where the single bar stood when the app was replaced (0..999)
 
     public Resume(String edition, String appTarget, String modTarget, boolean withXx, int basePermille) {
+        this(edition, appTarget, modTarget, withXx, false, basePermille);
+    }
+
+    public Resume(String edition, String appTarget, String modTarget, boolean withXx, boolean withMh4g, int basePermille) {
+        this.withMh4g = withMh4g;
         if (edition == null || edition.isEmpty()) throw new IllegalArgumentException("resume.json: no edition");
         if (!Version.isValid(appTarget)) throw new IllegalArgumentException("resume.json: the app target is not a version");
         if (modTarget != null && !Version.isValid(modTarget)) {
@@ -50,6 +56,7 @@ public final class Resume {
         Json.put(o, "app_target", appTarget);
         if (modTarget != null) Json.put(o, "mod_target", modTarget);
         Json.put(o, "xx", withXx);
+        Json.put(o, "mh4g", withMh4g);
         Json.put(o, "base_permille", basePermille);
         return o.toString();
     }
@@ -64,7 +71,7 @@ public final class Resume {
         if (format == null || format != FORMAT || base == null || xx == null || base < 0 || base > 999) return null;
         try {
             return new Resume(Json.string(o, "edition"), Json.string(o, "app_target"), Json.string(o, "mod_target"),
-                    xx, base.intValue());
+                    xx, Boolean.TRUE.equals(Json.bool(o, "mh4g")), base.intValue());
         } catch (IllegalArgumentException e) {
             return null;
         }

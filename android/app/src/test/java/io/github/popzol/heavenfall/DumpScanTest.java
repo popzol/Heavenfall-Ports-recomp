@@ -94,7 +94,7 @@ public class DumpScanTest {
         known.put("a.3ds", game(Identity.Region.OTHER, false));
         assertEquals(Source.WRONG_VERSION, scan("a.3ds").game);
         known.put("a.3ds", game(Identity.Region.JPN, false));
-        assertEquals("Monster Hunter 4G is named, emulator only", Source.MH4G, scan("a.3ds").game);
+        assertEquals("Monster Hunter 4G cannot replace MH4U", Source.MH4G, scan("a.3ds").game);
         known.put("b.3ds", game(Identity.Region.EUR, false));
         assertEquals("a game that is usable beats one that is not", Source.GOOD, scan("a.3ds", "b.3ds").game);
     }
@@ -373,5 +373,35 @@ public class DumpScanTest {
         DumpScan.Found f = scan("x.cia");
         assertEquals(Source.MISSING, f.game);
         assertEquals(Source.GOOD, f.update);
+    }
+
+    private static Identity japanese(String romfs, String exefs, boolean encrypted, boolean whole) {
+        return NativeIdentities.toScreens(io.github.popzol.heavenfall.Identity.parse(
+                "rc=0\nkind=game\nregion=jpn\ntitle=000400000011D700\nencrypted=" + (encrypted ? 1 : 0)
+                + "\nrevision=" + romfs + "\nexefs=" + exefs + "\nwhole=" + (whole ? 1 : 0)), () -> -1);
+    }
+
+    @Test
+    public void mh4gIsOptionalAndBothRevisionHashesMustMatch() throws IOException {
+        String rom = SourceCheck.MH4G_ROMFS, exe = SourceCheck.MH4G_EXEFS;
+        known.put("a.cxi", japanese("", "", true, true));
+        known.put("b.3ds", japanese(rom, rom, false, true));
+        known.put("c.3ds", japanese(exe, exe, false, true));
+        known.put("d.3ds", japanese(rom, exe, false, false));
+        known.put("e.cci", japanese(rom, exe, false, true));
+        known.put("f.3ds", game(Identity.Region.EUR, false));
+        known.put("g.cxi", new Identity(Identity.Kind.XX, Identity.Region.JPN, false, -1));
+        assertEquals(Source.ENCRYPTED, scan("a.cxi").mh4g);
+        assertEquals(Source.WRONG_VERSION, scan("b.3ds", "c.3ds").mh4g);
+        assertEquals(Source.INCOMPLETE, scan("d.3ds").mh4g);
+        assertEquals(Source.MH4G, scan("e.cci").game);
+        assertEquals(Source.MISSING, scan("f.3ds").mh4g);
+        DumpScan.Found found = scan("a.cxi", "b.3ds", "c.3ds", "d.3ds", "e.cci", "f.3ds", "g.cxi");
+        assertEquals(Source.GOOD, found.mh4g);
+        assertEquals("e.cci", found.mh4gFile.getName());
+        assertEquals("f.3ds", found.gameFile.getName());
+        assertEquals(Regions.EUR, found.region);
+        assertEquals("g.cxi", found.xxFile.getName());
+        org.junit.Assert.assertTrue(FolderLog.scanLines(found, null).toString().contains("MH4G GOOD (e.cci)"));
     }
 }

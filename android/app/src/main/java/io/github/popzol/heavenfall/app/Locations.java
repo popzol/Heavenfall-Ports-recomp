@@ -76,8 +76,8 @@ public final class Locations {
     }
 
     /** A job's paths: the launcher's places and the dumps found in the game folder. */
-    public static JobPaths paths(Context c, File gameDump, File updateDump, File xxDump) {
-        return new JobPaths(places(c), gameDump, updateDump, xxDump);
+    public static JobPaths paths(Context c, File gameDump, File updateDump, File xxDump, File mh4gDump) {
+        return new JobPaths(places(c), gameDump, updateDump, xxDump, mh4gDump);
     }
 
     /** Puts the mod right after a swap that was cut short, once per process (see {@code ModRecovery}); off the main thread. */

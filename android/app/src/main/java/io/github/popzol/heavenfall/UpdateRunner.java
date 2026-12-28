@@ -156,7 +156,7 @@ public final class UpdateRunner {
             if (edition == null) throw new UpdateException(UpdateFailure.UNEXPECTED, "edition " + request.editionId);
             writeText(paths.jobFile, request.toJson());
             ByHandInstall.forget(paths.places);   // (a refused install's offer: this job decides again)
-            UpdateCheck.Latest latest = UpdateCheck.fetch(parts.client, parts.editions, edition);
+            UpdateCheck.Latest latest = request.forceBuild ? null : UpdateCheck.fetch(parts.client, parts.editions, edition);
             control.check();
             installed = UpdateCheck.readInstalled(paths.installedFile);
             if (installed != null && !installed.edition.equals(edition.id)) installed = null;
@@ -167,8 +167,23 @@ public final class UpdateRunner {
             UpdatePlan.Input input = UpdateCheck.planInput(latest, parts.editions, request, installed, state);
             plan = UpdatePlan.make(edition.id, input, parts.tuning);
             if (plan.status == UpdatePlan.Status.REFUSED) {
-                if (plan.refusal == UpdatePlan.Refusal.NO_RELEASE && latest.mod.failure != null) throw latest.mod.failure;
+                if (plan.refusal == UpdatePlan.Refusal.NO_RELEASE && latest != null && latest.mod.failure != null) {
+                    throw latest.mod.failure;
+                }
                 throw new UpdateException(plan.refusal);
+            }
+            if (plan.has(UpdatePlan.StepKind.APPLY)) {
+                // A release fetched again after Home (or on resume) may no longer carry a set the player kept.
+                if (installed != null && ((installed.withXx && request.xx && !plan.withXx)
+                        || (installed.withMh4g && request.mh4g && !plan.withMh4g))) {
+                    throw new UpdateException(UpdatePlan.Refusal.NO_SET);
+                }
+                if (plan.withXx && (paths.xxDump == null || !paths.xxDump.isFile())) {
+                    throw BuilderApplier.exception(ApplyError.of(ApplyError.Failure.XX_NEEDED), null);
+                }
+                if (plan.withMh4g && (paths.mh4gDump == null || !paths.mh4gDump.isFile())) {
+                    throw BuilderApplier.exception(ApplyError.of(ApplyError.Failure.MH4G_NEEDED), null);
+                }
             }
             if (!plan.has(UpdatePlan.StepKind.APP)) {
                 delete(new File(paths.downloads, parts.editions.app().apk));
@@ -181,7 +196,7 @@ public final class UpdateRunner {
             File set = null;
             File variantSet = null;   // heavenfall (A16)
             File shared = null;
-            ReleaseRules.Release release = latest.mod.ok() ? latest.mod.release : null;
+            ReleaseRules.Release release = latest == null ? null : latest.mod.release;
             for (index = 0; index < plan.steps().size(); index++) {
                 UpdatePlan.Step step = plan.steps().get(index);
                 control.check();
@@ -326,7 +341,7 @@ public final class UpdateRunner {
             if (set == null || release == null) throw new UpdateException(UpdateFailure.UNEXPECTED, "apply without a set");
             ModApplier.Applied applied;
             try {
-                applied = parts.applier.apply(paths, set, variantSet, shared, plan.withXx, control, new Fraction() {
+                applied = parts.applier.apply(paths, set, variantSet, shared, plan.withXx, plan.withMh4g, control, new Fraction() {
                     @Override
                     public void fraction(double done) {
                         publishStep(done, label);
@@ -345,13 +360,11 @@ public final class UpdateRunner {
             ReleaseRules.Asset setAsset = release.asset(setName);
             // (E3) the game changed region: the save moves with it, after its copy and before the record that says so
             if (installed != null && !installed.region.equals(region)) saveMoved(installed.region, region);
-            installed = installed != null
-                    ? installed.applied(release.tag, setName, setAsset.sha256, plan.withXx, applied.codeSha256,
-                            applied.modCodeSha256, plan.variant, region)
-                    : Installed.fresh(edition.id, release.tag, setName, setAsset.sha256, plan.withXx, applied.codeSha256,
-                            applied.modCodeSha256, plan.variant, region);
+            installed = InstalledStore.after(installed, edition.id, release.tag, setName, setAsset.sha256,
+                    plan.withXx, plan.withMh4g, applied.codeSha256, applied.modCodeSha256, plan.variant, region);
             writeText(paths.installedFile, installed.toJson());
             parts.log.line("update job: applied " + release.tag + (plan.withXx ? " with MH XX" : "")
+                    + (plan.withMh4g ? " with MH4G" : request.mh4g ? " without MH4G (no matching delta)" : "")
                     + (plan.variant.isEmpty() ? "" : ", variant " + plan.variant));
             deleteTree(paths.staging);
             delete(set);

@@ -13,7 +13,7 @@ public final class SourceCheck {
 
     /**
      * The base game: MH4U's of {@code wantedRegion} ("usa"), decrypted. The European game is WRONG_REGION; the Japanese
-     * one, Monster Hunter 4G, MH4G (emulator only); MH XX, an update or any other file is WRONG_VERSION.
+     * one, Monster Hunter 4G, MH4G (optional content only); MH XX, an update or any other file is WRONG_VERSION.
      */
     public static Source game(Identity id, String wantedRegion) {
         if (id == null) return Source.MISSING;
@@ -47,5 +47,19 @@ public final class SourceCheck {
         if (id.encrypted) return Source.ENCRYPTED;
         if (!wantedRomfsSha256.isEmpty() && !wantedRomfsSha256.equalsIgnoreCase(id.revision)) return Source.WRONG_VERSION;
         return Source.GOOD;
+    }
+
+    // NCCH superblock hashes of Monster Hunter 4G 1.2 (Rev 1).
+    static final String MH4G_ROMFS = "ba2796fea327657c188e0179bdf6d87deac2d207a28c8506fae66cbce44414fd";
+    static final String MH4G_EXEFS = "e2dde589c73542aabc0a7ced08067a6000d966ccd7e3732e1fb03d8da24990dd";
+
+    public static Source mh4g(Identity id) {
+        if (id == null) return Source.MISSING;
+        if (id.kind != Identity.Kind.GAME) return Source.WRONG_VERSION;
+        if ("usa".equals(id.region) || "eur".equals(id.region)) return Source.MH4U;
+        if (!"000400000011D700".equals(id.titleId)) return Source.WRONG_VERSION;
+        if (id.encrypted) return Source.ENCRYPTED;
+        if (!MH4G_ROMFS.equals(id.revision) || !MH4G_EXEFS.equals(id.exefs)) return Source.WRONG_VERSION;
+        return id.whole ? Source.GOOD : Source.INCOMPLETE;
     }
 }

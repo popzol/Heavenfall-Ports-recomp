@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Reads a game folder into the three {@link HomeModel.Source} values (the game, its update, MH XX): every
- * file with a dump's extension in the folder is identified, and for each of the three the best candidate decides
+ * Reads a game folder into four {@link HomeModel.Source} values (the game, its update, MH XX, MH4G): every
+ * file with a dump's extension in the folder is identified, and for each source the best candidate decides
  * (a usable one over one cut short over an encrypted one over one of another version or region; equals by name).
  * Nothing is read below the folder's top level, as the app's own game folder check does, which takes the same files
  * (B563: other copies in the folder never hide the right one).
@@ -35,7 +35,7 @@ public final class DumpScan {
     private DumpScan() {
     }
 
-    /** What the folder holds: the three sources and the file each came from (null when MISSING). */
+    /** What the folder holds: the four sources and the file each came from (null when MISSING). */
     public static final class Found {
         public static final Found NONE = new Found(HomeModel.Source.MISSING, null, HomeModel.Source.MISSING, null,
                 HomeModel.Source.MISSING, null);
@@ -46,6 +46,8 @@ public final class DumpScan {
         public final File updateFile;
         public final HomeModel.Source xx;
         public final File xxFile;
+        public final HomeModel.Source mh4g;
+        public final File mh4gFile;
         /**
          * (E3) The region the files are of ({@link Regions}): the game's, else the update's; null when none is
          * known (nothing found, or a file of no region the app plays). Use {@link #regionOrUsa}.
@@ -63,11 +65,12 @@ public final class DumpScan {
 
         public Found(HomeModel.Source game, File gameFile, HomeModel.Source update, File updateFile,
                      HomeModel.Source xx, File xxFile, String region) {
-            this(game, gameFile, update, updateFile, xx, xxFile, region, new ArrayList<>(), new ArrayList<>());
+            this(game, gameFile, update, updateFile, xx, xxFile, HomeModel.Source.MISSING, null, region, new ArrayList<>(), new ArrayList<>());
         }
 
         Found(HomeModel.Source game, File gameFile, HomeModel.Source update, File updateFile,
-              HomeModel.Source xx, File xxFile, String region, List<Seen> seen, List<String> subfolders) {
+              HomeModel.Source xx, File xxFile, HomeModel.Source mh4g, File mh4gFile,
+              String region, List<Seen> seen, List<String> subfolders) {
             this.seen = java.util.Collections.unmodifiableList(seen);
             this.subfolders = java.util.Collections.unmodifiableList(subfolders);
             this.region = region;
@@ -75,6 +78,8 @@ public final class DumpScan {
             this.gameFile = gameFile;
             this.update = update;
             this.updateFile = updateFile;
+            this.mh4g = mh4g;
+            this.mh4gFile = mh4gFile;
             this.xx = xx;
             this.xxFile = xxFile;
         }
@@ -113,7 +118,7 @@ public final class DumpScan {
         if (id == null || id.kind != kind) return HomeModel.Source.MISSING;
         switch (kind) {
             case GAME:
-                if (id.region == DumpIdentifier.Identity.Region.JPN) return HomeModel.Source.MH4G;   // emulator only
+                if (id.region == DumpIdentifier.Identity.Region.JPN) return HomeModel.Source.MH4G;   // optional content only
                 if (id.region != DumpIdentifier.Identity.Region.USA && id.region != DumpIdentifier.Identity.Region.EUR) {
                     return HomeModel.Source.WRONG_VERSION;
                 }
@@ -153,7 +158,7 @@ public final class DumpScan {
         }
     }
 
-    /** The three sources of {@code folder} (a null or missing folder holds nothing). */
+    /** The four sources of {@code folder} (a null or missing folder holds nothing). */
     public static Found scan(File folder, DumpIdentifier identifier) {
         return scan(folder, identifier, null);
     }
@@ -220,9 +225,15 @@ public final class DumpScan {
             }
         }
         HomeModel.Source xxSource = HomeModel.Source.MISSING;
-        int xx = -1;
+        HomeModel.Source mh4gSource = HomeModel.Source.MISSING;
+        int xx = -1, mh4g = -1;
         for (int i = 0; i < dumps.size(); i++) {
-            HomeModel.Source s = sourceOf(ids.get(i), DumpIdentifier.Identity.Kind.XX);
+            DumpIdentifier.Identity id = ids.get(i);
+            if (id != null && rank(id.mh4g) < rank(mh4gSource)) {
+                mh4gSource = id.mh4g;
+                mh4g = i;
+            }
+            HomeModel.Source s = sourceOf(id, DumpIdentifier.Identity.Kind.XX);
             if (s != HomeModel.Source.MISSING && rank(s) < rank(xxSource)) {
                 xxSource = s;
                 xx = i;
@@ -231,7 +242,8 @@ public final class DumpScan {
         String region = gameRegion;
         if (region == null && update >= 0 && playsRegion(ids.get(update))) region = regionOf(ids.get(update));
         return new Found(gameSource, game < 0 ? null : dumps.get(game), updateSource, update < 0 ? null : dumps.get(update),
-                xxSource, xx < 0 ? null : dumps.get(xx), region, seen, subfolders);
+                xxSource, xx < 0 ? null : dumps.get(xx), mh4gSource, mh4g < 0 ? null : dumps.get(mh4g),
+                region, seen, subfolders);
     }
 
     /** Both files of a region are there and usable. */

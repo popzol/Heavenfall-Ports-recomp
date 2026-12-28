@@ -10,10 +10,11 @@ public final class ApplyError {
     public static final int OK = 0, ARG = -1, MEM = -2, IO = -3, PATH = -4, SIZE = -5, FORMAT = -6, CANCEL = -7,
             ENCRYPTED = -8, GAME = -9, NOPATCH = -10, HASH = -11, DAMAGED = -12, NO_UPDATE = -13, NOT_UPDATE = -14,
             OTHER_UPDATE = -15, BASE = -16, NEWER = -100, NOT_ANDROID = -101, INCOMPLETE = -102, NO_XX = -103, NO_SHARED = -104,
-            READ = -105, WRITE = -106, SPACE = -107;
+            READ = -105, WRITE = -106, SPACE = -107, NO_OTHER = -108, MH4U_AS_OTHER = -109, MH4G_AS_GAME = -110;
 
     /** Where in the run a code came from (hf_core.h's HF_STAGE_*). */
-    public static final int STAGE_SET = 0, STAGE_GAME = 1, STAGE_UPDATE = 2, STAGE_XX = 3, STAGE_SHARED = 4, STAGE_WRITE = 5;
+    public static final int STAGE_SET = 0, STAGE_GAME = 1, STAGE_UPDATE = 2, STAGE_XX = 3, STAGE_SHARED = 4, STAGE_WRITE = 5,
+            STAGE_OTHER = 6;
 
     public enum Failure {
         CANCELLED("hf_apply_cancelled", "hf_advice_apply_cancelled"),
@@ -34,6 +35,12 @@ public final class ApplyError {
         XX_NOT_XX("hf_problem_xx_version", "hf_advice_xx_version"),
         XX_DAMAGED("hf_apply_xx_damaged", "hf_advice_apply_dump_again"),
         XX_DIFFERENT("hf_problem_xx_version", "hf_advice_xx_version"),
+        MH4G_NEEDED("hf_apply_mh4g_needed", "hf_advice_mh4g_missing"),
+        MH4G_ENCRYPTED("hf_problem_mh4g_encrypted", "hf_advice_mh4g_encrypted"),
+        MH4G_VERSION("hf_problem_mh4g_version", "hf_advice_mh4g_version"),
+        MH4G_DAMAGED("hf_apply_mh4g_damaged", "hf_advice_apply_dump_again"),
+        MH4U_AS_OTHER("hf_problem_mh4g_mh4u", "hf_advice_mh4g_mh4u"),
+        MH4G_AS_GAME("hf_problem_game_mh4g", "hf_advice_game_mh4g"),
         SHARED_BAD("hf_apply_shared_bad", "hf_advice_apply_download_again"),
         OUTPUT_DIFFERS("hf_apply_output_differs", "hf_advice_apply_clean_copies"),
         READ_FAILED("hf_apply_read_failed", "hf_advice_apply_read_failed"),
@@ -81,7 +88,17 @@ public final class ApplyError {
     }
 
     private static Failure failureOf(int code, int stage) {
+        if (stage == STAGE_OTHER) {
+            switch (code) {
+                case ENCRYPTED: return Failure.MH4G_ENCRYPTED;
+                case GAME: case FORMAT: return Failure.MH4G_VERSION;
+                case HASH: case DAMAGED: return Failure.MH4G_DAMAGED;
+            }
+        }
         switch (code) {
+            case NO_OTHER: return Failure.MH4G_NEEDED;
+            case MH4U_AS_OTHER: return Failure.MH4U_AS_OTHER;
+            case MH4G_AS_GAME: return Failure.MH4G_AS_GAME;
             case CANCEL: return Failure.CANCELLED;
             case NEWER: return Failure.NEEDS_NEWER_APP;
             case NOT_ANDROID: return Failure.SET_NOT_FOR_APP;

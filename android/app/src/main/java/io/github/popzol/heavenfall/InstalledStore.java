@@ -28,10 +28,19 @@ public final class InstalledStore {
     /** The same for the set of {@code variant} ({@link Variants}). */
     public static Installed after(Installed previous, String edition, String modVersion, String setName, String setSha256,
                                   boolean withXx, String codeSha256, String modCodeSha256, String variant) {
+        String region = previous != null && previous.edition.equals(edition) ? previous.region : Regions.USA;
+        return after(previous, edition, modVersion, setName, setSha256, withXx, false, codeSha256, modCodeSha256,
+                variant, region);
+    }
+
+    public static Installed after(Installed previous, String edition, String modVersion, String setName, String setSha256,
+                                  boolean withXx, boolean withMh4g, String codeSha256, String modCodeSha256,
+                                  String variant, String region) {
         if (previous == null || !previous.edition.equals(edition)) {
-            return Installed.fresh(edition, modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, variant);
+            return Installed.fresh(edition, modVersion, setName, setSha256, withXx, withMh4g, codeSha256, modCodeSha256,
+                    variant, region);
         }
-        return previous.applied(modVersion, setName, setSha256, withXx, codeSha256, modCodeSha256, variant);
+        return previous.applied(modVersion, setName, setSha256, withXx, withMh4g, codeSha256, modCodeSha256, variant, region);
     }
 
     /** Writes the record whole or not at all. */

@@ -73,6 +73,7 @@ public class StringsTest {
                                                 in.game = game;
                                                 in.update = update;
                                                 in.xx = xx;
+                                                in.mh4g = xx;
                                                 in.installed = inst;
                                                 in.library = lib;
                                                 in.libraryId = low == 0 ? "" : "x";

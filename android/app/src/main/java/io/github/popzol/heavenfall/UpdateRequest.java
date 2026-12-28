@@ -22,7 +22,7 @@ public final class UpdateRequest {
     /** The running app's version. */
     public final String appVersion;
     /** The player copied MH XX and wants the set with it (used when the release carries that set). */
-    public final boolean xx;
+    public final boolean xx, mh4g;
     /** More > Reinstall and More > Rebuild. */
     public final boolean forceMod;
     public final boolean forceBuild;
@@ -52,6 +52,12 @@ public final class UpdateRequest {
 
     public UpdateRequest(String editionId, JobPaths paths, String appVersion, boolean xx, boolean forceMod,
                          boolean forceBuild, int basePermille, String variant, String region) {
+        this(editionId, paths, appVersion, xx, false, forceMod, forceBuild, basePermille, variant, region);
+    }
+
+    public UpdateRequest(String editionId, JobPaths paths, String appVersion, boolean xx, boolean mh4g, boolean forceMod,
+                         boolean forceBuild, int basePermille, String variant, String region) {
+        this.mh4g = mh4g;
         if (!Regions.isKnown(region)) throw new IllegalArgumentException("update request: region " + region);
         this.region = region;
         this.variant = variant == null ? "" : variant;
@@ -71,10 +77,11 @@ public final class UpdateRequest {
     /**
      * The same request going on after an interruption, in the app that is running now ({@code runningApp}): from
      * {@code note} when there is one (the bar's place and the MH XX choice of the interrupted job), else from the start.
-     * The mod and the library are not forced again.
+     * A code-only rebuild stays a code-only rebuild, even if an update is available on resume.
      */
     public UpdateRequest resumed(Resume note, String runningApp) {
-        return new UpdateRequest(editionId, paths, runningApp, note != null ? note.withXx : xx, false, false,
+        return new UpdateRequest(editionId, paths, runningApp, note != null ? note.withXx : xx,
+                note != null ? note.withMh4g : mh4g, false, forceBuild,
                 note != null ? note.basePermille : 0, variant, region);
     }
 
@@ -89,6 +96,7 @@ public final class UpdateRequest {
         Json.put(o, "edition", editionId);
         Json.put(o, "app_version", appVersion);
         Json.put(o, "xx", xx);
+        Json.put(o, "mh4g", mh4g);
         Json.put(o, "force_mod", forceMod);
         Json.put(o, "force_build", forceBuild);
         Json.put(o, "base_permille", basePermille);
@@ -108,6 +116,8 @@ public final class UpdateRequest {
         Long format = Json.integer(o, "format");
         Long base = Json.integer(o, "base_permille");
         Boolean xx = Json.bool(o, "xx");
+        Boolean mh4g = o.has("mh4g") ? Json.bool(o, "mh4g") : Boolean.FALSE;
+        if (mh4g == null) return null;
         Boolean forceMod = Json.bool(o, "force_mod");
         Boolean forceBuild = Json.bool(o, "force_build");
         if (format == null || format != FORMAT || base == null || xx == null || forceMod == null || forceBuild == null) {
@@ -117,7 +127,7 @@ public final class UpdateRequest {
         if (paths == null) return null;
         String region = o.has("region") ? Json.string(o, "region") : Regions.USA;
         try {
-            return new UpdateRequest(Json.string(o, "edition"), paths, Json.string(o, "app_version"), xx, forceMod,
+            return new UpdateRequest(Json.string(o, "edition"), paths, Json.string(o, "app_version"), xx, mh4g, forceMod,
                     forceBuild, base.intValue(), Json.string(o, "variant"), region);
         } catch (IllegalArgumentException e) {
             return null;

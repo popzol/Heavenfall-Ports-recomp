@@ -69,6 +69,12 @@ public class NativeAnswersTest {
         assertEquals("HeavenfallBeta", info.edition);
         assertEquals("0.3.0", info.version);
         assertEquals("usa", info.region);
+        assertFalse(info.needsOther);
+        SetInfo other = SetInfo.parse(SET.replace("format=4", "format=6").replace("\nshared=",
+                "\nother=1\nother_title=000400000011D700\nother_romfs_sha256=" + SHA_A + "\nshared="));
+        assertTrue(other.needsOther && other.needsXx && other.usable());
+        assertEquals("000400000011D700", other.otherTitleId);
+        assertEquals(SHA_A, other.otherRomfsSha256);
         assertTrue(info.needsXx);
         assertEquals(SHA_B, info.xxRomfsSha256);
         assertTrue(info.needsShared);
@@ -151,7 +157,7 @@ public class NativeAnswersTest {
                 ApplyError.NOT_ANDROID, ApplyError.INCOMPLETE, ApplyError.NO_XX, ApplyError.NO_SHARED, ApplyError.READ,
                 ApplyError.WRITE, ApplyError.SPACE, -999};
         for (int code : codes) {
-            for (int stage = ApplyError.STAGE_SET; stage <= ApplyError.STAGE_WRITE; stage++) {
+            for (int stage = ApplyError.STAGE_SET; stage <= ApplyError.STAGE_OTHER; stage++) {
                 ApplyError e = ApplyError.of(code, stage, 0);
                 assertTrue(e.reason().key.startsWith("hf_") && e.advice().key.startsWith("hf_"));
                 assertEquals(code == ApplyError.CANCEL, e.cancelled());
@@ -200,5 +206,17 @@ public class NativeAnswersTest {
         assertNull(good.error());
         assertEquals(SHA_A, good.codeSha256);
         assertEquals(17, good.files);
+    }
+
+    @Test
+    public void gamesCannotTradePlaces() {
+        Identity base = Identity.of(Identity.Kind.GAME, "usa", false, SHA_A);
+        assertEquals(Source.MH4U, SourceCheck.mh4g(base));
+        assertEquals("hf_problem_mh4g_mh4u", HomeModel.sourceBlock("mh4g", SourceCheck.mh4g(base), null).reason.key);
+        assertEquals(ApplyError.Failure.MH4G_ENCRYPTED, ApplyError.of(ApplyError.ENCRYPTED, ApplyError.STAGE_OTHER, 0).failure);
+        assertEquals(ApplyError.Failure.MH4G_DAMAGED, ApplyError.of(ApplyError.HASH, ApplyError.STAGE_OTHER, 0).failure);
+        assertEquals(ApplyError.Failure.MH4G_VERSION, ApplyError.of(ApplyError.GAME, ApplyError.STAGE_OTHER, 0).failure);
+        assertEquals("hf_problem_mh4g_mh4u", ApplyError.of(ApplyError.MH4U_AS_OTHER, ApplyError.STAGE_OTHER, 0).reason().key);
+        assertEquals("hf_problem_game_mh4g", ApplyError.of(ApplyError.MH4G_AS_GAME, ApplyError.STAGE_GAME, 0).reason().key);
     }
 }

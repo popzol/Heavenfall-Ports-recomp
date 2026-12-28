@@ -55,7 +55,7 @@ JNIEXPORT jstring JNICALL Java_io_github_popzol_heavenfall_app_HeavenfallNative_
 
 /* The apply of both calls: variant_fd < 0 is nativeApply's (no variant). */
 static jstring apply_to_java(JNIEnv *env, jint set_fd, jint variant_fd, jint game_fd, jint update_fd, jint xx_fd,
-                             jint shared_fd, jbyteArray out_dir, jboolean verify_sources, jobject sink) {
+                             jint other_fd, jint shared_fd, jbyteArray out_dir, jboolean verify_sources, jobject sink) {
     HfApplyArgs args;
     HfResult res;
     Sink s;
@@ -86,6 +86,7 @@ static jstring apply_to_java(JNIEnv *env, jint set_fd, jint variant_fd, jint gam
     args.game_fd = (int)game_fd;
     args.update_fd = (int)update_fd;
     args.xx_fd = (int)xx_fd;
+    args.other_fd = (int)other_fd;
     args.shared_fd = (int)shared_fd;
     args.has_variant = variant_fd >= 0;
     args.variant_fd = (int)variant_fd;
@@ -102,14 +103,14 @@ JNIEXPORT jstring JNICALL Java_io_github_popzol_heavenfall_app_HeavenfallNative_
     JNIEnv *env, jclass cls, jint set_fd, jint game_fd, jint update_fd, jint xx_fd, jint shared_fd, jbyteArray out_dir,
     jboolean verify_sources, jobject sink) {
     (void)cls;
-    return apply_to_java(env, set_fd, -1, game_fd, update_fd, xx_fd, shared_fd, out_dir, verify_sources, sink);
+    return apply_to_java(env, set_fd, -1, game_fd, update_fd, xx_fd, -1, shared_fd, out_dir, verify_sources, sink);
 }
 
-/* A variant's set (format 5) over the default set: the mod is the default's files with the variant's over them. */
+/* A variant's set (format 5 or 6) over the default set: the mod is the default's files with the variant's over them. */
 JNIEXPORT jstring JNICALL Java_io_github_popzol_heavenfall_app_HeavenfallNative_nativeApplyVariant(
-    JNIEnv *env, jclass cls, jint set_fd, jint variant_fd, jint game_fd, jint update_fd, jint xx_fd, jint shared_fd,
+    JNIEnv *env, jclass cls, jint set_fd, jint variant_fd, jint game_fd, jint update_fd, jint xx_fd, jint other_fd, jint shared_fd,
     jbyteArray out_dir, jboolean verify_sources, jobject sink) {
     (void)cls;
-    return apply_to_java(env, set_fd, variant_fd < 0 ? -1 : variant_fd, game_fd, update_fd, xx_fd, shared_fd, out_dir,
+    return apply_to_java(env, set_fd, variant_fd < 0 ? -1 : variant_fd, game_fd, update_fd, xx_fd, other_fd, shared_fd, out_dir,
                          verify_sources, sink);
 }

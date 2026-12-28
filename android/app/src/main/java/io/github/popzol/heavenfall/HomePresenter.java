@@ -140,6 +140,13 @@ public final class HomePresenter {
         Text versions = ScreenTexts.versions(in.appVersion, in.installed);
         if (out.button == null) return running(out, in, progress, more, cancelling, versions);
         HomeModel.Block failure = startsJob(out.action) ? failure(progress, in) : null;
+        // A missing optional copy can leave Play as the only action after the folder is read again.
+        if (out.action == HomeModel.Action.PLAY && progress != null && progress.phase == JobProgress.Phase.FAILED) {
+            for (HomeModel.Check check : out.checks) {
+                if (check.status == HomeModel.CheckStatus.MISSING && check.problem != null
+                        && check.problem.reason.equals(progress.failureReason)) failure = check.problem;
+            }
+        }
         List<HomeModel.Block> blocks = new ArrayList<>();
         if (out.action == HomeModel.Action.SET_UP) {
             if (!out.problems.isEmpty()) blocks.add(out.problems.get(0));

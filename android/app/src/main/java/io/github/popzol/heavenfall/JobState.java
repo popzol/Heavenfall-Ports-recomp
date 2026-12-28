@@ -2,6 +2,8 @@ package io.github.popzol.heavenfall;
 
 import java.io.File;
 
+import org.json.JSONObject;
+
 /**
  * What an update job left on disk, for the home screen ({@link UpdatePlan#jobLeft}): the saved request, the resume
  * note and the staging folder; and Discard, which drops all of it. Every place is the launcher's own
@@ -14,6 +16,22 @@ public final class JobState {
     /** The request saved when the last job started, or null when there is none (or it was finished, or unusable). */
     public static UpdateRequest savedRequest(JobPaths.Places places, File gameFolder) {
         return UpdateRequest.read(places, gameFolder);
+    }
+
+    /** A request saved at the tap could not be read at service start. Name the missing file using the setup texts. */
+    public static JobProgress failedStart(JobPaths.Places places, File gameFolder, int permille) {
+        JSONObject job = Json.object(Records.read(places.jobFile));
+        JSONObject dumps = job == null ? null : Json.child(job, "dumps");
+        if (dumps != null && gameFolder != null) {
+            for (String subject : new String[] {"game", "update", "xx", "mh4g"}) {
+                String path = Json.string(dumps, subject);
+                if (path == null || JobPaths.dump(path, gameFolder) != null) continue;
+                HomeModel.Block missing = HomeModel.sourceBlock(subject, HomeModel.Source.MISSING, null);
+                return JobProgress.failed(new UpdateException(UpdateFailure.BUILD_GAME_FILES, missing.reason,
+                        missing.advice, subject, null), permille);
+            }
+        }
+        return JobProgress.failed(new UpdateException(UpdateFailure.BUILD_GAME_FILES, "unreadable job"), permille);
     }
 
     /** The resume note of the job, or null. */

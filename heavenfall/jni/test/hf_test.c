@@ -29,6 +29,7 @@
 
 #include "hf_core.h"
 #include "sha256.h"
+#include "zlib_mini.h"
 
 static const char *fixtures, *work;
 static int failures, checks_failed;
@@ -315,7 +316,7 @@ static HfResult run_apply(const Inputs *in, const char *out, Watch *watch) {
     names[5] = in->variant;
     for (i = 0; i < 6; i++) fds[i] = names[i] ? fixture(names[i]) : -1;
     memset(&a, 0, sizeof a);
-    a.set_fd = fds[0]; a.game_fd = fds[1]; a.update_fd = fds[2]; a.xx_fd = fds[3]; a.shared_fd = fds[4];
+    a.set_fd = fds[0]; a.game_fd = fds[1]; a.update_fd = fds[2]; a.other_fd = -1; a.xx_fd = fds[3]; a.shared_fd = fds[4];
     a.has_variant = fds[5] >= 0; a.variant_fd = fds[5];
     a.out_dir = out;
     a.verify_sources = in->verify;
@@ -332,7 +333,7 @@ static HfResult run_with_fds(int set, int game, int update, int xx, int shared, 
     HfApplyArgs a;
     HfResult res;
     memset(&a, 0, sizeof a);
-    a.set_fd = set; a.game_fd = game; a.update_fd = update; a.xx_fd = xx; a.shared_fd = shared;
+    a.set_fd = set; a.game_fd = game; a.update_fd = update; a.other_fd = -1; a.xx_fd = xx; a.shared_fd = shared;
     a.out_dir = out;
     a.verify_sources = 1;
     hf_apply(&a, &res);
@@ -365,7 +366,7 @@ static void test_identify(void) {
     id = identify("made_up_xx.cxi.bin");
     CHECK(id.kind == HF_KIND_XX && id.region == REGION_JPN && !id.encrypted && id.has_revision);
     id = identify("made_up_mh4g.cxi.bin");
-    CHECK(id.rc == TITLE_OK && id.kind == HF_KIND_GAME && id.region == REGION_JPN && id.title_id == DUMP_ID_MH4G);
+    CHECK(id.rc == TITLE_OK && id.kind == HF_KIND_GAME && id.region == REGION_JPN && id.title_id == DUMP_ID_MH4G && id.has_revision);
     end("identify: the American game, the European game, Monster Hunter 4G and MH XX are told apart (a wrong region could "
         "pass as the right one, and MH4G would be no game at all)");
 
@@ -400,8 +401,8 @@ static void test_identify(void) {
     begin();
     {
         static const char *const names[] = {"made_up_game.cxi.bin", "made_up_update.cia.bin", "made_up_update.cxi.bin",
-                                             "made_up_xx.cxi.bin"};
-        static const int kinds[] = {HF_KIND_GAME, HF_KIND_UPDATE, HF_KIND_UPDATE, HF_KIND_XX};
+                                             "made_up_xx.cxi.bin", "made_up_mh4g.cxi.bin"};
+        static const int kinds[] = {HF_KIND_GAME, HF_KIND_UPDATE, HF_KIND_UPDATE, HF_KIND_XX, HF_KIND_GAME};
         size_t i;
         for (i = 0; i < sizeof names / sizeof names[0]; i++) {
             size_t len = fixture_size(names[i]);
@@ -492,7 +493,7 @@ static void test_set_info(void) {
 
     begin();
     s = set_info("set_newer.hfpatch");
-    CHECK(s.needs_newer_app && s.format == PS_FORMAT_DELTA + 1 && s.rc == 0);
+    CHECK(s.needs_newer_app && s.format == PS_FORMAT_OTHER + 1 && s.rc == 0);
     end("set info: a format newer than the applier reads is 'update the app first', not 'damaged'");
 
     begin();
@@ -739,6 +740,85 @@ static void test_bad_sets(void) {
     end("apply: a set naming a file outside the mod's folder is refused, nothing is written anywhere");
 }
 
+/* A format 6 delta with just one source and no outputs. The two synthetic games have identical data/plain.bin,
+ * the second source of android_variant. Keep its size and digest but read it from MH4G. */
+static int donor_delta(void) {
+    char path[1024];
+    uint8_t head[PS_HEADER6_SIZE] = {0}, table[4096], stored[1024], *set;
+    size_t len, n, total;
+    HfIdentity id = identify("made_up_mh4g.cxi.bin");
+    Sha256 sha;
+    FILE *f;
+    path_of(path, sizeof path, fixtures, "android_variant.hfpatch");
+    set = slurp(path, &len);
+    if (!set) return -1;
+    if (len < PS_HEADER5_SIZE || get_le32(set + 0x1C) > len - PS_HEADER5_SIZE ||
+        get_le32(set + 0x3C) > sizeof table || get_le32(set + 0x3C) < 128 ||
+        zm_inflate(set + PS_HEADER5_SIZE, get_le32(set + 0x1C), table, get_le32(set + 0x3C))) {
+        free(set);
+        return -1;
+    }
+    memcpy(head, set, PS_HEADER5_SIZE);
+    free(set);
+    if (memcmp(table + 64 + 48, "data/plain.bin", 14)) return -1;
+    put_le32(table + 64, PS_SRC_OTHER);
+    if (zm_deflate(table + 64, 64, stored, sizeof stored, &n, 1)) return -1;
+    total = sizeof head + n;
+    put_le32(head + 4, PS_FORMAT_OTHER);
+    put_le32(head + 0x10, 1); put_le32(head + 0x14, 0);
+    put_le32(head + 0x18, sizeof head); put_le32(head + 0x1C, n);
+    put_le64(head + 0x20, total); put_le64(head + 0x28, total);
+    put_le32(head + 0x30, total); put_le32(head + 0x38, 0);
+    put_le32(head + 0x3C, 64); put_le32(head + 0xA8, 64); put_le32(head + 0xAC, 64);
+    put_le64(head + PS_HEADER5_SIZE, DUMP_ID_MH4G);
+    memcpy(head + PS_HEADER5_SIZE + 8, id.revision, 32);
+    sha256_init(&sha);
+    sha256_update(&sha, head, 0x60);
+    sha256_update(&sha, head + PS_HEADER_SIZE, sizeof head - PS_HEADER_SIZE);
+    sha256_update(&sha, stored, n);
+    sha256_final(&sha, head + 0x60);
+    path_of(path, sizeof path, work, "donor.hfpatch");
+    if (!(f = fopen(path, "wb"))) return -1;
+    fwrite(head, 1, sizeof head, f);
+    fwrite(stored, 1, n, f);
+    fclose(f);
+    return OPEN_READ(path);
+}
+
+static void test_delta_sources(void) {
+    char cdir[1024], out[1024];
+    HfApplyArgs a = {0};
+    HfResult r;
+    Watch w = {0};
+    uint64_t base;
+    begin();
+    a.set_fd = fixture("android.hfpatch"); a.game_fd = fixture("made_up_game.cxi.bin");
+    a.update_fd = fixture("made_up_update.cia.bin"); a.shared_fd = fixture("shared.hfpack");
+    a.xx_fd = a.other_fd = -1;
+    a.verify_sources = 1;
+    a.progress = watch_progress; a.progress_ctx = &w;
+    fresh("base_count", cdir, out);
+    a.out_dir = out;
+    hf_apply(&a, &r);
+    CHECK(r.rc == TITLE_OK);
+    base = w.total;
+    a.has_variant = 1; a.variant_fd = donor_delta();
+    a.other_fd = fixture("made_up_mh4g.cxi.bin");
+    fresh("donor", cdir, out);
+    memset(&w, 0, sizeof w);
+    hf_apply(&a, &r);
+    CHECK(r.rc == TITLE_OK && w.total == base + 300000 && w.last_done == w.total && !w.decreased);
+    CLOSE(a.other_fd);
+    a.other_fd = copy_of("made_up_mh4g.cxi.bin", flip_offset, -1, "damaged_mh4g.cxi");
+    fresh("bad_donor", cdir, out);
+    hf_apply(&a, &r);
+    CHECK(r.rc == TITLE_E_HASH && r.stage == HF_STAGE_OTHER && r.source_kind == PS_SRC_OTHER);
+    CHECK(count_entries(out) == 0);
+    CLOSE(a.set_fd); CLOSE(a.game_fd); CLOSE(a.update_fd); CLOSE(a.shared_fd); CLOSE(a.other_fd);
+    if (a.variant_fd >= 0) CLOSE(a.variant_fd);
+    end("delta: count MH4G and stop on a damaged source before writing any file");
+}
+
 static void test_bad_inputs(void) {
     char cdir[1024], out[1024];
     Watch w;
@@ -759,7 +839,7 @@ static void test_bad_inputs(void) {
         HfApplyArgs a;
         memset(&a, 0, sizeof a);
         a.set_fd = fixture("android.hfpatch"); a.game_fd = game; a.update_fd = fixture("made_up_update.cia.bin");
-        a.xx_fd = -1; a.shared_fd = fixture("shared.hfpack");
+        a.other_fd = -1; a.xx_fd = -1; a.shared_fd = fixture("shared.hfpack");
         a.verify_sources = 0;
         fresh("badgame2", cdir, out);
         a.out_dir = out;
@@ -873,6 +953,7 @@ int main(int argc, char **argv) {
     test_set_info();
     test_apply_makes_the_mod();
     test_apply_a_variant();
+    test_delta_sources();
     test_apply_with_xx();
     test_wrong_update();
     test_bad_sets();

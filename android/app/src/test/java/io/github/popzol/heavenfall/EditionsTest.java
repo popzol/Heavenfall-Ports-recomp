@@ -99,4 +99,18 @@ public class EditionsTest {
         String entry = json.substring(start, end + 1);
         refused(json.substring(0, end + 1) + ", " + entry + json.substring(end + 1));
     }
+
+    @Test
+    public void mh4gNamesFollowTheRegionAndXxAndPrecedeTheVariant() {
+        Editions.Edition e = Support.editions().first();
+        for (String region : new String[] {"usa", "eur"}) {
+            for (boolean xx : new boolean[] {false, true}) {
+                String prefix = e.setName(region, xx).replace(".hfpatch", "-4G");
+                assertEquals(prefix + ".hfpatch", e.setName(region, xx, true, ""));
+                for (String v : Variants.others()) {
+                    assertEquals(prefix + "-" + v + ".hfpatch", e.setName(region, xx, true, v));
+                }
+            }
+        }
+    }
 }

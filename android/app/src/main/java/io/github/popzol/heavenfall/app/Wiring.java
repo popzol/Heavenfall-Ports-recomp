@@ -48,9 +48,9 @@ final class Wiring {
         }
 
         @Override
-        public String applyVariant(int setFd, int variantFd, int gameFd, int updateFd, int xxFd, int sharedFd,
+        public String applyVariant(int setFd, int variantFd, int gameFd, int updateFd, int xxFd, int otherFd, int sharedFd,
                                    byte[] outDir, boolean verifySources, ModBuilder.ProgressSink sink) {
-            return Holder.NATIVE.applyVariant(setFd, variantFd, gameFd, updateFd, xxFd, sharedFd, outDir, verifySources, sink);
+            return Holder.NATIVE.applyVariant(setFd, variantFd, gameFd, updateFd, xxFd, otherFd, sharedFd, outDir, verifySources, sink);
         }
     }
 

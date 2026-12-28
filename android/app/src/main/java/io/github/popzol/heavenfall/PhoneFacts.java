@@ -77,6 +77,8 @@ public final class PhoneFacts {
         boolean ready = in.storage == HomeModel.Storage.READY;
         in.game = ready ? found.game : HomeModel.Source.MISSING;
         in.update = ready ? found.update : HomeModel.Source.MISSING;
+        in.mh4g = ready ? found.mh4g : HomeModel.Source.MISSING;
+        in.mh4gFile = ready && found.mh4gFile != null ? found.mh4gFile.getName() : null;
         in.xx = ready ? found.xx : HomeModel.Source.MISSING;
         in.gameFile = ready && found.gameFile != null ? found.gameFile.getName() : null;
         in.updateFile = ready && found.updateFile != null ? found.updateFile.getName() : null;

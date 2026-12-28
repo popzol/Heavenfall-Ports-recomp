@@ -26,11 +26,15 @@ sus versiones publicadas: todo se hace en tu teléfono a partir de tu propia cop
    del juego.
 4. Opcional: tu propia copia sin cifrar de Monster Hunter XX, para sumar sus aspectos de equipo y materiales raros. Puedes
    omitirla.
+5. En Android también puedes copiar tu Monster Hunter 4G 1.2 (Rev 1) descifrado a la misma carpeta, con o sin
+   Monster Hunter XX. Compruébalo en **Más → Monster Hunter 4G**. Actualiza Heavenfall para añadir sus armas,
+   armaduras, equipo de camaradas y misiones de evento exclusivos. Si quitas MH4G y actualizas, el equipo se guarda
+   en tu partida hasta que vuelvas a añadirlo.
 
 **Qué juego sirve.** Funcionan el Monster Hunter 4 Ultimate europeo y el americano, en Android y en Windows. Cada uno
 necesita su propia actualización 1.1, de la misma región: un juego europeo con una actualización americana, o al revés, no
 sirve. Algunos programas muestran la actualización europea como versión 1.1.0 y la americana como 1.3.0; las dos son la
-actualización 1.1. Monster Hunter 4G, el juego japonés, no funciona en esta app.
+actualización 1.1. Para jugar necesitas MH4U aunque tengas Monster Hunter 4G en la carpeta.
 
 **Si tu juego europeo nunca arrancó en la versión 1.2.0 en Android** (armaba el código del juego y se cerraba al tocar
 Jugar, siempre): el fallo era de la app, y tus archivos y tu partida están bien. Actualiza la app, ábrela y toca el botón

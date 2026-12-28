@@ -31,7 +31,7 @@ final class Actions {
     }
 
     /**
-     * Starts the update job for {@code choice}: the game, its update and (when wanted) MH XX are the files found in the
+     * Starts the update job for {@code choice}: the game, its update and any optional games are the files found in the
      * game folder, and the library is built in that folder. False when the files are not there or the job did not start
      * (the progress then says why). With the app in front, as Android needs for a foreground service.
      */
@@ -43,10 +43,11 @@ final class Actions {
             return false;
         }
         Editions.Edition edition = Config.editions(a).first();
-        JobPaths paths = Locations.paths(a, found.gameFile, found.updateFile, choice.xx ? found.xxFile : null);
+        JobPaths paths = Locations.paths(a, found.gameFile, found.updateFile, !choice.forceBuild && choice.xx ? found.xxFile : null,
+                !choice.forceBuild && choice.mh4g ? found.mh4gFile : null);
         try {
-            return UpdateService.start(a, new UpdateRequest(edition.id, paths, facts.appVersion, choice.xx, choice.forceMod,
-                    choice.forceBuild, 0, facts.options.variant(),
+            return UpdateService.start(a, new UpdateRequest(edition.id, paths, facts.appVersion, choice.xx, choice.mh4g,
+                    choice.forceMod, choice.forceBuild, 0, facts.options.variant(),
                     found.regionOrUsa()));   // heavenfall (A16): the options' variant; (E3) the game's region
         } catch (IllegalArgumentException e) {
             // the request is not valid (the app's version could not be read): nothing starts

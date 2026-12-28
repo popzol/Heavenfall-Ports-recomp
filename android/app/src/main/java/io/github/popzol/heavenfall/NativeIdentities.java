@@ -33,6 +33,8 @@ public final class NativeIdentities {
         boolean update = kind == DumpIdentifier.Identity.Kind.UPDATE;
         int version = update ? updateTitleVersion.getAsInt() : -1;
         // (an update's native revision is its NCCH header's ExeFS hash: the code it holds, B191)
-        return new DumpIdentifier.Identity(kind, region, id.encrypted, version, update ? id.revision : "", id.whole, said);
+        HomeModel.Source mh4g = id.kind == Identity.Kind.GAME && region == DumpIdentifier.Identity.Region.JPN
+                ? SourceCheck.mh4g(id) : HomeModel.Source.MISSING;
+        return new DumpIdentifier.Identity(kind, region, id.encrypted, version, update ? id.revision : "", id.whole, said, mh4g);
     }
 }

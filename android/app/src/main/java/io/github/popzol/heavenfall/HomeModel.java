@@ -24,11 +24,10 @@ public final class HomeModel {
     public enum Storage { NO_PERMISSION, NO_FOLDER, READY }
 
     /**
-     * The game dump, the 1.3.0 update or the MH XX dump as the app found it. MH4G: the game is Monster Hunter 4G, which
-     * Heavenfall takes on an emulator only (a game's answer only; said as WRONG_VERSION of the other two). INCOMPLETE:
+     * The game, its update and optional games. MH4G and MH4U name a game given in place of the other. INCOMPLETE:
      * the right file, cut short (a copy or a download that stopped half way, B563).
      */
-    public enum Source { MISSING, ENCRYPTED, WRONG_REGION, WRONG_VERSION, MH4G, INCOMPLETE, GOOD }
+    public enum Source { MISSING, ENCRYPTED, WRONG_REGION, WRONG_VERSION, MH4G, MH4U, INCOMPLETE, GOOD }
 
     /**
      * The code library on the phone: none, not known to be the one the last build left (no record of it, or another
@@ -79,6 +78,7 @@ public final class HomeModel {
         SAVE_FOLDER(MoreGroup.SAVE, "hf_more_save_folder"),
         EVENT_QUESTS(MoreGroup.SAVE, "hf_more_event_quests"),
         GAME_FOLDER(MoreGroup.GAME, "hf_more_game_folder"), MH_XX(MoreGroup.GAME, "hf_more_mh_xx"),
+        MH4G(MoreGroup.GAME, "hf_more_mh4g"),
         /** The player's own songs for the Jukebox and the fights. */
         MY_SONGS(MoreGroup.GAME, "hf_more_my_songs"),
         /** Asks for the latest releases again and offers a skipped update again. */
@@ -112,11 +112,12 @@ public final class HomeModel {
         public Source game = Source.MISSING;
         public Source update = Source.MISSING;
         public Source xx = Source.MISSING;
+        public Source mh4g = Source.MISSING;
         /**
          * The name of the file each of the three was judged by (null when none): a problem names it, so a folder with
          * several copies shows which one is wrong (B563).
          */
-        public String gameFile, updateFile, xxFile;
+        public String gameFile, updateFile, xxFile, mh4gFile;
         /** What installed.json says, or null when nothing is installed. */
         public Installed installed;
         /**
@@ -154,6 +155,25 @@ public final class HomeModel {
          */
         public String chosenVariant = "";
         public java.util.Map<String, Long> variantBytes, variantXxBytes;
+        /** MH4G deltas also have an entry for the default options (""). */
+        public Map<String, Long> mh4gBytes, mh4gXxBytes;
+
+        boolean targetXx() {
+            return xx == Source.GOOD && releaseHasXxSet;
+        }
+
+        boolean hasMh4gDelta() {
+            Map<String, Long> sizes = targetXx() ? mh4gXxBytes : mh4gBytes;
+            return sizes != null && sizes.containsKey(chosenVariant == null ? "" : chosenVariant);
+        }
+
+        boolean targetMh4g() {
+            return mh4g == Source.GOOD && hasMh4gDelta();
+        }
+
+        boolean mh4gChanges() {
+            return installed != null && latestMod != null && installed.withMh4g != targetMh4g();
+        }
         /** The update the player skipped ({@link Skipped}), or null. */
         public Skipped skipped;
         /** The check for the latest versions is still running. */
@@ -316,6 +336,7 @@ public final class HomeModel {
         }
         if (installed != null && in.modCode != ModCode.GOOD) {
             out.action = Action.REINSTALL;
+            out.notes.addAll(StartChoice.reinstall(in).removals(in));
             out.button = new Text("hf_btn_reinstall");
             out.state = new Text(in.modCode == ModCode.MISSING ? "hf_state_mod_missing" : "hf_state_mod_changed");
             out.includesBuild = true;
@@ -355,6 +376,7 @@ public final class HomeModel {
         // BEGIN heavenfall (E3): the game in the folder is of the other region: Play would start another game's mod
         if (!installed.region.equals(in.region)) {
             out.action = Action.CHANGE_REGION;
+            out.notes.addAll(StartChoice.forAction(out.action, in).removals(in));
             out.button = new Text("hf_btn_change_region");
             out.state = new Text(Regions.EUR.equals(in.region) ? "hf_state_region_eur" : "hf_state_region_usa");
             out.includesBuild = true;
@@ -368,32 +390,35 @@ public final class HomeModel {
         // END heavenfall
         boolean modNewer = in.latestMod != null && Version.updateTo(in.latestMod, installed.modVersion);
         boolean appNewer = in.latestApp != null && Version.newer(in.latestApp, in.appVersion) == 1;
-        boolean xxCame = in.latestMod != null && in.xx == Source.GOOD && !installed.withXx && in.releaseHasXxSet;
+        boolean xxCame = in.latestMod != null && in.targetXx() && !installed.withXx;
+        Boolean mh4g = in.mh4gChanges() ? in.targetMh4g() : null;
+        boolean contentChanged = xxCame || mh4g != null;
         boolean libraryBad = in.library != Library.GOOD;
         boolean playable = !libraryBad;
         // BEGIN heavenfall: a skipped update is not offered again; one newer than it is. Never with a library that is not
         // good: skipping must not leave nothing to play.
-        if (playable && in.skipped != null && (modNewer || appNewer || xxCame)
-                && in.skipped.covers(in.latestApp, in.latestMod, appNewer, modNewer, xxCame)) {
-            String target = displayVersion(modNewer ? in.latestMod : xxCame ? installed.modVersion : in.latestApp);
+        if (playable && in.skipped != null && (modNewer || appNewer || contentChanged)
+                && in.skipped.covers(in.latestApp, in.latestMod, appNewer, modNewer, xxCame, mh4g)) {
+            String target = displayVersion(modNewer ? in.latestMod : contentChanged ? installed.modVersion : in.latestApp);
             List<Text> withSkip = new ArrayList<>(out.notes);
             withSkip.add(new Text("hf_note_skipped", target));
             out.notes = withSkip;
             modNewer = false;
             appNewer = false;
-            xxCame = false;
+            contentChanged = false;
         }
         // END heavenfall
-        if (modNewer || appNewer || xxCame) {
+        if (modNewer || appNewer || contentChanged) {
             out.action = Action.UPDATE;
-            boolean build = modNewer || xxCame || libraryBad;
+            out.notes.addAll(StartChoice.forAction(out.action, in).removals(in));
+            boolean build = modNewer || contentChanged || libraryBad;
             out.includesBuild = build;
             if (modNewer) {
                 out.targetVersion = displayVersion(in.latestMod);
                 out.state = new Text("hf_state_update_available", out.targetVersion);
-            } else if (xxCame) {
+            } else if (contentChanged) {
                 out.targetVersion = displayVersion(installed.modVersion);
-                out.state = new Text("hf_state_xx_found");
+                out.state = new Text(xxCame ? "hf_state_xx_found" : mh4g ? "hf_state_mh4g_found" : "hf_state_mh4g_removed");
             } else {
                 out.targetVersion = displayVersion(in.latestApp);
                 out.state = new Text("hf_state_app_update", out.targetVersion);
@@ -404,9 +429,9 @@ public final class HomeModel {
             out.enabled = blocks.isEmpty();
             out.canPlay = playable;
             // BEGIN heavenfall: what it costs, and the Skip button's record (only when the installed game can start)
-            out.cost = UpdateCost.of(in, installed, appNewer, modNewer, xxCame, libraryBad, tuning);
+            out.cost = UpdateCost.of(in, installed, appNewer, modNewer || contentChanged, libraryBad, tuning);
             if (playable) {
-                out.skipRecord = new Skipped(appNewer ? in.latestApp : null, modNewer || xxCame ? in.latestMod : null, xxCame);
+                out.skipRecord = new Skipped(appNewer ? in.latestApp : null, modNewer || contentChanged ? in.latestMod : null, xxCame, mh4g);
             }
             // END heavenfall
             return out;
@@ -420,6 +445,12 @@ public final class HomeModel {
             out.includesBuild = true;
             List<Block> blocks = new ArrayList<>();
             addNetwork(in, blocks);
+            if (installed.withXx && in.xx != Source.GOOD) {
+                blocks.add(requiredCopy("xx", in.xx, in.xxFile, ApplyError.Failure.XX_NEEDED));
+            }
+            if (installed.withMh4g && in.mh4g != Source.GOOD) {
+                blocks.add(requiredCopy("mh4g", in.mh4g, in.mh4gFile, ApplyError.Failure.MH4G_NEEDED));
+            }
             blocks.addAll(heavy(in, true, true));
             out.blocks = blocks;
             out.enabled = blocks.isEmpty();
@@ -459,7 +490,8 @@ public final class HomeModel {
     static String wantedVariant(Input in) {
         String chosen = in.chosenVariant == null ? "" : in.chosenVariant;
         if (chosen.isEmpty() || in.installed == null) return chosen;
-        java.util.Map<String, Long> carried = in.installed.withXx ? in.variantXxBytes : in.variantBytes;
+        if (in.targetMh4g()) return chosen;
+        Map<String, Long> carried = in.installed.withXx ? in.variantXxBytes : in.variantBytes;
         if (carried == null) return chosen;
         return Variants.effective(chosen, carried.containsKey(chosen));
     }
@@ -472,7 +504,8 @@ public final class HomeModel {
     // ---- the setup ----
 
     private static Text problemText(String kind, String subject, Source s) {
-        Source said = s == Source.MH4G && !"game".equals(subject) ? Source.WRONG_VERSION : s;   // MH4G: a game's only
+        Source said = (s == Source.MH4G && !"game".equals(subject)) || (s == Source.MH4U && !"mh4g".equals(subject))
+                ? Source.WRONG_VERSION : s;
         return new Text("hf_" + kind + "_" + subject + "_" + said.name().toLowerCase(java.util.Locale.ROOT).replace("wrong_", ""));
     }
 
@@ -480,6 +513,11 @@ public final class HomeModel {
     public static Block sourceBlock(String subject, Source s, String file) {
         return new Block(problemText("problem", subject, s), problemText("advice", subject, s),
                 s == Source.MISSING ? null : file);
+    }
+
+    private static Block requiredCopy(String subject, Source s, String file, ApplyError.Failure missing) {
+        if (s != Source.MISSING) return sourceBlock(subject, s, file);
+        return new Block(new Text(missing.reasonKey), new Text(missing.adviceKey));
     }
 
     private static Check sourceCheck(String subject, Source s, boolean required, String file) {
@@ -504,6 +542,7 @@ public final class HomeModel {
         // the update's dump is always a setup need: the library's build and the game's start both read it, installed or not
         list.add(sourceCheck("update", in.update, true, in.updateFile));
         list.add(sourceCheck("xx", in.xx, false, in.xxFile));
+        list.add(sourceCheck("mh4g", in.mh4g, false, in.mh4gFile));
         return list;
     }
 
@@ -521,6 +560,17 @@ public final class HomeModel {
     private static List<Text> notes(Input in) {
         List<Text> list = new ArrayList<>();
         if (in.xx != Source.GOOD && in.xx != Source.MISSING) list.add(problemText("problem", "xx", in.xx));
+        if (in.mh4g != Source.GOOD && in.mh4g != Source.MISSING) list.add(problemText("problem", "mh4g", in.mh4g));
+        if (in.mh4g == Source.GOOD && in.latestMod != null && !in.hasMh4gDelta()
+                && (in.installed == null || !in.installed.withMh4g)) {
+            list.add(new Text("hf_note_mh4g_missing"));
+        }
+        if (in.installed != null && in.installed.withMh4g && (in.mh4g != Source.GOOD || in.mh4gChanges())) {
+            list.add(new Text("hf_note_mh4g_save"));
+        } else if (in.mh4gChanges() && (Version.updateTo(in.latestMod, in.installed.modVersion)
+                || (in.targetXx() && !in.installed.withXx))) {
+            list.add(new Text("hf_state_mh4g_found"));
+        }
         // BEGIN heavenfall (A16): the latest release has no version of the mod for the options' HUD size or screens
         if (in.installed != null && in.chosenVariant != null && !in.chosenVariant.isEmpty()
                 && wantedVariant(in).isEmpty()) {
@@ -625,7 +675,8 @@ public final class HomeModel {
         }
         if (in.job == Job.RUNNING) return new Text("hf_more_why_job");
         // (what ends the app, or starts a job of an hour, would lose the song being made)
-        boolean waits = m != More.MY_SONGS && m != More.GAME_FOLDER && m != More.MH_XX && m != More.CHECK_UPDATES;
+        boolean waits = m != More.MY_SONGS && m != More.GAME_FOLDER && m != More.MH_XX && m != More.MH4G
+                && m != More.CHECK_UPDATES;
         if (in.songBusy && waits) return new Text("hf_more_why_song");
         switch (m) {
             case CHECK_UPDATES:
@@ -642,6 +693,7 @@ public final class HomeModel {
                 return in.installed == null ? new Text("hf_more_why_not_installed") : null;
             case GAME_FOLDER:
             case MH_XX:
+            case MH4G:
                 return in.storage == Storage.NO_PERMISSION ? new Text("hf_more_why_storage") : null;
             default:   // (Reinstall, Build again: both start a job that reads the two dumps, never offered without them)
                 if (in.installed == null) return new Text("hf_more_why_not_installed");

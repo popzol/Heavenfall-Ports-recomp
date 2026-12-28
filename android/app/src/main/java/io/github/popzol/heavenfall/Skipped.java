@@ -23,11 +23,18 @@ public final class Skipped {
     public final String mod;
     /** MH XX's arrival was part of it (with {@link #mod}: the release it came with). */
     public final boolean xx;
+    /** True for adding MH4G, false for removing it, null for neither. */
+    public final Boolean mh4g;
 
     public Skipped(String app, String mod, boolean xx) {
+        this(app, mod, xx, null);
+    }
+
+    public Skipped(String app, String mod, boolean xx, Boolean mh4g) {
         this.app = Version.isValid(app) ? app : null;
         this.mod = Version.isValid(mod) ? mod : null;
         this.xx = xx && this.mod != null;
+        this.mh4g = this.mod == null ? null : mh4g;
     }
 
     /** Nothing offered is recorded: such a record skips nothing. */
@@ -41,7 +48,13 @@ public final class Skipped {
      * in the record at a release not older than the latest; one part newer, or one the record lacks, is a new update.
      */
     public boolean covers(String latestApp, String latestMod, boolean offeredApp, boolean offeredMod, boolean offeredXx) {
-        if (isEmpty() || !(offeredApp || offeredMod || offeredXx)) return false;
+        return covers(latestApp, latestMod, offeredApp, offeredMod, offeredXx, null);
+    }
+
+    public boolean covers(String latestApp, String latestMod, boolean offeredApp, boolean offeredMod,
+                          boolean offeredXx, Boolean offeredMh4g) {
+        if (isEmpty() || !(offeredApp || offeredMod || offeredXx || offeredMh4g != null)) return false;
+        if (offeredMh4g != null && (!offeredMh4g.equals(mh4g) || Version.newer(latestMod, mod) != 0)) return false;
         if (offeredApp && (app == null || Version.newer(latestApp, app) != 0)) return false;
         if (offeredMod && (mod == null || Version.newer(latestMod, mod) != 0)) return false;
         if (offeredXx && (!xx || mod == null || Version.newer(latestMod, mod) != 0)) return false;
@@ -53,6 +66,7 @@ public final class Skipped {
         Json.put(o, "format", FORMAT);
         if (app != null) Json.put(o, "app", app);
         if (mod != null) Json.put(o, "mod", mod);
+        if (mh4g != null) Json.put(o, "mh4g", mh4g);
         if (xx) Json.put(o, "xx", true);
         return o.toString();
     }
@@ -64,7 +78,7 @@ public final class Skipped {
         Long format = Json.integer(o, "format");
         if (format == null || format != FORMAT) return null;
         Boolean xx = Json.bool(o, "xx");
-        Skipped s = new Skipped(Json.string(o, "app"), Json.string(o, "mod"), xx != null && xx);
+        Skipped s = new Skipped(Json.string(o, "app"), Json.string(o, "mod"), xx != null && xx, Json.bool(o, "mh4g"));
         return s.isEmpty() ? null : s;
     }
 

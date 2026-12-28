@@ -84,6 +84,14 @@ public class ModBuilderTest {
         }
 
         @Override
+        public String applyVariant(int setFd, int variantFd, int gameFd, int updateFd, int xxFd, int otherFd,
+                                   int sharedFd, byte[] outDir, boolean verify, ModBuilder.ProgressSink sink) {
+            String result = apply(setFd, gameFd, updateFd, xxFd, sharedFd, outDir, verify, sink);
+            seenFds = new int[] {setFd, variantFd, gameFd, updateFd, xxFd, otherFd, sharedFd};
+            return result;
+        }
+
+        @Override
         public String apply(int setFd, int gameFd, int updateFd, int xxFd, int sharedFd, byte[] outDir, boolean verify,
                             ModBuilder.ProgressSink sink) {
             seenFds = new int[] {setFd, gameFd, updateFd, xxFd, sharedFd};
@@ -291,5 +299,18 @@ public class ModBuilderTest {
         ModBuilder.apply(new Fake(), request(false), null, null);
         assertFalse(new File(installed, "romfs/stale.bin").exists());
         assertTrue(new File(installed, "romfs/data/a.arc").isFile());
+    }
+
+    @Test
+    public void oneDeltaKeepsTheTwoOptionalDescriptorsSeparate() throws Exception {
+        for (boolean other : new boolean[] {false, true}) {
+            closed.clear();
+            Fake fake = new Fake();
+            ModBuilder.Request r = new ModBuilder.Request(input(10), input(15), input(11), input(12), input(13),
+                    other ? input(16) : null, input(14), swap, true);
+            ModBuilder.apply(fake, r, null, null);
+            org.junit.Assert.assertArrayEquals(new int[] {10, 15, 11, 12, 13, other ? 16 : -1, 14}, fake.seenFds);
+            assertEquals(other, closed.contains(16));
+        }
     }
 }

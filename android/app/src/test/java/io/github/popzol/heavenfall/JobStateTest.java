@@ -82,6 +82,29 @@ public class JobStateTest {
         assertEquals(game.getCanonicalFile(), r.paths.gameDump);
     }
 
+    @Test
+    public void aFileLostBeforeServiceStartEndsCheckingAndNamesTheCopy() throws Exception {
+        File xx = write(new File(gameFolder, "xx.cci"), "x");
+        File mh4g = write(new File(gameFolder, "4g.cci"), "4");
+        JobPaths paths = new JobPaths(places, game, update, xx, mh4g);
+        new UpdateRequest("heavenfall_beta", paths, "1.0", true, true, false, false, 0, "", Regions.USA).save();
+        String[] subjects = {"game", "update", "xx", "mh4g"};
+        int i = 0;
+        for (File file : new File[] {game, update, xx, mh4g}) {
+            assertNotNull(JobState.savedRequest(places, gameFolder));
+            Files.delete(file.toPath());
+            assertNull(JobState.savedRequest(places, gameFolder));
+            JobProgress end = JobState.failedStart(places, gameFolder, 250);
+            assertFalse(end.active());
+            assertEquals(JobProgress.Phase.FAILED, end.phase);
+            assertEquals(250, end.permille);
+            assertEquals("hf_problem_" + subjects[i] + "_missing", end.failureReason.key);
+            assertEquals("hf_advice_" + subjects[i] + "_missing", end.failureAdvice.key);
+            write(file, "restored");
+            i++;
+        }
+    }
+
     /** F3: a download cut short is not a half-done job; a staging folder (the mod being made) is. */
     @Test
     public void halfDoneOnlyPastTheDownloads() throws Exception {

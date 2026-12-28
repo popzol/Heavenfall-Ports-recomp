@@ -3,12 +3,12 @@ package io.github.popzol.heavenfall;
 import java.io.File;
 
 /**
- * What a file of the game folder is, as far as the three dumps go: the American MH4U, its update and MH XX. One
+ * What a file of the game folder is, as far as the game and its sources go: MH4U, its update, MH XX and MH4G. One
  * small seam: the implementation over the checks of the app's own game folder (upstream's {@code Dump}) lives in the
- * Android classes, and the native reader of the three dumps replaces it behind this interface.
+ * Android classes, and the native reader of the dumps replaces it behind this interface.
  */
 public interface DumpIdentifier {
-    /** The answer for {@code file}; {@link Identity#NOT_A_DUMP} for anything that is none of the three. */
+    /** The answer for {@code file}; {@link Identity#NOT_A_DUMP} for anything that is none of these. */
     Identity identify(File file);
 
     final class Identity {
@@ -40,6 +40,7 @@ public interface DumpIdentifier {
         public final boolean whole;
         /** What the reader said of the file, for the game folder's log (FolderLog); "" when nothing more. */
         public final String detail;
+        public final HomeModel.Source mh4g;
 
         public Identity(Kind kind, Region region, boolean encrypted, int titleVersion) {
             this(kind, region, encrypted, titleVersion, "");
@@ -55,6 +56,12 @@ public interface DumpIdentifier {
 
         public Identity(Kind kind, Region region, boolean encrypted, int titleVersion, String exefsSha256, boolean whole,
                         String detail) {
+            this(kind, region, encrypted, titleVersion, exefsSha256, whole, detail, HomeModel.Source.MISSING);
+        }
+
+        Identity(Kind kind, Region region, boolean encrypted, int titleVersion, String exefsSha256, boolean whole,
+                 String detail, HomeModel.Source mh4g) {
+            this.mh4g = mh4g;
             this.kind = kind;
             this.region = region;
             this.encrypted = encrypted;
@@ -66,7 +73,7 @@ public interface DumpIdentifier {
 
         /** The same identity with what the reader said of the file. */
         public Identity withDetail(String said) {
-            return new Identity(kind, region, encrypted, titleVersion, exefsSha256, whole, said);
+            return new Identity(kind, region, encrypted, titleVersion, exefsSha256, whole, said, mh4g);
         }
     }
 }

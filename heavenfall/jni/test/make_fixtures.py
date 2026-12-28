@@ -164,7 +164,7 @@ def main() -> None:
 
     blob = (fixtures / "android.hfpatch").read_bytes()
     newer = bytearray(blob)
-    struct.pack_into("<I", newer, 4, ps.FORMAT_UPDATE + 2)           # (past format 5, a variant's set) a format this applier does not know
+    struct.pack_into("<I", newer, 4, ps.FORMAT_OTHER + 1)            # (past format 6, an MH4G delta) a format this applier does not know
     (fixtures / "set_newer.hfpatch").write_bytes(bytes(newer))
     (fixtures / "set_cut.hfpatch").write_bytes(blob[:len(blob) * 6 // 10])
     (fixtures / "bad_path.hfpatch").write_bytes(retabled(blob, b"romfs/new/fresh.bin", b"../../new/fresh.bin"))

@@ -2,8 +2,9 @@
  * test build runs it on Windows through the C runtime's equivalents). */
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
-#define _FILE_OFFSET_BITS 64
 #endif
+/* MinGW also needs 64-bit st_size to tell a whole 4 GiB game from a truncated copy. */
+#define _FILE_OFFSET_BITS 64
 #ifdef __MINGW32__
 #define __USE_MINGW_ANSI_STDIO 1    /* (the host test build: printf with the 64-bit and size_t conversions) */
 #endif
@@ -151,6 +152,7 @@ size_t hf_identify_text(const HfIdentity *id, char *buf, size_t cap) {
     text_add(&t, "rc=%d\nkind=%s\nregion=%s\nencrypted=%d\ntitle=%016llX\n", id->rc, kinds[id->kind],
              region_name(id->region), id->encrypted, (unsigned long long)id->title_id);
     text_hex(&t, "revision", id->revision, id->has_revision);
+    if (id->title_id == DUMP_ID_MH4G) text_hex(&t, "exefs", id->exefs, id->has_revision);
     text_add(&t, "whole=%d\n", id->whole);
     return t.len;
 }
@@ -168,6 +170,11 @@ size_t hf_set_info_text(const HfSetInfo *s, char *buf, size_t cap) {
     text_plain(&t, "version", s->version);
     text_add(&t, "xx=%d\nxx_title=%016llX\n", s->needs_xx, (unsigned long long)s->xx_title);
     text_hex(&t, "xx_romfs_sha256", s->xx_romfs_hash, s->needs_xx);
+    text_add(&t, "other=%d\n", s->needs_other);
+    if (s->needs_other) {
+        text_add(&t, "other_title=%016llX\n", (unsigned long long)s->other_title);
+        text_hex(&t, "other_romfs_sha256", s->other_romfs_hash, 1);
+    }
     text_add(&t, "shared=%d\nshared_size=%llu\n", s->needs_shared, (unsigned long long)s->shared_size);
     text_hex(&t, "shared_sha256", s->shared_sha256, s->needs_shared);
     text_add(&t, "update=%d\nupdate_title=%016llX\n", s->needs_update, (unsigned long long)s->update_title);
@@ -195,6 +202,9 @@ const char *hf_error_text(int rc) {
     case HF_E_NEWER: return "the set is of a newer format than this app reads";
     case HF_E_NOT_ANDROID: return "the set is not one for the recompiled game";
     case HF_E_INCOMPLETE: return "the set has no executable or no exheader";
+    case HF_E_NO_OTHER: return "the delta needs MH4G and none was given";
+    case HF_E_MH4U_AS_OTHER: return "MH4U given as MH4G";
+    case HF_E_MH4G_AS_GAME: return "MH4G given as MH4U";
     case HF_E_NO_XX: return "the set needs MH XX and none was given";
     case HF_E_NO_SHARED: return "the set needs the release's shared file and none was given";
     case HF_E_READ: return "a file could not be read";
@@ -210,7 +220,7 @@ static void identity_of(HfIdentity *id, uint64_t title, int encrypted) {
     id->title_id = title;
     id->encrypted = encrypted;
     id->kind = title == DUMP_ID_XX ? HF_KIND_XX : HF_KIND_GAME;
-    id->region = title == DUMP_ID_XX ? REGION_JPN : title == DUMP_ID_USA ? REGION_USA : REGION_EUR;
+    id->region = title == DUMP_ID_XX || title == DUMP_ID_MH4G ? REGION_JPN : title == DUMP_ID_USA ? REGION_USA : REGION_EUR;
 }
 
 /* The file holds the whole NCCH whose header `header` was read at `at`: the header's size (0x104, in media units) from
@@ -233,21 +243,17 @@ void hf_identify(int fd, HfIdentity *id) {
         return;
     }
     rc = dump_identify(hf_read, NULL, &f, &title, &at);
+    if (rc == TITLE_E_GAME && title == DUMP_ID_MH4G)
+        rc = dump_identify_other(hf_read, NULL, &f, &title, &at);
     if (rc == TITLE_OK || rc == TITLE_E_ENCRYPTED) {
         identity_of(id, title, rc == TITLE_E_ENCRYPTED);
         id->rc = TITLE_OK;
         if (rc == TITLE_OK && !hf_read(NULL, &f, at, header, sizeof header)) {
             memcpy(id->revision, header + DUMP_ROMFS_HASH, 32);
+            if (title == DUMP_ID_MH4G) memcpy(id->exefs, header + DUMP_EXEFS_HASH, 32);
             id->has_revision = 1;
             id->whole = ncch_whole(&f, at, header);
         }
-        return;
-    }
-    if (rc == TITLE_E_GAME && title == DUMP_ID_MH4G) {   /* Monster Hunter 4G: a game the screens name (emulator only), */
-        id->rc = TITLE_OK;                               /* never one a set is built from (its region is no set's) */
-        id->kind = HF_KIND_GAME;
-        id->region = REGION_JPN;
-        id->title_id = title;
         return;
     }
     id->rc = rc;
@@ -286,7 +292,7 @@ void hf_set_info(int fd, HfSetInfo *info) {
         return;
     }
     if (f.size >= sizeof head && !hf_read(NULL, &f, 0, head, sizeof head) && !memcmp(head, "HFPS", 4) &&
-        get_le32(head + 4) > PS_FORMAT_DELTA) {   /* a set of a format this applier cannot read: said, not opened */
+        get_le32(head + 4) > PS_FORMAT_OTHER) {   /* a set of a format this applier cannot read: said, not opened */
         info->format = (int)get_le32(head + 4);
         info->needs_newer_app = 1;
         return;
@@ -301,6 +307,7 @@ void hf_set_info(int fd, HfSetInfo *info) {
     strncpy(info->edition, patchset_edition(ps), sizeof info->edition - 1);
     strncpy(info->version, patchset_version(ps), sizeof info->version - 1);
     info->needs_xx = patchset_second_game(ps, &info->xx_title, info->xx_romfs_hash);
+    info->needs_other = patchset_other_game(ps, &info->other_title, info->other_romfs_hash);
     info->needs_shared = patchset_shared(ps, info->shared_sha256, &info->shared_size);
     info->needs_update = patchset_update(ps, &info->update_title, info->update_exefs_hash);
     info->flags = patchset_flags(ps);
@@ -424,30 +431,24 @@ static void fail(HfResult *res, int rc, int stage) {
 }
 
 typedef struct {
-    HfFile set, game, update, xx, shared;
+    HfFile set, game, update, xx, other, shared;
     HfFile variant;              /* (a variant's set: with args->has_variant) */
     Patchset *ps, *vps;
-    Dump game_dump, update_dump, xx_dump;
-    int have_game, have_update, have_xx;
+    Dump game_dump, update_dump, xx_dump, other_dump;
+    int have_game, have_update, have_xx, have_other;
 } Inputs;
 
 static int stage_of_source(uint32_t kind) {
     return kind == PS_SRC_FILE ? HF_STAGE_GAME : kind == PS_SRC_SECOND ? HF_STAGE_XX
-         : kind == PS_SRC_SHARED ? HF_STAGE_SHARED : HF_STAGE_UPDATE;
+         : kind == PS_SRC_OTHER ? HF_STAGE_OTHER : kind == PS_SRC_SHARED ? HF_STAGE_SHARED : HF_STAGE_UPDATE;
 }
 
 /* A read that failed is the file's, not the applier's: the code says so and the stage names whose file. */
 static void settle_read_error(const Inputs *in, HfResult *res) {
-    const HfFile *files[6];
+    const HfFile *files[] = {&in->set, &in->game, &in->update, &in->xx, &in->shared, &in->variant, &in->other};
     size_t i;
-    files[0] = &in->set;
-    files[1] = &in->game;
-    files[2] = &in->update;
-    files[3] = &in->xx;
-    files[4] = &in->shared;
-    files[5] = &in->variant;
     if (res->rc != TITLE_E_IO) return;
-    for (i = 0; i < 6; i++)
+    for (i = 0; i < sizeof files / sizeof files[0]; i++)
         if (files[i]->err) {
             res->rc = HF_E_READ;
             res->stage = files[i]->stage;
@@ -467,7 +468,7 @@ static int open_variant(const HfApplyArgs *a, Inputs *in, HfResult *res) {
         return 1;
     }
     if (in->variant.size >= sizeof head && !hf_read(NULL, &in->variant, 0, head, sizeof head) && !memcmp(head, "HFPS", 4) &&
-        get_le32(head + 4) > PS_FORMAT_DELTA) {
+        get_le32(head + 4) > PS_FORMAT_OTHER) {
         fail(res, HF_E_NEWER, HF_STAGE_SET);
         return 1;
     }
@@ -475,8 +476,12 @@ static int open_variant(const HfApplyArgs *a, Inputs *in, HfResult *res) {
         fail(res, rc, HF_STAGE_SET);
         return 1;
     }
-    if (patchset_format(in->vps) != PS_FORMAT_DELTA) {
+    if (patchset_format(in->vps) != PS_FORMAT_DELTA && !patchset_needs_other(in->vps)) {
         fail(res, HF_E_NOT_ANDROID, HF_STAGE_SET);
+        return 1;
+    }
+    if (a->other_fd >= 0 && !patchset_needs_other(in->vps)) {
+        fail(res, TITLE_E_BASE, HF_STAGE_SET);
         return 1;
     }
     if ((rc = patchset_check_base(in->vps, hf_read, NULL, &in->set, in->set.size))) {
@@ -507,6 +512,10 @@ static int bind_variant(Inputs *in, HfResult *res) {
         fail(res, rc, HF_STAGE_XX);
         return 1;
     }
+    if (in->have_other && (rc = patchset_bind_other_dump(in->vps, &in->other_dump))) {
+        fail(res, rc, HF_STAGE_OTHER);
+        return 1;
+    }
     if (patchset_shared(in->vps, NULL, NULL) && (rc = patchset_bind_shared(in->vps, &in->shared, in->shared.size))) {
         fail(res, rc, HF_STAGE_SHARED);
         return 1;
@@ -530,7 +539,7 @@ static int open_inputs(const HfApplyArgs *a, Inputs *in, HfResult *res) {
         return 1;
     }
     if (in->set.size >= sizeof head && !hf_read(NULL, &in->set, 0, head, sizeof head) && !memcmp(head, "HFPS", 4) &&
-        get_le32(head + 4) > PS_FORMAT_DELTA) {
+        get_le32(head + 4) > PS_FORMAT_OTHER) {
         fail(res, HF_E_NEWER, HF_STAGE_SET);
         return 1;
     }
@@ -544,7 +553,33 @@ static int open_inputs(const HfApplyArgs *a, Inputs *in, HfResult *res) {
         return 1;
     }
     if (a->has_variant && (rc = open_variant(a, in, res))) return rc;
+    if (in->vps && patchset_needs_other(in->vps)) {
+        if (a->other_fd < 0) {
+            fail(res, HF_E_NO_OTHER, HF_STAGE_OTHER);
+            return 1;
+        }
+        if (file_open(&in->other, a->other_fd, HF_STAGE_OTHER)) {
+            fail(res, HF_E_READ, HF_STAGE_OTHER);
+            res->err = in->other.err;
+            return 1;
+        }
+        if ((rc = dump_open_other(&in->other_dump, hf_read, NULL, &in->other))) {
+            uint64_t title = 0;
+            if (rc == TITLE_E_GAME) {
+                dump_identify(hf_read, NULL, &in->other, &title, NULL);
+                if (title == DUMP_ID_USA || title == DUMP_ID_EUR) rc = HF_E_MH4U_AS_OTHER;
+            }
+            fail(res, rc, HF_STAGE_OTHER);
+            return 1;
+        }
+        in->have_other = 1;
+    }
     if ((rc = dump_open(&in->game_dump, hf_read, NULL, &in->game))) {
+        if (rc == TITLE_E_GAME) {
+            uint64_t title = 0;
+            dump_identify(hf_read, NULL, &in->game, &title, NULL);
+            if (title == DUMP_ID_MH4G) rc = HF_E_MH4G_AS_GAME;
+        }
         fail(res, rc, HF_STAGE_GAME);
         return 1;
     }
@@ -593,14 +628,29 @@ static int open_inputs(const HfApplyArgs *a, Inputs *in, HfResult *res) {
     return 0;
 }
 
-/* The shared file as a whole against the hash the set names, then every source file of the dumps against its recorded
- * hash. `total`: the bar's length. */
+static int verify_set_sources(Run *r, Patchset *ps) {
+    size_t i, n = patchset_source_count(ps);
+    for (i = 0; i < n; i++) {
+        PatchsetSourceInfo info;
+        int rc;
+        patchset_source_info(ps, i, &info);
+        if (info.kind == PS_SRC_SHARED) continue;          /* covered by the whole file's hash */
+        rc = patchset_verify_source(ps, i, verify_progress, r);
+        if (rc) {
+            fail(r->res, rc, stage_of_source(info.kind));
+            if (rc == TITLE_E_HASH) r->res->source_kind = (int)info.kind;
+            return 1;
+        }
+        r->done_base += info.size;
+    }
+    return 0;
+}
+
+/* Hash the shared file once, then check both sets' source lists before writing any file. */
 static int verify_inputs(Run *r, Inputs *in) {
     HfResult *res = r->res;
     uint8_t want[32], digest[32];
     uint64_t size;
-    size_t i, n = patchset_source_count(in->ps);
-    int rc;
     if (patchset_shared(in->ps, want, &size)) {
         Sha256 sha;
         uint8_t *chunk = (uint8_t *)malloc(65536);
@@ -635,28 +685,16 @@ static int verify_inputs(Run *r, Inputs *in) {
         }
         r->done_base += in->shared.size;
     }
-    for (i = 0; r->args->verify_sources && i < n; i++) {
-        PatchsetSourceInfo info;
-        patchset_source_info(in->ps, i, &info);
-        if (info.kind == PS_SRC_SHARED) continue;          /* covered by the whole file's hash */
-        rc = patchset_verify_source(in->ps, i, verify_progress, r);
-        if (rc) {
-            fail(res, rc, stage_of_source(info.kind));
-            if (rc == TITLE_E_HASH) res->source_kind = (int)info.kind;
-            return 1;
-        }
-        r->done_base += info.size;
-    }
-    return 0;
+    return r->args->verify_sources &&
+           (verify_set_sources(r, in->ps) || (in->vps && verify_set_sources(r, in->vps)));
 }
 
-static uint64_t verify_bytes(const HfApplyArgs *a, const Inputs *in) {
-    uint64_t total = 0, size;
+static uint64_t source_bytes(const Patchset *ps) {
+    uint64_t total = 0;
     size_t i;
-    if (patchset_shared(in->ps, NULL, &size)) total += in->shared.size;
-    for (i = 0; a->verify_sources && i < patchset_source_count(in->ps); i++) {
+    for (i = 0; i < patchset_source_count(ps); i++) {
         PatchsetSourceInfo info;
-        patchset_source_info(in->ps, i, &info);
+        patchset_source_info(ps, i, &info);
         if (info.kind != PS_SRC_SHARED) total += info.size;
     }
     return total;
@@ -806,7 +844,11 @@ void hf_apply(const HfApplyArgs *args, HfResult *res) {
             fail(res, HF_E_INCOMPLETE, HF_STAGE_SET);
         } else {
             size_t i;
-            uint64_t planned = verify_bytes(args, in);
+            uint64_t planned = patchset_shared(in->ps, NULL, NULL) ? in->shared.size : 0;
+            if (args->verify_sources) {
+                planned += source_bytes(in->ps);
+                if (in->vps) planned += source_bytes(in->vps);
+            }
             for (i = 0; i < patchset_file_count(in->ps); i++) {
                 PatchsetFileInfo info;
                 patchset_file_info(in->ps, i, &info);
@@ -831,6 +873,7 @@ void hf_apply(const HfApplyArgs *args, HfResult *res) {
     if (in->ps) patchset_close(in->ps);
     if (in->have_game) dump_close(&in->game_dump);
     if (in->have_update) dump_close(&in->update_dump);
+    if (in->have_other) dump_close(&in->other_dump);
     if (in->have_xx) dump_close(&in->xx_dump);
     free(in);
 }

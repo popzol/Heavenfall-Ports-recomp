@@ -1441,7 +1441,7 @@ bool Apply(const Request& rq, const Plan& plan, size_t index, const std::string&
     ApplyCtx ctx{&report, &plan, index, cancel};
     const std::string out_dir = NarrowDir(swap.staging);
     HfApplyArgs a{};
-    a.set_fd = set_fd, a.game_fd = game_fd, a.update_fd = update_fd, a.xx_fd = xx_fd, a.shared_fd = shared_fd;
+    a.set_fd = set_fd, a.game_fd = game_fd, a.update_fd = update_fd, a.xx_fd = xx_fd, a.other_fd = -1, a.shared_fd = shared_fd;
     a.has_variant = variant_fd >= 0 ? 1 : 0, a.variant_fd = variant_fd;
     a.out_dir = out_dir.c_str();
     a.verify_sources = 1;

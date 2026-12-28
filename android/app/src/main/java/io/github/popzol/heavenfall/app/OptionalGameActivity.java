@@ -15,8 +15,10 @@ import io.github.popzol.heavenfall.MorePresenter;
 import io.github.popzol.heavenfall.ScreenTexts;
 import io.github.popzol.heavenfall.Text;
 
-/** More > MH XX: what the player's own copy of Monster Hunter XX adds, where to copy it, and how it stands now. */
-public final class XxActivity extends ScreenActivity {
+/** More > MH XX or Monster Hunter 4G: what the player's own copy adds, where to copy it, and how it stands now. */
+public final class OptionalGameActivity extends ScreenActivity {
+    static final String MH4G = "mh4g";
+    private HomeModel.More game;
     private LinearLayout body;
     private boolean destroyed;
 
@@ -26,7 +28,8 @@ public final class XxActivity extends ScreenActivity {
         LinearLayout page = column();
         int pad = dp(14);
         page.setPadding(pad * 2, pad, pad * 2, pad);
-        TextView title = title(str(new Text(HomeModel.More.MH_XX.labelKey())));
+        game = getIntent().getBooleanExtra(MH4G, false) ? HomeModel.More.MH4G : HomeModel.More.MH_XX;
+        TextView title = title(str(new Text(game.labelKey())));
         title.setId(R.id.hf_title);
         page.addView(title);
         body = column();
@@ -65,7 +68,7 @@ public final class XxActivity extends ScreenActivity {
     private void refresh() {
         Snapshot.load(this, s -> {
             if (destroyed) return;
-            MorePresenter.XxPage page = MorePresenter.xxPage(s.output, s.input);
+            MorePresenter.GamePage page = MorePresenter.gamePage(s.input, game);
             body.removeAllViews();
             TextView what = text(str(page.what), 15, HeavenfallScreens.CREAM, false);
             what.setId(R.id.hf_xx_what);

@@ -153,12 +153,13 @@ public class UpdateRunnerTest {
             @Override
             public Applied apply(JobPaths p, File set, File shared, boolean xx, Control control, Fraction progress)
                     throws UpdateException {
-                return apply(p, set, null, shared, xx, control, progress);
+                return apply(p, set, null, shared, xx, false, control, progress);
             }
 
             @Override
-            public Applied apply(JobPaths p, File set, File variant, File shared, boolean xx, Control control,
-                                 Fraction progress) throws UpdateException {   // (A16: a variant's set goes over the default's)
+            public Applied apply(JobPaths p, File set, File variant, File shared, boolean xx, boolean mh4g,
+                                 Control control, Fraction progress) throws UpdateException {   // (A16: a variant's set goes over the default's)
+                if (mh4g) assertTrue(variant != null && p.mh4gDump != null && variant.getName().contains("-4G"));
                 calls.add("apply " + set.getName() + (variant != null ? " +" + variant.getName() : "")
                         + (shared != null ? " +shared" : ""));
                 progress.fraction(0.5);
@@ -313,6 +314,7 @@ public class UpdateRunnerTest {
     @Test
     public void theSetWithMhXxIsUsedWhenAsked() throws Exception {
         publishMod("v0.3", true);
+        paths = new JobPaths(paths.places, paths.gameDump, paths.updateDump, xxDump());
         JobProgress end = run(request("1.0.0", true));
         assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
         assertEquals("apply " + beta.setName("usa", true) + " +shared", calls.get(0));
@@ -482,6 +484,35 @@ public class UpdateRunnerTest {
         assertEquals(JobProgress.Phase.FAILED, end.phase);
         assertEquals("hf_fail_server", end.failureReason.key);
         assertEquals(java.util.Arrays.asList("404"), end.failureReason.args);
+    }
+
+    @Test
+    public void aMissingReleaseLeavesEachPendingModChangeForRetry() throws Exception {
+        writeInstalled("v0.3", false, true);
+        JobPaths withXx = new JobPaths(paths.places, paths.gameDump, paths.updateDump, xxDump());
+        UpdateRequest[] changes = {
+                new UpdateRequest(beta.id, withXx, "1.0.0", true, false, false, 0),
+                request("1.0.0", false, "HUD80"),
+                withMh4g(false, "").resumed(new Resume(beta.id, "v1.1", "v0.3", false, true, 250), "1.1")
+        };
+        for (UpdateRequest change : changes) {
+            JobProgress end = run(change);
+            assertEquals(why(end), JobProgress.Phase.FAILED, end.phase);
+            assertEquals(new Text("hf_fail_server", "404"), end.failureReason);
+            UpdateRequest saved = JobState.savedRequest(paths.places, gameFolder);
+            assertNotNull(saved);
+            assertEquals(change.xx, saved.xx);
+            assertEquals(change.mh4g, saved.mh4g);
+            assertEquals(change.variant, saved.variant);
+            assertTrue(calls.isEmpty());
+        }
+        Map<String, byte[]> files = modFiles(false);
+        files.put(beta.setName("usa", false, true, ""), bytes(53000, 12));
+        publish(beta.repository, "v0.3", files);
+        JobProgress retry = run(JobState.savedRequest(paths.places, gameFolder).resumed(null, "1.1"));
+        assertEquals(why(retry), JobProgress.Phase.DONE, retry.phase);
+        assertTrue(InstalledStore.read(paths.installedFile).withMh4g);
+        assertFalse(paths.jobFile.exists());
     }
 
     private List<String> stateKeys() {
@@ -1077,5 +1108,128 @@ public class UpdateRunnerTest {
         boolean shown = false;
         for (JobProgress p : seen) if (p.step == UpdatePlan.StepKind.BUILD && p.msLeft == 123_456) shown = true;
         assertTrue("the build's measure, not the plan's guess: " + seen, shown);
+    }
+
+    @Test
+    public void buildAgainAndItsRetryUseOnlyTheInstalledMod() throws Exception {
+        writeInstalled("v0.3", true, true);
+        Installed old = InstalledStore.read(paths.installedFile);
+        Installed both = old.applied(old.modVersion, old.setName, old.setSha256, true, true, old.codeSha256,
+                old.modCodeSha256, "HUD80", Regions.USA);
+        Files.write(paths.installedFile.toPath(), both.toJson().getBytes(StandardCharsets.UTF_8));
+        publishApp("v1.1.0");
+        publishMod("v0.4", false);
+        UpdateRequest rebuild = new UpdateRequest(beta.id, paths, "1.0.0", true, true, false, true, 0, "", Regions.USA);
+        buildFails = new UpdateException(UpdateFailure.BUILD_MEMORY, "interrupted");
+        assertEquals(JobProgress.Phase.FAILED, run(rebuild).phase);
+        buildFails = null;
+        JobProgress retry = run(JobState.savedRequest(paths.places, gameFolder).resumed(null, "1.0.0"));
+        assertEquals(why(retry), JobProgress.Phase.DONE, retry.phase);
+        assertEquals(java.util.Arrays.asList("build", "build"), calls);
+        assertTrue(server.requests.isEmpty());
+        Installed after = InstalledStore.read(paths.installedFile);
+        assertEquals(old.modVersion, after.modVersion);
+        assertTrue(after.withXx && after.withMh4g);
+        assertEquals("HUD80", after.variant);
+    }
+
+    private File xxDump() throws IOException {
+        File xx = new File(gameFolder, "xx.cci");
+        Files.write(xx.toPath(), new byte[] {3});
+        return xx;
+    }
+
+    private UpdateRequest withMh4g(boolean xx, String variant) throws IOException {
+        File other = new File(gameFolder, "other.cci");
+        Files.write(other.toPath(), new byte[] {4});
+        JobPaths dumps = new JobPaths(paths.places, paths.gameDump, paths.updateDump, xx ? xxDump() : null, other);
+        return new UpdateRequest(beta.id, dumps, "1.0.0", xx, true, false, false, 0, variant, Regions.USA);
+    }
+
+    @Test
+    public void aSavedOptionsJobWithNoXxFileStopsBeforeDownloading() throws Exception {
+        writeInstalled("v0.3", true, true);
+        publishModWithVariant("v0.3", "HUD80", true);
+        JobProgress end = run(request("1.0.0", true, "HUD80"));
+        assertEquals(why(end), JobProgress.Phase.FAILED, end.phase);
+        assertEquals("hf_apply_xx_needed", end.failureReason.key);
+        for (String r : server.requests) assertFalse(r, r.contains("/releases/download/"));
+        assertTrue(calls.isEmpty());
+    }
+
+    @Test
+    public void aChangedReleaseCannotDropTheInstalledXxBehindHomesBack() throws Exception {
+        writeInstalled("v0.3", true, true);
+        publishMod("v0.4", false);
+        JobProgress end = run(request("1.0.0", true));
+        assertEquals(JobProgress.Phase.FAILED, end.phase);
+        assertEquals("hf_refusal_no_set", end.failureReason.key);
+        assertTrue(InstalledStore.read(paths.installedFile).withXx);
+        assertTrue(calls.isEmpty());
+    }
+
+    @Test
+    public void addingAndRemovingMh4gOnlyRebuildsChangedCode() throws Exception {
+        Map<String, byte[]> files = modFiles(false);
+        String delta = beta.setName("usa", false, true, "");
+        files.put(delta, bytes(53000, 12));
+        publish(beta.repository, "v0.3", files);
+        writeInstalled("v0.3", false, true);
+        JobProgress added = run(withMh4g(false, ""));
+        assertEquals(why(added), JobProgress.Phase.DONE, added.phase);
+        assertEquals("apply " + beta.setName("usa", false) + " +" + delta + " +shared", calls.get(0));
+        assertFalse(calls.contains("build"));
+        assertTrue(InstalledStore.read(paths.installedFile).withMh4g);
+        calls.clear();
+        appliedCode = Support.sha('d');
+        JobProgress removed = run(request("1.0.0", false));
+        assertEquals(why(removed), JobProgress.Phase.DONE, removed.phase);
+        assertEquals("apply " + beta.setName("usa", false) + " +shared", calls.get(0));
+        assertTrue(calls.contains("build"));
+        assertFalse(InstalledStore.read(paths.installedFile).withMh4g);
+    }
+
+    @Test
+    public void mh4gWithXxUsesOneCombinedDeltaAndSurvivesARebuild() throws Exception {
+        Map<String, byte[]> files = modFiles(true);
+        String delta = beta.setName("usa", true, true, "HUD80");
+        files.put(delta, bytes(54000, 13));
+        files.put(beta.setName("usa", true, "HUD80"), bytes(55000, 14));
+        files.put(beta.setName("usa", true, true, ""), bytes(56000, 15));
+        publish(beta.repository, "v0.3", files);
+        JobProgress added = run(withMh4g(true, "HUD80"));
+        assertEquals(why(added), JobProgress.Phase.DONE, added.phase);
+        assertEquals("apply " + beta.setName("usa", true) + " +" + delta + " +shared", calls.get(0));
+        Installed record = InstalledStore.read(paths.installedFile);
+        assertTrue(record.withMh4g && record.withXx && record.hasLibrary());
+        assertEquals("HUD80", record.variant);
+        calls.clear();
+        run(withMh4g(true, "HUD80"));
+        assertTrue(calls.isEmpty());
+    }
+
+    @Test
+    public void releaseMissingTheCombinedSetKeepsTheOrdinaryVariant() throws Exception {
+        publishModWithVariant("v0.3", "TwoScreens", false);
+        JobProgress end = run(withMh4g(false, "TwoScreens"));
+        assertEquals(why(end), JobProgress.Phase.DONE, end.phase);
+        assertEquals("apply " + beta.setName("usa", false) + " +" + beta.setName("usa", false, "TwoScreens")
+                + " +shared", calls.get(0));
+        Installed record = InstalledStore.read(paths.installedFile);
+        assertFalse(record.withMh4g);
+        assertEquals("TwoScreens", record.variant);
+    }
+
+    @Test
+    public void restartKeepsMh4gAndRejectsAnOutsidePath() throws IOException {
+        UpdateRequest r = withMh4g(false, "HUD70");
+        Resume note = Resume.tryParse(new Resume(beta.id, "1.1.0", "v0.3", false, true, 250).toJson());
+        UpdateRequest back = UpdateRequest.tryParse(r.toJson(), paths.places, gameFolder).resumed(note, "1.1.0");
+        assertTrue(back.mh4g && note.withMh4g);
+        assertEquals(r.paths.mh4gDump.getCanonicalFile(), back.paths.mh4gDump);
+        assertEquals("HUD70", back.variant);
+        JobPaths outside = new JobPaths(paths.places, paths.gameDump, paths.updateDump, null, tmp.newFile());
+        UpdateRequest unsafe = new UpdateRequest(beta.id, outside, "1.0.0", false, true, false, false, 0, "", Regions.USA);
+        assertNull(UpdateRequest.tryParse(unsafe.toJson(), paths.places, gameFolder));
     }
 }

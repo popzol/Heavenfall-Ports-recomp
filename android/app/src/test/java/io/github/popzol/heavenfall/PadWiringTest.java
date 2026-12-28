@@ -85,7 +85,7 @@ public class PadWiringTest {
     public void everyScreenOfTheAppTakesAPadAndEveryButtonShowsItsFocus() throws Exception {
         // Catches a screen added without the base class that turns A and B into a press and a way back, a button whose
         // plate hides Android's focus ring (the player would not see where the pad is), and a notice A cannot press.
-        for (String screen : new String[] {"HomeActivity", "MoreActivity", "AssistantActivity", "XxActivity"}) {
+        for (String screen : new String[] {"HomeActivity", "MoreActivity", "AssistantActivity", "OptionalGameActivity"}) {
             String source = read(JAVA + "io/github/popzol/heavenfall/app/" + screen + ".java");
             assertTrue(screen, source.contains("extends ScreenActivity"));
         }

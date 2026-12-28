@@ -34,7 +34,7 @@ public final class ModBuilder {
          * set that holds only what differs from it, applied over it (its removals taken out). A layer that cannot say so
          * is not one that can make the mod: the call fails like any native answer that is no answer.
          */
-        default String applyVariant(int setFd, int variantFd, int gameFd, int updateFd, int xxFd, int sharedFd, byte[] outDir,
+        default String applyVariant(int setFd, int variantFd, int gameFd, int updateFd, int xxFd, int otherFd, int sharedFd, byte[] outDir,
                                     boolean verifySources, ProgressSink sink) {
             throw new UnsupportedOperationException("no variant sets in this layer");
         }
@@ -63,24 +63,26 @@ public final class ModBuilder {
 
     /** What the player gave and where the mod goes. {@code xx} and {@code shared} are null when there are none. */
     public static final class Request {
-        public final Input set, game, update, xx, shared;
+        public final Input set, game, update, xx, other, shared;
         public final ModSwap swap;
         public final boolean verifySources;
         /** (A16) The variant's set applied over {@link #set}, or null. */
         public final Input variant;
 
         public Request(Input set, Input game, Input update, Input xx, Input shared, ModSwap swap, boolean verifySources) {
-            this(set, null, game, update, xx, shared, swap, verifySources);
+            this(set, null, game, update, xx, null, shared, swap, verifySources);
         }
 
-        public Request(Input set, Input variant, Input game, Input update, Input xx, Input shared, ModSwap swap,
-                       boolean verifySources) {
+        public Request(Input set, Input variant, Input game, Input update, Input xx, Input other, Input shared,
+                       ModSwap swap, boolean verifySources) {
+            if (other != null && variant == null) throw new IllegalArgumentException("MH4G needs a delta");
             this.variant = variant;
             if (set == null || game == null || update == null || swap == null) throw new IllegalArgumentException("a request needs the set, the game, its update and the swap");
             this.set = set;
             this.game = game;
             this.update = update;
             this.xx = xx;
+            this.other = other;
             this.shared = shared;
             this.swap = swap;
             this.verifySources = verifySources;
@@ -149,6 +151,7 @@ public final class ModBuilder {
             int game = open(r.game, ApplyError.STAGE_GAME, open);
             int update = open(r.update, ApplyError.STAGE_UPDATE, open);
             int xx = r.xx == null ? -1 : open(r.xx, ApplyError.STAGE_XX, open);
+            int other = r.other == null ? -1 : open(r.other, ApplyError.STAGE_OTHER, open);
             int shared = r.shared == null ? -1 : open(r.shared, ApplyError.STAGE_SHARED, open);
             int variant = r.variant == null ? -1 : open(r.variant, ApplyError.STAGE_SET, open);   // heavenfall (A16)
             File staging;
@@ -167,7 +170,7 @@ public final class ModBuilder {
                 final byte[] out = staging.getPath().getBytes(StandardCharsets.UTF_8);
                 result = ApplyResult.parse(variant < 0
                         ? backend.apply(set, game, update, xx, shared, out, r.verifySources, sink)
-                        : backend.applyVariant(set, variant, game, update, xx, shared, out, r.verifySources, sink));
+                        : backend.applyVariant(set, variant, game, update, xx, other, shared, out, r.verifySources, sink));
             } catch (RuntimeException e) {      // a native answer that is no answer, or a callback that threw
                 throw new Failed(ApplyError.of(ApplyError.Failure.INTERNAL), e);
             }

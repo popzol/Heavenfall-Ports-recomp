@@ -23,11 +23,14 @@ enum {
     HF_E_NO_SHARED = -104,  /* the set reads the release's shared file and none was given */
     HF_E_READ = -105,       /* a file of the player's (or the set, or the shared file) could not be read */
     HF_E_WRITE = -106,      /* a file of the mod could not be written (errno in the result) */
-    HF_E_SPACE = -107       /* the storage is full (a write failed with ENOSPC or EDQUOT) */
+    HF_E_SPACE = -107,      /* the storage is full (a write failed with ENOSPC or EDQUOT) */
+    HF_E_NO_OTHER = -108,
+    HF_E_MH4U_AS_OTHER = -109,
+    HF_E_MH4G_AS_GAME = -110
 };
 
 /* Where in the run a code came from: which file the player or the release is to blame for. */
-enum { HF_STAGE_SET = 0, HF_STAGE_GAME, HF_STAGE_UPDATE, HF_STAGE_XX, HF_STAGE_SHARED, HF_STAGE_WRITE, HF_STAGE_COUNT };
+enum { HF_STAGE_SET = 0, HF_STAGE_GAME, HF_STAGE_UPDATE, HF_STAGE_XX, HF_STAGE_SHARED, HF_STAGE_WRITE, HF_STAGE_OTHER, HF_STAGE_COUNT };
 
 enum {
     HF_KIND_NONE = 0,       /* not a game container, or not readable */
@@ -45,6 +48,7 @@ typedef struct {
     uint64_t title_id;
     int has_revision;
     uint8_t revision[32];   /* a game's and MH XX's RomFS superblock hash; an update's ExeFS superblock hash */
+    uint8_t exefs[32];      /* MH4G's second revision check */
     int whole;              /* 0: the file ends before the end of the NCCH its header names (a copy cut short); 1 when
                              * it holds all of it, or when that cannot be read (encrypted, not a dump) (B563) */
 } HfIdentity;
@@ -62,6 +66,9 @@ typedef struct {
     int needs_xx;
     uint64_t xx_title;
     uint8_t xx_romfs_hash[32];
+    int needs_other;
+    uint64_t other_title;
+    uint8_t other_romfs_hash[32];
     int needs_shared;
     uint64_t shared_size;
     uint8_t shared_sha256[32];
@@ -80,8 +87,8 @@ typedef int (*HfProgress)(void *ctx, uint64_t done, uint64_t total);
 
 typedef struct {
     int set_fd, game_fd, update_fd;
-    int xx_fd, shared_fd;       /* -1: none */
-    /* A variant (patch set format 5: only what differs from `set_fd`'s set): with has_variant, `set_fd` is the default
+    int xx_fd, other_fd, shared_fd;       /* -1: none */
+    /* A variant (patch set format 5 or 6: only what differs from `set_fd`'s set): with has_variant, `set_fd` is the default
      * set (format 4) and `variant_fd` the variant's, which names that set by its hash. The mod is the default set's
      * files, the variant's written over them, the files the variant removes taken out. */
     int has_variant, variant_fd;

@@ -11,7 +11,7 @@
             tools:replace="android:exported" />
         <activity android:name="io.github.popzol.heavenfall.app.MoreActivity" android:exported="true"
             tools:replace="android:exported" />
-        <activity android:name="io.github.popzol.heavenfall.app.XxActivity" android:exported="true"
+        <activity android:name="io.github.popzol.heavenfall.app.OptionalGameActivity" android:exported="true"
             tools:replace="android:exported" />
     </application>
 </manifest>
