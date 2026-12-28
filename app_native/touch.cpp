@@ -5830,18 +5830,16 @@ void menu_ab_draw(ImDrawList *dl, ImFont *font, const State &s, float w, float h
     }
 }
 
-void draw(State &s, float w, float h) {
+void draw(State &s, float w, float h, uint64_t now) {
     ImFont *font = ImGui::GetFont();
     ImFont *title = g_title_font ? g_title_font : font;
     ImDrawList *dl = ImGui::GetBackgroundDrawList();  // (under the app's own windows: the settings, later)
     g_draw_menu = s.menu, g_draw_bottom = g_bottom.ok, g_draw_skip = Port::Hooks::SkipOffered();
     g_draw_map_hidden = s.edit ? s.hud_at[HP_MAP][3] != 0 : g_game.hud[HP_MAP].hidden != 0;
-    pics_sweep();  // (the players' pictures no longer shown given back)
     if (s.edit) {
         draw_editor(dl, font, title, s, w, h);
         return;
     }
-    uint64_t now = SDL_GetTicksNS();
     float idle = s.last_ns ? (now - s.last_ns) / 1e9f : 99.0f;
     float a = g_set.opacity * (idle > 5.0f ? .65f : 1.0f);  // (dimmer after a while untouched)
     Rect target = target_zone(s.menu);
@@ -5852,7 +5850,6 @@ void draw(State &s, float w, float h) {
         hide_cues(dl, font, s, w, h, now);
         return;
     }
-    mpad_fade(s, now);
     const Rect menus = menus_area();  // (the game's menus on the top screen: what is over them is drawn faint)
     for (int i = 0; i < C_COUNT; i++) {
         if (of_mpad(i) || !in_mode(i, s.menu) || covered(s.layout, i, w, h)) continue;
@@ -5914,7 +5911,7 @@ bool touch_event(const SDL_Event &e, const UiScreens &screens) {
     return finger_event(e);
 }
 
-void touch_frame(int width, int height, const UiScreens &screens, bool controller, UiInput &out) {
+void touch_frame(int width, int height, const UiScreens &screens, bool controller, UiInput &out, bool render) {
     State &s = g_s;
     ensure_loaded(s);
     if (width <= 0 || height <= 0) return;
@@ -5928,6 +5925,12 @@ void touch_frame(int width, int height, const UiScreens &screens, bool controlle
     update_shift(s);
     frame_input(s, controller, out);
     update_shift(s);  // (the layout may have changed: the other one's controls)
+    pics_sweep();
+    const uint64_t now = SDL_GetTicksNS();
+    if (!s.edit && s.visible) mpad_fade(s, now);
+    // Between presents ui_update ends the frame without rendering its draw lists. Keep the
+    // editor running as usual, including its interactive windows.
+    if (!render && !s.edit) return;
     // drawn in the window's pixels; ImGui's display may count in other units (a display scale): scaled to them after
     ImGuiIO &io = ImGui::GetIO();
     ImDrawList *dl = ImGui::GetBackgroundDrawList();
@@ -5935,7 +5938,7 @@ void touch_frame(int width, int height, const UiScreens &screens, bool controlle
     float kx = io.DisplaySize.x > 0 ? io.DisplaySize.x / s.w : 1, ky = io.DisplaySize.y > 0 ? io.DisplaySize.y / s.h : 1;
     bool scaled = fabsf(kx - 1) > 1e-3f || fabsf(ky - 1) > 1e-3f;
     if (scaled) dl->PushClipRect(ImVec2(0, 0), ImVec2(std::max(s.w, io.DisplaySize.x), std::max(s.h, io.DisplaySize.y)));
-    draw(s, s.w, s.h);
+    draw(s, s.w, s.h, now);
     if (scaled) {
         dl->PopClipRect();
         for (int i = v0; i < dl->VtxBuffer.Size; i++) dl->VtxBuffer[i].pos.x *= kx, dl->VtxBuffer[i].pos.y *= ky;

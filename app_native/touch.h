@@ -15,7 +15,8 @@ void touch_init(SDL_Renderer* renderer, const std::string& data_dir);
 bool touch_event(const SDL_Event& e, const UiScreens& screens);
 // Each frame, inside ImGui's frame: works out this frame's input (added to `out`) and draws the controls on the
 // background draw list, in ImGui's display units (`width`, `height`: the window's pixels, as the fingers are).
-void touch_frame(int width, int height, const UiScreens& screens, bool controller, UiInput& out);
+// Pass render=false for input events between presents. The editor still runs its interactive windows.
+void touch_frame(int width, int height, const UiScreens& screens, bool controller, UiInput& out, bool render = true);
 // Every finger gone (the app went to the background: their ups will not come).
 void touch_reset();
 // (1.2) Buttons on the screen's Item wheel and Use the item picked on the wheel (item_wheel_ui.h)
