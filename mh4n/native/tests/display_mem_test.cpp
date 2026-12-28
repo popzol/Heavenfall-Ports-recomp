@@ -424,9 +424,14 @@ TEST_CASE("display_mem: a pending screen skips older pictures and waits on the e
         CHECK(f.gpu->reads == 2);
         f.gpu->other_sequence = f.gpu->completed = 5;
         f.gpu->sequence = 6;
-        CHECK((*f.Top().pixels)[0] == 5);
+        const auto selected = f.Top();
+        CHECK((*selected.pixels)[0] == 5);
+        CHECK(selected.cpu_transfer == 5);
         // The extra guest pixel may change even when both sequences are equal.
-        CHECK((*f.Top().pixels)[0] == 5);
+        const auto refreshed = f.Top();
+        CHECK((*refreshed.pixels)[0] == 5);
+        CHECK(refreshed.pixels != selected.pixels);
+        CHECK(refreshed.cpu_transfer == 5);
         CHECK(f.gpu->reads == 4);
     }
 }
