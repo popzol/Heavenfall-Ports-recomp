@@ -56,6 +56,7 @@
 #include <iterator>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "gpu/texture/cache.h"
@@ -594,6 +595,31 @@ TEST_CASE("LookupTexture finds the tile by row and column; DecodeToRgba8 keeps m
     CHECK_FALSE(DecodeToRgba8(texture.data(), texture.size() - 1, 16, 16, Format::I8, untouched));
     CHECK_FALSE(DecodeToRgba8(texture.data(), texture.size(), 12, 16, Format::I8, untouched));
     CHECK(untouched == Bytes{1, 2, 3});
+}
+
+TEST_CASE("large textures from two callers keep their own rows and finish before returning") {
+    // Both reach the parallel decoder, with different numbers of tile rows and different formats.
+    const auto decode = [](Format format, u32 width, u32 height) {
+        Bytes src(EncodedBytes(format, width, height));
+        for (size_t i = 0; i < src.size(); ++i) src[i] = static_cast<u8>(i * 13 + i / 37);
+        Bytes pixels;
+        if (!DecodeToRgba8(src.data(), src.size(), width, height, format, pixels) ||
+            pixels.size() != width * height * 4) return false;
+        for (u32 y = 0; y < height; ++y) {
+            for (u32 x = 0; x < width; ++x) {
+                const Rgba texel = LookupTexture(src.data(), x, y, width, format);
+                const u8* p = pixels.data() + (y * width + x) * 4;
+                if (p[0] != texel.r || p[1] != texel.g || p[2] != texel.b || p[3] != texel.a) return false;
+            }
+        }
+        return true;
+    };
+    bool first = false;
+    std::thread other([&] { first = decode(Format::ETC1A4, 128, 136); });
+    const bool second = decode(Format::RGB565, 256, 256);
+    other.join();
+    CHECK(first);
+    CHECK(second);
 }
 
 TEST_CASE("DecodeForHash: rows bottom-up, the five colour formats as they are, the rest as RGBA8") {
