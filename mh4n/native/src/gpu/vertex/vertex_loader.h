@@ -252,7 +252,7 @@ private:
     VertexCounters counters_;
     void PackList(LoadedDraw& out, bool indexed, bool source_u16, bool native_u8);
 
-    std::vector<u32> indices_, list_, triangles_;  // LoadInto's scratch
+    std::vector<u32> list_, triangles_;  // LoadInto's scratch
     bool deferred_source_u16_ = false, deferred_native_u8_ = false;  // a deferred list's (PackIndices)
 };
 

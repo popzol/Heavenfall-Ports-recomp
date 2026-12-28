@@ -113,8 +113,6 @@ struct Attr {
 struct Loader {
     u32 data_offset = 0;
     u32 byte_count = 0;
-    u32 component_count = 0;
-    std::array<u32, 12> components{};
 };
 
 enum class LocKind : u8 { Unset, Loader, Fixed };
@@ -260,27 +258,22 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
         for (u32 l = 0; l < kNumLoaders; ++l) {
             const u32 base = kRegLoaders + 3 * l;
             Loader& loader = loaders[l];
-            loader.data_offset = BitsOf(regs[base], 0, 28);
-            loader.byte_count = BitsOf(regs[base + 2], 16, 8);
-            loader.component_count = BitsOf(regs[base + 2], 28, 4);
-            for (u32 c = 0; c < 8; ++c) {
-                loader.components[c] = BitsOf(regs[base + 1], 4 * c, 4);
-            }
-            for (u32 c = 0; c < 4; ++c) {
-                loader.components[8 + c] = BitsOf(regs[base + 2], 4 * c, 4);
-            }
+            const u32 config = regs[base + 2];
+            const u32 component_count = BitsOf(config, 28, 4);
+            loader.byte_count = BitsOf(config, 16, 8);
             // A loader without data or without a stride provides nothing (the accelerated
             // renderers skip it).
-            if (loader.component_count == 0 || loader.byte_count == 0) {
+            if (component_count == 0 || loader.byte_count == 0) {
                 continue;
             }
+            loader.data_offset = BitsOf(regs[base], 0, 28);
             u32 offset = 0;
-            for (u32 c = 0; c < loader.component_count; ++c) {
+            for (u32 c = 0; c < component_count; ++c) {
                 if (c >= 12) {
                     MH4N_LOG(Error, kLog, "loader {} has more than 12 components", l);
                     break;
                 }
-                const u32 a = loader.components[c];
+                const u32 a = BitsOf(c < 8 ? regs[base + 1] : config, 4 * (c % 8), 4);
                 if (a < kNumAttributes) {
                     offset = AlignUp(offset, ElementSize(attrs[a].format));
                     attrs[a].has_source = true; // a later loader overwrites an earlier one
@@ -318,8 +311,8 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
     // ---- the range of vertices ---------------------------------------------------------------------------
     u32 vertex_min = 0;
     u32 vertex_num = 0;
-    std::vector<u32>& indices = indices_; // Indexed draws: the index values
-    indices.clear();
+    // Both indexed draws and converted array fans overwrite every entry after resize.
+    std::vector<u32>& list = list_;
     bool source_u16 = false;
     if (draw.kind == pica::DrawKind::Arrays) {
         vertex_min = draw.vertex_offset;
@@ -348,11 +341,11 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
             } else {
                 index_source = p;
                 index_source_paddr = draw.vertex_base_address + draw.index_offset;
-                indices.resize(draw.num_vertices);
+                list.resize(draw.num_vertices);
                 u32 lo = 0xFFFFFFFFu;
                 u32 hi = 0;
                 // (one loop for each index size, without a test inside: the compiler vectorizes them)
-                u32* out_index = indices.data();
+                u32* out_index = list.data();
                 const u32 n = draw.num_vertices;
                 if (source_u16) {
                     for (u32 i = 0; i < n; ++i) {
@@ -505,11 +498,8 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
         return;
     }
 
-    std::vector<u32>& list = list_;
-    list.clear();
     if (indexed) {
         out.base_vertex = -static_cast<s32>(vertex_min);
-        list.swap(indices);
     } else {
         list.resize(draw.num_vertices);
         for (u32 i = 0; i < draw.num_vertices; ++i) {
@@ -563,14 +553,11 @@ void VertexLoader::PackIndices(LoadedDraw& out) {
 // The index list (list_) as index data: the narrowest type the device takes, widened past the restart value.
 void VertexLoader::PackList(LoadedDraw& out, bool indexed, bool source_u16, bool native_u8) {
     const std::vector<u32>& list = list_;
-    u32 max_value = 0;
-    for (u32 v : list) {
-        max_value = std::max(max_value, v);
-    }
     IndexType type = IndexType::U16;
     if (indexed && !source_u16 && native_u8) {
         type = IndexType::U8;
-    } else if (max_value > 0xFFFF) {
+    } else if (!indexed && !list.empty() && list.back() > 0xFFFF) {
+        // Only a converted array fan can exceed 16 bits. Its last triangle ends at the largest index.
         type = IndexType::U32;
     }
     out.indices_widened_u8 = indexed && !source_u16 && type != IndexType::U8;

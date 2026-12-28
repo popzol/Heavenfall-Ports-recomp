@@ -1111,6 +1111,30 @@ TEST_CASE("a deferred index list: the values as read and their range, packed lat
     CHECK(ld.count == 6);
 }
 
+TEST_CASE("one loader reuses its index storage across deferred lists and converted fans") {
+    Scene sc;
+    SimpleScene(sc);
+    VertexCaps caps;
+    caps.triangle_fans = false;
+    VertexLoader loader(caps);
+    LoadedDraw ld;
+    for (const auto& values : {std::vector<u32>{7, 1, 5, 6, 8, 2}, std::vector<u32>{5, 2, 4}}) {
+        sc.SetTopology(pica::kTopologyList);
+        sc.Indexed(Indices16(values), true, static_cast<u32>(values.size()));
+        loader.LoadInto(sc.host, sc.draw, ld, false, true);
+        REQUIRE(ld.indices_deferred);
+        CHECK(std::vector<u32>(ld.list.begin(), ld.list.end()) == values);
+        loader.PackIndices(ld);
+        CHECK(ReadIndices(ld) == values);
+
+        sc.SetTopology(pica::kTopologyFan);
+        sc.Arrays(3, 4);
+        loader.LoadInto(sc.host, sc.draw, ld, false, true);
+        REQUIRE(ld.fan_converted);
+        CHECK(ReadIndices(ld) == std::vector<u32>{0, 1, 2, 0, 2, 3});
+    }
+}
+
 TEST_CASE("only the attributes up to the vertex shader's last input are mapped") {
     // 4 attributes (FLOAT x1, 4 bytes each), but the shader's input map has 2 entries: attr 0 ->
     // register 1, attr 1 -> register 0. A loop up to the number of attributes would send attr 2 and
