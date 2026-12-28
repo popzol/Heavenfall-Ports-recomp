@@ -1,6 +1,8 @@
 #include "gpu/texture/async_decode.h"
 
 #include <algorithm>
+#include <new>
+#include <system_error>
 #include <utility>
 
 #include "gpu/texture/decode.h"
@@ -8,14 +10,33 @@
 
 namespace mh4n::gpu::texture {
 
+namespace {
+
+// Two workers can each hold a 2048x2048 RGBA8 input and output. Also bound the number of small mip levels.
+constexpr std::size_t kMaxBytes = 64u << 20;
+constexpr std::size_t kMaxJobs = 512;
+
+std::size_t RgbaBytes(const CacheKey& key) {
+    return std::size_t{key.width} * key.height * 4;
+}
+
+}  // namespace
+
 AsyncDecoder::AsyncDecoder() {
     // two threads: a load's textures in parallel with the renderer and with each other, a phone's cores to spare
     const unsigned n = std::clamp(std::thread::hardware_concurrency() / 4, 1u, 2u);
     for (unsigned i = 0; i < n; ++i) {
-        threads_.emplace_back([this] {
-            SetHostThreadName("mh4n-texload");
-            Run();
-        });
+        // Keep any worker already started so the destructor can join it.
+        try {
+            threads_.emplace_back([this] {
+                SetHostThreadName("mh4n-texload");
+                Run();
+            });
+        } catch (const std::system_error&) {
+            break;
+        } catch (const std::bad_alloc&) {
+            break;
+        }
     }
 }
 
@@ -31,30 +52,59 @@ AsyncDecoder::~AsyncDecoder() {
 }
 
 bool AsyncDecoder::Start(const CacheKey& key, const u8* bytes, std::size_t size) {
-    std::lock_guard lock(mutex_);
-    if (jobs_.count(key) != 0) {
+    if (bytes == nullptr || !IsValidSize(key.width, key.height) || !IsValidFormat(static_cast<u32>(key.format)) ||
+        size != EncodedBytes(key.format, key.width, key.height)) {
         return false;
     }
-    jobs_.emplace(key, std::nullopt);
-    queue_.push_back(Job{key, std::vector<u8>(bytes, bytes + size)});
+    std::lock_guard lock(mutex_);
+    const std::size_t reserve = size + RgbaBytes(key); // validated dimensions bound each to 16 MiB
+    if (threads_.empty() || jobs_.size() >= kMaxJobs || reserve > kMaxBytes - reserved_bytes_) {
+        return false;
+    }
+    try {
+        if (!jobs_.try_emplace(key).second) return false;
+        queue_.push_back(Job{key, std::vector<u8>(bytes, bytes + size)});
+    } catch (const std::bad_alloc&) {
+        jobs_.erase(key);
+        return false;
+    }
+    reserved_bytes_ += reserve;
     work_.notify_one();
     return true;
 }
 
 bool AsyncDecoder::Pending(const CacheKey& key) {
     std::lock_guard lock(mutex_);
-    return jobs_.count(key) != 0;
+    auto it = jobs_.find(key);
+    if (it == jobs_.end()) return false;
+    it->second.unclaimed = false;
+    return true;
 }
 
 std::optional<AsyncDecoder::Result> AsyncDecoder::Take(const CacheKey& key) {
     std::lock_guard lock(mutex_);
     auto it = jobs_.find(key);
-    if (it == jobs_.end() || !it->second.has_value()) {
+    if (it == jobs_.end() || !it->second.result) {
         return std::nullopt;
     }
-    std::optional<Result> result = std::move(it->second);
+    std::optional<Result> result = std::move(it->second.result);
+    reserved_bytes_ -= result->rgba8.size();
     jobs_.erase(it);
     return result;
+}
+
+void AsyncDecoder::Sweep() {
+    std::lock_guard lock(mutex_);
+    for (auto it = jobs_.begin(); it != jobs_.end();) {
+        Request& request = it->second;
+        if (request.result && request.unclaimed) {
+            reserved_bytes_ -= request.result->rgba8.size();
+            it = jobs_.erase(it);
+        } else {
+            request.unclaimed = request.result.has_value();
+            ++it;
+        }
+    }
 }
 
 void AsyncDecoder::Run() {
@@ -70,14 +120,23 @@ void AsyncDecoder::Run() {
             queue_.pop_front();
         }
         Result result;
-        result.hash = ContentHash(job.bytes.data(), job.bytes.size());
-        if (!DecodeToRgba8(job.bytes.data(), job.bytes.size(), job.key.width, job.key.height, job.key.format, result.rgba8)) {
-            result.rgba8.clear();
+        bool decoded = false;
+        try {
+            result.hash = ContentHash(job.bytes.data(), job.bytes.size());
+            decoded = DecodeToRgba8(job.bytes.data(), job.bytes.size(), job.key.width, job.key.height,
+                                    job.key.format, result.rgba8);
+        } catch (const std::bad_alloc&) {
+            // Return a finished, empty result. Insert rejects it and Get can retry on the renderer.
         }
+        const std::size_t rgba = RgbaBytes(job.key);
+        if (!decoded || result.rgba8.size() != rgba) std::vector<u8>().swap(result.rgba8);
+        const std::size_t released = job.bytes.size() + rgba - result.rgba8.size();
+        std::vector<u8>().swap(job.bytes);
         std::lock_guard lock(mutex_);
+        reserved_bytes_ -= released;
         auto it = jobs_.find(job.key);
         if (it != jobs_.end()) {
-            it->second = std::move(result);
+            it->second.result = std::move(result);
         }
     }
 }
