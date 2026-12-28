@@ -6,6 +6,8 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -609,6 +611,47 @@ TEST_CASE("display_mem: a new picture read back waits for the display's next vsy
     CHECK(f.gpu->reads == 8);
     std::sort(seen.begin(), seen.end());
     CHECK(std::unique(seen.begin(), seen.end()) - seen.begin() <= 3);
+}
+
+TEST_CASE("display_mem: enlarged pictures reuse released storage without changing a held picture") {
+    ScaledFixture f;
+    f.gpu->address = 0;  // the top screen comes from guest memory
+    f.sink.hide_bottom = true;
+    const auto solid = [&](u8 colour) {
+        // RGB8, including the extra pixel at the framebuffer's end.
+        std::fill_n(f.host.vram.data() + (kTopDefault - kVramPaddr), (400 * 240 + 1) * 3, colour);
+        return f.Top().pixels;
+    };
+    const auto matches = [](const std::vector<u8>& rgba, u8 colour) {
+        if (rgba.size() != 800 * 480 * 4) return false;
+        for (std::size_t i = 0; i < rgba.size(); i += 4) {
+            if (rgba[i] != colour || rgba[i + 1] != colour || rgba[i + 2] != colour || rgba[i + 3] != 0xFF) return false;
+        }
+        return true;
+    };
+    const auto held = solid(0x11);
+    REQUIRE(held != nullptr);
+    f.sink.frames.clear();  // the caller still owns the picture
+    auto next = solid(0x77);
+    REQUIRE(next != nullptr);
+    CHECK(next != held);
+    CHECK(matches(*next, 0x77));
+    const auto allocation = reinterpret_cast<std::uintptr_t>(next->data());
+    std::weak_ptr<const std::vector<u8>> previous = next;
+    next.reset();
+    f.sink.frames.clear();
+
+    const auto changed = solid(0x33);
+    REQUIRE(changed != nullptr);
+    CHECK(previous.expired());
+    CHECK(matches(*changed, 0x33));
+    CHECK(matches(*held, 0x11));
+    // Verification publishes its independent reference image instead of the fast path's pixels.
+    const char* check = std::getenv("MH4N_DISPLAY_CHECK");
+    if (check == nullptr || *check != '1') {
+        CHECK(reinterpret_cast<std::uintptr_t>(changed->data()) == allocation);
+        CHECK(solid(0x33) == changed);
+    }
 }
 
 // ---- fractional scales (mh4n/render_scale.h): 4.5x (1080 rows), a 20:9 phone's 6 across x 4.5 down ----
