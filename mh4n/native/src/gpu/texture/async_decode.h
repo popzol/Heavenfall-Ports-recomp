@@ -37,8 +37,9 @@ public:
     bool Start(const CacheKey& key, const u8* bytes, std::size_t size);
     // Consume a finished result or report whether the request is still in flight, under one lock.
     std::optional<Result> Take(const CacheKey& key, bool& pending);
-    // Drop pixels left unclaimed across two sweeps. Take returns an empty result for these keys.
-    void Sweep();
+    // Drop finished requests that the renderer already resolved. For the rest, keep
+    // the key but release unclaimed pixels after two sweeps so rare draws can finish.
+    void Sweep(const TextureCache& cache);
 
 private:
     struct Job {

@@ -5246,7 +5246,7 @@ private:
         }
         if (frame % 600 == 0) {
             texture_cache_->Sweep(36000, 600);
-            if (decoder_) decoder_->Sweep();
+            if (decoder_) decoder_->Sweep(*texture_cache_);
         }
         Ps1Housekeeping(frame);
         if (const int low = g_memory_low.load(std::memory_order_relaxed); low != memory_low_taken_) {
