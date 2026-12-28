@@ -38,6 +38,7 @@
 #if __has_include("mh4n/pacing_trace.h")
 #include "mh4n/guest_sleep.h"
 #include "mh4n/pacing_trace.h"
+#include "mh4n/village_entry.h"
 #define PACE_MARK(kind, value) mh4n::pacing::Mark(mh4n::pacing::kind, (value))
 #define PACE_GAME_FRAME(value) mh4n::pacing::g_game_frame.store((value), std::memory_order_relaxed)
 #else
@@ -1872,6 +1873,9 @@ void MhPadUpdate(RCtx* ctx, RFunc original) {
     PACE_MARK(kPadRead, rd32(ctx, pad + SPAD_HELD));  // (the pacing trace: the frame that reads a press)
     // (the app's ZL and ZR too: the game has them only through the Circle Pad Pro, with its option on)
     const u32 held = rd32(ctx, pad + SPAD_HELD) | host_triggers.load(std::memory_order_relaxed);
+#if __has_include("mh4n/village_entry.h")
+    if (held) mh4n::village::OnInput();
+#endif
     if (options.target_button) {
         // a press, not a hold: one request per press, as one tap
         const u32 now = held & options.target_button;
@@ -2727,6 +2731,9 @@ constexpr u64 HUD_PART_FRAMES = 3;         // drawn within this many frames: sho
 
 std::mutex game_state_mutex;
 GameState game_state;                      // CurrentGameState(), under the mutex
+#if __has_include("mh4n/village_entry.h")
+bool from_continue = false;
+#endif
 GameState game_state_logged;               // trace_state: the last state logged
 u64 hud_drawn_at[HUD_PART_COUNT] = {};     // frames when each part was last drawn (0 never)
 u64 hud_object_drawn_at[HUD_OBJECT_COUNT] = {};  // the same for each object
@@ -3714,7 +3721,19 @@ void UpdateGameState(RCtx* ctx) {
     const u32 top = count >= 1 && count <= 8 ? rd32(ctx, areas + AREA_TABLE + 4 * (count - 1)) : 0;
     const u32 scene = HeapPointer(top) ? rd32(ctx, top) : 0;
     bool hold = false;  // between areas: the menu as it was
-    switch (UsaAddress(scene)) {  // (the cases are USA v1.3.0's vtables)
+    const u32 area = UsaAddress(scene);  // the cases are USA v1.3.0's vtables
+#if __has_include("mh4n/village_entry.h")
+    // aGameSys alone (or an empty area stack) can come between the save picker and the village.
+    // Don't arm again on a town change, a quest's return or an ordinary menu.
+    if (area == VT_AVILLAGE) {
+        if (from_continue) mh4n::village::Begin();
+        from_continue = false;
+    } else {
+        if (mh4n::village::Current()) mh4n::village::Cancel();
+        if (area != VT_AGAMESYS && area != 0) from_continue = area == VT_ACONTINUE;
+    }
+#endif
+    switch (area) {
     case VT_AVILLAGE: {
         s.place = GameState::PLACE_TOWN;
         const u32 lobby = rd32(ctx, LOBBY);
@@ -4762,6 +4781,10 @@ std::vector<std::string> Install(const RCodeInfo& info) {
     {
         std::lock_guard lock(game_state_mutex);
         game_state = game_state_logged = GameState{};
+#if __has_include("mh4n/village_entry.h")
+        from_continue = false;
+        mh4n::village::Cancel();
+#endif
     }
     // local wireless play over network rooms, for any program on recompiled code
     P().InstallNetSync(options.net_sync, options.net_sync_slack, log);
