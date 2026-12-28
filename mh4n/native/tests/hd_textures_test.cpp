@@ -115,6 +115,12 @@ TEST_CASE("HD textures: full size by default, half with MH4N_HD_SCALE=half for f
         CHECK(rgba.size() == std::size_t{16} * 32 * 4);
     }
     SetEnv("MH4N_HD_SCALE", nullptr);
+    // A texture at the root makes it one recursive pack, even if a subdirectory came first.
+    const Case root = Make(dir, 8, 8, 4, 2, [](u32, u32) { return std::array<u8, 4>{4, 5, 6, 255}; });
+    native::HdTextures direct;
+    direct.Load(dir.string(), /*sync=*/true);
+    CHECK(direct.Find(4, root.data.data(), root.data.size(), root.w, root.h, texture::Format::RGBA8) != nullptr);
+    CHECK(direct.Find(2, solid.data.data(), solid.data.size(), solid.w, solid.h, texture::Format::RGBA8) != nullptr);
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
