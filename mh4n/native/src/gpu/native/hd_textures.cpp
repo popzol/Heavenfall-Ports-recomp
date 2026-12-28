@@ -150,6 +150,8 @@ bool SyncFor(bool asked) {
 // again within kForgetAfter (an area left behind) is dropped before it is decoded, and pixels not taken within it are let
 // go (Tick): each is asked for again if its texture is drawn again. The cap is by the device's memory (ReadyCapBytes).
 struct HdTextures::Loader {
+    static constexpr std::size_t kWorkers = 2;
+    static constexpr u32 kRetryFrames = 120;
     const u64 kReadyCap = ReadyCapBytes();
     static constexpr std::chrono::seconds kForgetAfter{4};
     using Clock = std::chrono::steady_clock;
@@ -185,8 +187,8 @@ struct HdTextures::Loader {
 
     // The owner must already be able to join the first worker if starting the second one fails.
     void Start() {
-        threads.reserve(2);
-        for (int i = 0; i < 2; ++i) {
+        threads.reserve(kWorkers);
+        for (std::size_t i = threads.size(); i < kWorkers; ++i) {
             threads.emplace_back([this] {
                 SetHostThreadName("mh4n-hdtex");
 #if defined(_WIN32)
@@ -298,16 +300,18 @@ bool HdTextures::Sized(File& f, u32 game_width, u32 game_height) {
 }
 
 HdTextures::Take HdTextures::TakePixels(const Replacement& r, std::vector<u8>& rgba, bool may_take) {
-    if (!sync_ && !loader_) {
+    // Retry on demand after a transient shortage, at most once per 120 frames.
+    if (!sync_ && !worker_retry_frames_ && (!loader_ || loader_->threads.size() < Loader::kWorkers)) {
         try {
-            loader_ = std::make_unique<Loader>();
+            if (!loader_) loader_ = std::make_unique<Loader>();
             loader_->Start();
         } catch (const std::bad_alloc&) {
-            if (!loader_) return Take::Pending;
+            worker_retry_frames_ = Loader::kRetryFrames;
         } catch (const std::system_error&) {
-            if (!loader_) return Take::Pending;
+            worker_retry_frames_ = Loader::kRetryFrames;
         }
     }
+    if (!sync_ && !loader_) return Take::Pending;
     // Keep a single worker if that is all the host permits. Without any workers, the
     // renderer can still read the file once it has room in this picture's upload budget.
     if (sync_ || loader_->threads.empty()) return !may_take ? Take::Pending : Pixels(r, rgba) ? Take::Ready : Take::Failed;
@@ -363,6 +367,7 @@ std::string HdTextures::LoaderStats() const {
 }
 
 void HdTextures::Tick() {
+    if (worker_retry_frames_) --worker_retry_frames_;
     if (!loader_) return;
     Loader& l = *loader_;
     std::lock_guard lock(l.mutex);
