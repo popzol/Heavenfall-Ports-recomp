@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstddef>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -30,6 +31,12 @@ public:
     void assign(std::vector<StereoSample> samples) {
         data_ = std::move(samples);
         head_ = 0;
+    }
+    // Replace all unread samples, reusing the allocation as a looping PCM buffer shrinks.
+    std::span<StereoSample> ResizeForOverwrite(std::size_t count) {
+        data_.resize(count);
+        head_ = 0;
+        return data_;
     }
     // Drops the first `count` samples (at most all of them).
     void EraseFront(std::size_t count) { head_ += count < size() ? count : size(); }
