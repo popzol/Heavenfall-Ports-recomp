@@ -35,6 +35,7 @@
 #include "colour_filter.h"
 #include "mh4n/present.h"
 #include "pc_gl.h"
+#include "pc_pending.h"
 
 namespace {
 
@@ -466,22 +467,6 @@ void DropPending(SharedScreenView& view, int end) {
     view.pending_count -= end;
 }
 
-void NotePending(SharedScreenView& view, const std::shared_ptr<const SharedPicture>& picture,
-                 const mh4n::present::ImageRegion& region) {
-    for (int i = 0; i < view.pending_count; ++i)
-        if (view.pending[i] == picture) return;
-    if (view.pending_count == SharedScreenView::kPendingMax) {  // (the oldest is the next one done: the second goes)
-        for (int i = 2; i < view.pending_count; ++i) {
-            view.pending[i - 1] = std::move(view.pending[i]);
-            view.pending_region[i - 1] = view.pending_region[i];
-        }
-        --view.pending_count;
-        view.pending[view.pending_count].reset();
-    }
-    const int i = view.pending_count++;
-    view.pending[i] = picture;
-    view.pending_region[i] = region;
-}
 
 bool Show(SharedScreenView& view, const std::shared_ptr<const SharedPicture>& picture,
           const mh4n::present::ImageRegion& region, bool newest);
@@ -560,8 +545,7 @@ bool Show(SharedScreenView& view, const std::shared_ptr<const SharedPicture>& pi
         return false;
     }
     if (!picture->Ready()) {
-        NotePending(view, picture, region);
-        return ShowFinishedPending(view);
+        return pc_screens::QueueAndPoll(view, picture, region, ShowFinishedPending);
     }
     if (newest) DropPending(view, view.pending_count);
     g_pending_second_chance = false;
