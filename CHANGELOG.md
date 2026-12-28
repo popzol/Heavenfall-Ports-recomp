@@ -4,6 +4,13 @@
 
 ## Heavenfall for PC
 
+### Unreleased
+
+- Compatible builds use 178 MiB of game memory by default when enough RAM is available.
+- You can restore the original limit under System by turning off Expanded game memory.
+- After Continue, the loading screen stays visible briefly while missing village textures finish loading.
+- HD texture packs use less temporary memory when opening large PNG files.
+
 ### 1.3.0
 
 - Undo the import returns your save to the game you play now, European or American.
@@ -45,6 +52,13 @@
 - The log lists the game folder's dumps, what each one is and which ones the program took.
 
 ## Heavenfall for Android
+
+### Unreleased
+
+- Compatible builds use 178 MiB of game memory by default when enough RAM is available.
+- You can restore the original limit under System by turning off Expanded game memory.
+- After Continue, the loading screen stays visible briefly while missing village textures finish loading.
+- HD texture packs use less temporary memory when opening large PNG files.
 
 ### 1.3.0
 
@@ -939,6 +953,13 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ## Heavenfall para PC
 
+### Sin publicar
+
+- Las versiones compatibles usan 178 MiB para el juego por defecto si hay suficiente RAM disponible.
+- Puedes recuperar el límite original desactivando Memoria ampliada del juego en Sistema.
+- Tras Continuar, la pantalla de carga permanece unos instantes mientras terminan de cargarse las texturas del pueblo.
+- Los paquetes de texturas HD necesitan menos memoria temporal al abrir imágenes PNG grandes.
+
 ### 1.3.0
 
 - Deshacer la importación devuelve tu partida al juego que usas ahora, europeo o americano.
@@ -980,6 +1001,13 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - El registro lista los volcados de la carpeta del juego, qué es cada uno y cuáles tomó el programa.
 
 ## Heavenfall para Android
+
+### Sin publicar
+
+- Las versiones compatibles usan 178 MiB para el juego por defecto si hay suficiente RAM disponible.
+- Puedes recuperar el límite original desactivando Memoria ampliada del juego en Sistema.
+- Tras Continuar, la pantalla de carga permanece unos instantes mientras terminan de cargarse las texturas del pueblo.
+- Los paquetes de texturas HD necesitan menos memoria temporal al abrir imágenes PNG grandes.
 
 ### 1.3.0
 
