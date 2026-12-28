@@ -3723,14 +3723,18 @@ void UpdateGameState(RCtx* ctx) {
     bool hold = false;  // between areas: the menu as it was
     const u32 area = UsaAddress(scene);  // the cases are USA v1.3.0's vtables
 #if __has_include("mh4n/village_entry.h")
-    // aGameSys alone (or an empty area stack) can come between the save picker and the village.
-    // Don't arm again on a town change, a quest's return or an ordinary menu.
+    // Popping the save picker exposes the title (aDemo) again before aGameSys and
+    // the village. A different destination (New Game, arena, quest) consumes the
+    // selection, as does entering the village. A later town change can't rearm it.
     if (area == VT_AVILLAGE) {
-        if (from_continue) mh4n::village::Begin();
+        if (from_continue) {
+            mh4n::village::Begin();
+            if (options.trace_state) LogInfo("village entry armed after Continue at frame {}", s.frame);
+        }
         from_continue = false;
     } else {
         if (mh4n::village::Current()) mh4n::village::Cancel();
-        if (area != VT_AGAMESYS && area != 0) from_continue = area == VT_ACONTINUE;
+        if (area != VT_ADEMO && area != VT_AGAMESYS && area != 0) from_continue = area == VT_ACONTINUE;
     }
 #endif
     switch (area) {
