@@ -2047,6 +2047,9 @@ int main(int argc, char* argv[]) {
             if (pc_screens_poll(top_view)) new_picture = new_top = true;
             if (pc_screens_poll(bottom_view)) bottom_dirty = true;
             if (bottom_dirty) new_picture = true, bottom_dirty = false;
+            // Count selected top pictures separately from UI redraws and generated frames.
+            // The game frame is the latest publication, even if an older pending picture won.
+            if (new_top) mh4n::pacing::Mark(mh4n::pacing::kAppPicture, shown_game_frame);
         }
         SDL_FRect town_rect{};
         float town_alpha = 1;
