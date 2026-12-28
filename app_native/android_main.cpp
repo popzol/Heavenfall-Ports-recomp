@@ -1344,6 +1344,7 @@ int main(int argc, char* argv[]) {
     // is something to show (a new picture of the game, an input, the menu open), and at 30 a second for a moment
     // after an input (held buttons and sticks); otherwise it sends the input and waits for an event a moment.
     u64 last_present_ms = 0, last_input_ms = 0, last_frame_present_ms = 0;
+    u64 last_cpu_picture_ms = 0;
     bool new_picture = false;
     bool new_frame = false;  // the existing signal for pacing and frame generation
     bool new_top = false;    // also count consecutive CPU uploads in the presentation statistics
@@ -1729,7 +1730,10 @@ int main(int argc, char* argv[]) {
             // frame's present and the controls with it (a Moto g06 at 30 FPS: 28 ms, an Anbernic GPU-bound at 52: 16 ms).
             const bool nothing_new = !new_picture && !ui_settings_open() && problem.empty() &&
                                      !(second_active && second_screen_needs_draw());
-            const bool frames_come = now - last_frame_present_ms < 40 || present_pacing_frame_pending();
+            // After a CPU upload process events without presenting the same picture again. Keep
+            // timed updates when due, including the end of a tap if the next picture is late.
+            const bool cpu_events = had_events && !due && last_cpu_picture_ms && now - last_cpu_picture_ms < 40;
+            const bool frames_come = now - last_frame_present_ms < 40 || cpu_events || present_pacing_frame_pending();
             if (no_present || (nothing_new && ((!had_events && !due) || frames_come))) {
                 if (had_events && !no_present) {
                     ui_update(win_w, win_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
@@ -1881,6 +1885,7 @@ int main(int argc, char* argv[]) {
             shared_screens_frame_end();
             present_pacing_before_present(new_frame, perfstats_fps_cap());
             if (new_frame) last_frame_present_ms = SDL_GetTicks(), thread_place_shown();
+            if (new_top && top_view.uploaded) last_cpu_picture_ms = SDL_GetTicks();
             if (new_top) g_pictures_presented.fetch_add(1, std::memory_order_relaxed);
             new_frame = new_top = false;
             mh4n::pacing::Mark(mh4n::pacing::kAppPresentIn);
