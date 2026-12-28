@@ -2036,7 +2036,7 @@ int main(int argc, char* argv[]) {
                     new_picture = new_top = true;
             } else if (top.pixels != nullptr && top.pixels != top_view.uploaded) {
                 shared_screens_show_pixels(top_view, top.pixels, static_cast<int>(top.w), static_cast<int>(top.h));
-                new_picture = new_top = true;
+                if (top_view.uploaded == top.pixels) new_picture = new_top = true;
             }
             const bool want_bottom = bottom_shown || bottom_view.texture == nullptr || quick_items_needs_touch_screen();
             if (want_bottom && bottom.shared != nullptr) {
@@ -2044,7 +2044,7 @@ int main(int argc, char* argv[]) {
                     bottom_dirty = true;
             } else if (want_bottom && bottom.pixels != nullptr && bottom.pixels != bottom_view.uploaded) {
                 shared_screens_show_pixels(bottom_view, bottom.pixels, static_cast<int>(bottom.w), static_cast<int>(bottom.h));
-                bottom_dirty = true;
+                if (bottom_view.uploaded == bottom.pixels) bottom_dirty = true;
             }
             // (the renderer's pictures its GPU had not finished: the newest one finished since)
             if (pc_screens_poll(top_view)) new_picture = new_top = true;
