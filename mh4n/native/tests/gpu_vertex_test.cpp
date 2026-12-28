@@ -781,6 +781,51 @@ TEST_CASE("default attributes come from the constant buffer and win over a loade
     CHECK(ld.buffers[0].per_instance);
 }
 
+TEST_CASE("reusing a fixed vertex buffer preserves register order and clears old values from stride padding") {
+    Scene sc;
+    VertexCaps caps;
+    caps.stride_alignment = 32;
+    VertexLoader loader(caps);
+    LoadedDraw ld;
+    const Vec4 one_w{0, 0, 0, 1};
+    auto check = [&](const std::vector<Vec4>& expected) {
+        loader.LoadInto(sc.host, sc.draw, ld, /*copy_vertices=*/false);
+        REQUIRE(ld.status == LoadStatus::Ok);
+        REQUIRE(ld.buffers.size() == 1);
+        const VertexBuffer& fixed = ld.buffers[0];
+        CHECK(fixed.per_instance);
+        CHECK(fixed.vertex_count == 1);
+        CHECK(fixed.stride == expected.size() * 16);
+        REQUIRE(fixed.data.size() == expected.size() * 16);
+        CHECK(std::memcmp(fixed.data.data(), expected.data(), fixed.data.size()) == 0);
+    };
+
+    sc.draw.kind = pica::DrawKind::Immediate;
+    sc.draw.num_vertices = 1;
+    sc.Map({15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0});
+    std::vector<Vec4> all(18); // one_w, sixteen values, one slot of padding
+    all[0] = one_w;
+    for (u32 a = 0; a < 16; ++a) {
+        const float v = static_cast<float>(a + 1);
+        sc.state->immediate.input_vertex[a] = {{v, -v, -0.0f, 4}};
+        all[16 - a] = {v, -v, -0.0f, 4};
+    }
+    check(all);
+    for (u32 reg = 0; reg < 16; ++reg) CHECK(ld.attributes[reg].offset == 16 * (reg + 1));
+
+    sc.Arrays(0, 3);
+    sc.Map({7, 7});
+    sc.SetNumAttributes(2, 0);
+    check({one_w, {}});
+    for (const auto& attr : ld.attributes) CHECK(attr.offset == 0);
+
+    sc.SetNumAttributes(2, 3);
+    sc.state->default_attributes[0] = {{1, 2, 3, 4}};
+    sc.state->default_attributes[1] = {{5, 6, 7, 8}};
+    check({one_w, {5, 6, 7, 8}});
+    for (u32 reg = 0; reg < 16; ++reg) CHECK(ld.attributes[reg].offset == (reg == 7 ? 16u : 0u));
+}
+
 TEST_CASE("an attribute past the vertex shader's last input or the attribute count is not loaded") {
     Scene sc;
     sc.SetAttr(0, kPicaFloat, 1);

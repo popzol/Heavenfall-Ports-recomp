@@ -378,9 +378,13 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
 
     // ---- the buffers --------------------------------------------------------------------------------------
     std::array<bool, kNumLoaders> loader_used{};
-    for (const Location& loc : locs) {
+    u32 fixed_bytes = 16; // (0, 0, 0, 1) at offset 0, then the fixed values in register order
+    for (Location& loc : locs) {
         if (loc.kind == LocKind::Loader) {
             loader_used[attrs[loc.attr].loader] = true;
+        } else if (loc.kind == LocKind::Fixed) {
+            loc.fixed_offset = fixed_bytes;
+            fixed_bytes += 16;
         }
     }
     std::array<u32, kNumLoaders> loader_binding{};
@@ -441,28 +445,18 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
         }
     }
 
-    // The constant buffer: (0, 0, 0, 1) at offset 0, then each fixed value (SetupFixedAttribs).
+    // Reuse the constant buffer. Only the stride padding is not overwritten below.
     const u32 fixed_binding = static_cast<u32>(buffers_used);
     VertexBuffer& fixed = next_buffer();
-    fixed.data.clear();
     fixed.per_instance = true;
     fixed.vertex_count = 1;
-    auto push_float4 = [&fixed](const float* v) {
-        const size_t at = fixed.data.size();
-        fixed.data.resize(at + 16);
-        std::memcpy(fixed.data.data() + at, v, 16);
-    };
+    fixed.stride = fixed_bytes <= align ? align : AlignUp(fixed_bytes, align);
+    fixed.data.resize(fixed.stride);
     const float one_w[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    push_float4(one_w);
-    for (Location& loc : locs) {
-        if (loc.kind == LocKind::Fixed) {
-            loc.fixed_offset = static_cast<u32>(fixed.data.size());
-            push_float4(loc.value->c);
-        }
+    std::memcpy(fixed.data.data(), one_w, sizeof(one_w));
+    if (fixed.stride > fixed_bytes) {
+        std::memset(fixed.data.data() + fixed_bytes, 0, fixed.stride - fixed_bytes);
     }
-    fixed.stride = AlignUp(static_cast<u32>(fixed.data.size()), align);
-    fixed.data.resize(fixed.stride, 0);
-    finish();
 
     for (u32 reg = 0; reg < kNumLocations; ++reg) {
         VertexAttribute& va = out.attributes[reg];
@@ -477,12 +471,16 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
             va.conversion = ConversionFor(a.format);
         } else {
             va.binding = fixed_binding;
-            va.offset = loc.kind == LocKind::Fixed ? loc.fixed_offset : 0;
+            va.offset = loc.fixed_offset;
+            if (loc.kind == LocKind::Fixed) {
+                std::memcpy(fixed.data.data() + loc.fixed_offset, loc.value->c, 16);
+            }
             va.format = VertexFormat::R32G32B32A32_FLOAT;
             va.components = 4;
             va.conversion = Conversion::None;
         }
     }
+    finish();
 
     // ---- indices and topology ---------------------------------------------------------------------------------
     if (immediate) {
