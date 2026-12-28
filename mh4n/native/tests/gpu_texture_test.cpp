@@ -630,12 +630,14 @@ TEST_CASE("deferred textures release abandoned pixels and let a rare draw finish
     CHECK(last->rgba8.front() == 0x7b);
     CHECK(last->rgba8.back() == 255);
     REQUIRE(decoder->Start(key(512), src.data(), src.size()));
-    decoder->Sweep();  // retain completed requests for one sweep
+    gpu_capture::CaptureHost host;
+    TextureCache cache(host);
+    decoder->Sweep(cache);  // retain completed requests for one sweep
     CHECK_FALSE(decoder->Start(key(513), src.data(), src.size()));
-    decoder->Sweep();
+    decoder->Sweep(cache);
     // At most one of the first two jobs could have been unfinished at the first sweep.
     // An expired result must remain available, even if the request recurs much later.
-    decoder->Sweep();
+    decoder->Sweep(cache);
     bool expired = false;
     for (u32 i : {0u, 1u}) {
         CHECK_FALSE(decoder->Start(key(i), src.data(), src.size()));
@@ -649,6 +651,16 @@ TEST_CASE("deferred textures release abandoned pixels and let a rare draw finish
     }
     CHECK(expired);
     CHECK(decoder->Start(key(513), src.data(), src.size()));
+
+    // A synchronous fallback superseded these requests. At least one of the
+    // pair finished before the last job, so its slot must be reusable now.
+    for (u32 i : {2u, 3u}) {
+        CHECK_FALSE(decoder->Start(key(i), src.data(), src.size()));
+        REQUIRE(host.WriteBoth(key(i).paddr, src.data(), static_cast<u32>(src.size())));
+        REQUIRE(cache.Get(key(i)) != nullptr);
+    }
+    decoder->Sweep(cache);
+    CHECK((decoder->Start(key(2), src.data(), src.size()) || decoder->Start(key(3), src.data(), src.size())));
     // Destroy with work outstanding. The destructor must join the workers.
 }
 

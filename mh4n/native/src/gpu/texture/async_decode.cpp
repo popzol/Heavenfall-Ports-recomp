@@ -98,10 +98,20 @@ std::optional<AsyncDecoder::Result> AsyncDecoder::Take(const CacheKey& key, bool
     return result;
 }
 
-void AsyncDecoder::Sweep() {
+void AsyncDecoder::Sweep(const TextureCache& cache) {
     std::lock_guard lock(mutex_);
-    for (auto& [key, request] : jobs_) {
-        if (!request.result || request.result->rgba8.empty()) continue;
+    for (auto it = jobs_.begin(); it != jobs_.end();) {
+        const auto current = it++;
+        auto& [key, request] = *current;
+        if (!request.result) continue;
+        // A different face or mip may have forced synchronous decoding of this
+        // whole image while a worker was still busy. Cache hits bypass Take.
+        if (cache.Has(key)) {
+            reserved_bytes_ -= request.result->rgba8.size();
+            jobs_.erase(current);
+            continue;
+        }
+        if (request.result->rgba8.empty()) continue;
         if (request.unclaimed) {
             // A rare draw can miss every time if its previous request expires between appearances.
             // Keep the key in the bounded map so Take asks for a synchronous decode on its next use.
