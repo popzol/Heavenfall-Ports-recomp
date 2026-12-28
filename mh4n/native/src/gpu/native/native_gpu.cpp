@@ -7260,6 +7260,12 @@ private:
             const u64 pull_at = upload;  // (a pull draw's block, after its buffers)
             u32 quaternions_at = 0, indices_at = 0;  // words from the start of that block
             if (pull_draw) {
+                // Keep the old size limit. An oversized strip could otherwise fit by itself but leave
+                // no room for RecordFixupPasses to write the job and its workgroup tables.
+                const u64 full_block = PullBytes();
+                if (pull_at + full_block > kVertexRingBytes) {
+                    return drop("the vertex buffers do not fit the ring");
+                }
                 // A cached table also tells us how many corners survive degenerate triangles. Reserve only
                 // their indices and leave both cached arrays out of the ring. Keep EnsureRoom's upper bound
                 // for recording boundaries, including when a cache reset submitted the previous recording.
@@ -7272,7 +7278,7 @@ private:
                 }
                 indices_at = quaternions_at + 4 * static_cast<u32>(pull_high_ - pull_low_ + 1);
                 const u64 block = 4 * (u64{indices_at} + pull_corners_);
-                frame_.pull_saved_bytes += PullBytes() - block;
+                frame_.pull_saved_bytes += full_block - block;
                 upload += block;
             }
             rhi::Result<rhi::RingAllocation> upload_alloc = vertex_ring_->Map(upload, 16);
