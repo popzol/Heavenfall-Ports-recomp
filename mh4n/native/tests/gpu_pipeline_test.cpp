@@ -443,6 +443,28 @@ TEST_CASE("pipeline/the_workers_build_one_fallback_at_a_time") {
 
 // ---- the list ----------------------------------------------------------------------------------------------------------------
 
+TEST_CASE("pipeline/a_pending_pull_draw_queues_both_stages_and_skips_just_one_draw") {
+    FakeHost fake;
+    pipeline::CachingOptions options = NoFiles();
+    options.never_wait = true;
+    options.use_fallback = false;
+    auto provider = pipeline::MakeCachingProvider(fake.Host(), options);
+    const auto graphics = TranslatedKey(7, 1);
+    const auto fallback = SpecialisedKey(0).AsFallback();
+    native::PipelineKey pass;
+    pass.vertex.kind = native::VertexStageKind::QuaternionPass;
+    pass.vertex.program = 7;
+    CHECK(provider->Prepare(graphics, fallback, true) == native::PipelineReadiness::Pending);
+    pipeline::WaitIdle(*provider);
+    CHECK(Counter(*provider, "pipeline_skipped") == 1);
+    CHECK(fake.CountOf(graphics) == 1);
+    CHECK(fake.CountOf(pass) == 1);
+    CHECK(provider->Prepare(pass, fallback) == native::PipelineReadiness::Ready);
+    CHECK(provider->Prepare(TranslatedKey(8, 2), fallback) == native::PipelineReadiness::Pending);
+    pipeline::WaitIdle(*provider);
+    CHECK(fake.Count() == 3);
+}
+
 TEST_CASE("pipeline/a_quaternion_pass_keeps_its_source_even_when_no_graphics_key_survives") {
     TempDir dir;
     pipeline::CachingOptions options = NoFiles();

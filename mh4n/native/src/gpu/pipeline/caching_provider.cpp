@@ -267,7 +267,7 @@ public:
     CachingProvider& operator=(const CachingProvider&) = delete;
 
     rhi::Result<native::PipelineHandle> Lookup(const PipelineKey& key) override;
-    native::PipelineReadiness Prepare(const PipelineKey& key, const PipelineKey& fallback) override;
+    native::PipelineReadiness Prepare(const PipelineKey& key, const PipelineKey& fallback, bool pull) override;
     void ReportMiss(const PipelineKey& key, std::string_view reason) override;
     void Hurry(const PipelineKey& key) override;
     native::ProviderCounters Counters() const override;
@@ -746,7 +746,7 @@ rhi::Result<native::PipelineHandle> CachingProvider::Lookup(const PipelineKey& k
     return handle;
 }
 
-native::PipelineReadiness CachingProvider::Prepare(const PipelineKey& key, const PipelineKey& fallback) {
+native::PipelineReadiness CachingProvider::Prepare(const PipelineKey& key, const PipelineKey& fallback, bool pull) {
     std::unique_lock lock(mutex_);
     if (options_.force_ubershader) {
         return native::PipelineReadiness::Ready;  // Lookup answers with this key's fallback
@@ -776,6 +776,13 @@ native::PipelineReadiness CachingProvider::Prepare(const PipelineKey& key, const
     if (options_.background) {
         if (options_.never_wait && (!IsReady(fallback) || !FallbackAllowed())) {
             QueueUrgent(key);
+            // Both are needed for this draw. Start the compute job while the graphics pipeline builds.
+            if (pull) {
+                PipelineKey pass;
+                pass.vertex.kind = native::VertexStageKind::QuaternionPass;
+                pass.vertex.program = key.vertex.program;
+                if (!IsReady(pass)) QueueUrgent(pass);
+            }
             if (!IsReady(fallback)) {
                 QueueFallback(fallback);
             }
