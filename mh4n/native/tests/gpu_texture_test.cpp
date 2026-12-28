@@ -622,6 +622,34 @@ TEST_CASE("large textures from two callers keep their own rows and finish before
     CHECK(second);
 }
 
+TEST_CASE("legacy texture names use the exact bottom-up bytes across tile boundaries in all formats") {
+    constexpr u32 width = 24, height = 16;
+    Bytes actual;
+    for (u32 f = 0; f < kFormatCount; ++f) {
+        CAPTURE(f);
+        const auto format = static_cast<Format>(f);
+        Bytes src(EncodedBytes(format, width, height));
+        for (size_t i = 0; i < src.size(); ++i) src[i] = static_cast<u8>(i * 43 + i / 13);
+        Bytes expected;
+        for (u32 row = 0; row < height; ++row) {
+            const u32 y = height - 1 - row;
+            for (u32 x = 0; x < width; ++x) {
+                if (f <= static_cast<u32>(Format::RGBA4)) {
+                    const u32 bytes = f == 0 ? 4 : f == 1 ? 3 : 2;
+                    const u32 tile = (y / 8) * (width / 8) + x / 8;
+                    const u8* p = src.data() + (tile * 64 + kGrid[y % 8][x % 8]) * bytes;
+                    expected.insert(expected.end(), p, p + bytes);
+                } else {
+                    const auto p = LookupTexture(src.data(), x, y, width, format);
+                    expected.insert(expected.end(), {p.r, p.g, p.b, p.a});
+                }
+            }
+        }
+        REQUIRE(DecodeForHash(src.data(), src.size(), width, height, format, actual));
+        CHECK(actual == expected);
+    }
+}
+
 TEST_CASE("DecodeForHash: rows bottom-up, the five colour formats as they are, the rest as RGBA8") {
     // 8x16 RGB565: two tiles, one above the other in memory. Memory row y of the image (y 0-15)
     // comes out as row 15 - y, its texel x at the bytes of Morton index kGrid[y % 8][x].
