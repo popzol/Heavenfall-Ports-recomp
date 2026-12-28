@@ -5543,12 +5543,17 @@ private:
             for (u32 n = 1; n < levels; ++n) level_keys.push_back(MipLevelKey(key.faces[i], n));
         }
         if (texture_budget_us_ > 0 && (decoder_ || texture_spent_us_ >= texture_budget_us_)) {
-            // past the budget a texture never decoded before is decoded on AsyncDecoder's threads (mipmaps: its levels too)
-            for (size_t j = 0; j < faces.size() + level_keys.size(); ++j) {
-                const texture::CacheKey& k = j < faces.size() ? key.faces[j] : level_keys[j - faces.size()];
-                if (texture_cache_->Has(k)) {
-                    continue;
-                }
+            // Check every face and mip before starting more work. Otherwise two levels evicted
+            // between rare draws can keep deferring each other, even when both decodes succeed.
+            const size_t count = faces.size() + level_keys.size();
+            const auto key_at = [&](size_t j) -> const texture::CacheKey& {
+                return j < faces.size() ? key.faces[j] : level_keys[j - faces.size()];
+            };
+            size_t first_missing = count;
+            bool waiting = false, received = false;
+            for (size_t j = 0; j < count; ++j) {
+                const auto& k = key_at(j);
+                if (texture_cache_->Has(k)) continue;
                 if (!decoder_) {
                     if (TextureFrame() < decoder_retry_frame_) break;
                     decoder_ = texture::AsyncDecoder::TryCreate();
@@ -5559,28 +5564,33 @@ private:
                 }
                 bool pending;
                 if (auto done = decoder_->Take(k, pending)) {
-                    if (done->rgba8.empty()) {
-                        // Expired or failed. Resolve this key even when another level is still pending.
-                        const u64 before = texture_cache_->stats().work_ns;
-                        texture_cache_->Get(k);
-                        const u64 us = (texture_cache_->stats().work_ns - before) / 1000;
-                        texture_spent_us_ += us;
-                        frame_.decode_us += us;
-                    } else {
-                        texture_cache_->Insert(k, done->hash, std::move(done->rgba8));  // (else Get decodes it below)
+                    received = true;
+                    if (!texture_cache_->Insert(k, done->hash, std::move(done->rgba8))) {
+                        // Expired, stale or failed. Get resolves this entire image below.
+                        waiting = false;
+                        break;
                     }
                 } else if (pending) {
-                    texture_pending_ = true;
-                } else if (texture_spent_us_ >= texture_budget_us_) {
+                    waiting = true;
+                } else if (first_missing == count) {
+                    first_missing = j;
+                }
+            }
+            // Defer a new image once. On its return, fill any missing levels synchronously.
+            if (!waiting && !received && texture_spent_us_ >= texture_budget_us_) {
+                for (size_t j = first_missing; j < count; ++j) {
+                    const auto& k = key_at(j);
+                    if (j != first_missing && texture_cache_->Has(k)) continue;
                     const std::size_t bytes = texture::EncodedBytes(k.format, k.width, k.height);
                     if (const u8* memory = host_.PhysicalPointer(k.paddr, static_cast<u32>(bytes));
                         memory != nullptr && decoder_->Start(k, memory, bytes)) {
                         ++frame_.texture_deferred;
-                        texture_pending_ = true;
+                        waiting = true;
                     }
                 }
             }
-            if (texture_pending_) {
+            if (waiting) {
+                texture_pending_ = true;
                 return nullptr;  // (the draw is left out: DrawImpl)
             }
         }
