@@ -79,11 +79,11 @@ void load_locked() {
     if (!g_loaded) read_locked();
 }
 
-const Line* find_locked(const char* section, const char* key) {
-    const Line* found = nullptr;  // (the last one, as an INI reader takes it)
-    for (const Line& l : g_lines)
-        if (!l.key.empty() && same(l.section, section) && same(l.key, key)) found = &l;
-    return found;
+Line* find_locked(const char* section, const char* key) {
+    // Both reading and editing use the last definition, even when its value is empty.
+    for (auto it = g_lines.rbegin(); it != g_lines.rend(); ++it)
+        if (!it->key.empty() && same(it->key, key) && same(it->section, section)) return &*it;
+    return nullptr;
 }
 
 }  // namespace
@@ -217,12 +217,11 @@ bool app_setting_bool(const char* section, const char* key, bool fallback) {
 void app_setting_set(const char* section, const char* key, const std::string& value) {
     std::lock_guard lock(g_mutex);
     load_locked();
-    for (auto it = g_lines.rbegin(); it != g_lines.rend(); ++it)
-        if (!it->key.empty() && same(it->section, section) && same(it->key, key)) {
-            it->value = value;
-            it->text = it->key + " = " + value;
-            return;
-        }
+    if (Line* line = find_locked(section, key)) {
+        line->value = value;
+        line->text = line->key + " = " + value;
+        return;
+    }
     Line l;
     l.section = section, l.key = key, l.value = value, l.text = std::string(key) + " = " + value;
     // at the end of its section (before the blank lines that close it), else a new section at the file's end
