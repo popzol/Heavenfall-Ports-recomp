@@ -4,10 +4,12 @@
 // with its own picture of the mod's page losing it to the recut, and the half size (MH4N_HD_SCALE=half) cutting the cells
 // in the wrong place. No real pack or game file is read.
 #include <array>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -147,8 +149,31 @@ TEST_CASE("Heavenfall B434: a pack with only the update's page draws the mod's p
         CHECK(rgba[3] == 255);
     }
 
-    // a pack with its own picture of the mod's page: drawn as it is, not recut
     SetEnv("MH4N_HD_SCALE", nullptr);
+    // Close once with a request still queued or decoding, then reopen the same pack.
+    // The second request must still get the recut pixels after upload space becomes available.
+    for (bool close_early : {true, false}) {
+        native::HdTextures async;
+        async.Load(dir.string());
+        const auto* request = async.Find(2, mod.data.data(), mod.data.size(), kW, kH, texture::Format::RGBA8);
+        REQUIRE(request != nullptr);
+        std::vector<u8> pixels;
+        using Take = native::HdTextures::Take;
+        REQUIRE(async.TakePixels(*request, pixels, false) == Take::Pending);
+        CHECK(pixels.empty());
+        if (close_early) continue;
+        auto result = async.TakePixels(*request, pixels);
+        for (int i = 0; result == Take::Pending && i < 1000; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            result = async.TakePixels(*request, pixels);
+        }
+        REQUIRE(result == Take::Ready);
+        std::vector<u8> reference;
+        REQUIRE(async.Pixels(*request, reference));
+        CHECK(pixels == reference);
+    }
+
+    // a pack with its own picture of the mod's page: drawn as it is, not recut
     WritePicture(pack, mod, 2, 9);
     native::HdTextures hd;
     hd.Load(dir.string(), /*sync=*/true);

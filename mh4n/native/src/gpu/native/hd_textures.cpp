@@ -183,7 +183,9 @@ struct HdTextures::Loader {
     u64 ready_peak = 0;  // the most pixels that waited at once
     double decode_ms = 0.0;
 
-    Loader() {
+    // The owner must already be able to join the first worker if starting the second one fails.
+    void Start() {
+        threads.reserve(2);
         for (int i = 0; i < 2; ++i) {
             threads.emplace_back([this] {
                 SetHostThreadName("mh4n-hdtex");
@@ -251,10 +253,13 @@ struct HdTextures::Loader {
 
 HdTextures::HdTextures() = default;
 HdTextures::~HdTextures() {
-    if (replaced_ > 0) {
+    if (!replaced_) return;
+    try {
         MH4N_LOG(Info, kLog, "HD textures: {} drawn from the packs in this run{}{}", replaced_, LoaderStats(),
                  ktx2_bc7_ + ktx2_rgba8_ ? fmt::format("; KTX2 files: {} as BC7, {} as RGBA8", ktx2_bc7_, ktx2_rgba8_)
                                          : std::string());
+    } catch (const std::bad_alloc&) {
+        // The optional summary must not prevent the workers from shutting down.
     }
 }
 
@@ -293,8 +298,19 @@ bool HdTextures::Sized(File& f, u32 game_width, u32 game_height) {
 }
 
 HdTextures::Take HdTextures::TakePixels(const Replacement& r, std::vector<u8>& rgba, bool may_take) {
-    if (sync_) return !may_take ? Take::Pending : Pixels(r, rgba) ? Take::Ready : Take::Failed;
-    if (!loader_) loader_ = std::make_unique<Loader>();
+    if (!sync_ && !loader_) {
+        try {
+            loader_ = std::make_unique<Loader>();
+            loader_->Start();
+        } catch (const std::bad_alloc&) {
+            if (!loader_) return Take::Pending;
+        } catch (const std::system_error&) {
+            if (!loader_) return Take::Pending;
+        }
+    }
+    // Keep a single worker if that is all the host permits. Without any workers, the
+    // renderer can still read the file once it has room in this picture's upload budget.
+    if (sync_ || loader_->threads.empty()) return !may_take ? Take::Pending : Pixels(r, rgba) ? Take::Ready : Take::Failed;
     Loader& l = *loader_;
     std::lock_guard lock(l.mutex);
     if (const auto it = l.ready.find(r.file); it != l.ready.end()) {
@@ -314,14 +330,21 @@ HdTextures::Take HdTextures::TakePixels(const Replacement& r, std::vector<u8>& r
         return Take::Ready;
     }
     const auto now = Loader::Clock::now();
-    const auto [w, asked] = l.wanted.try_emplace(r.file, now);
-    w->second = now;
-    if (asked) {
+    if (const auto w = l.wanted.find(r.file); w != l.wanted.end()) {
+        w->second = now;
+        return Take::Pending;
+    }
+    try {
+        l.wanted.emplace(r.file, now);
         const File& f = files_[r.file];
         l.queue.push_back(Loader::Job{r.file, f.path, f.flip, f.half, f.ktx2, f.format, f.file_width, f.file_height,
                                       f.recut ? &*recut_ : nullptr});
-        l.cv.notify_one();
+    } catch (const std::bad_alloc&) {
+        // A later draw must be able to ask again if the queue or the path copy needed more memory.
+        l.wanted.erase(r.file);
+        return Take::Pending;
     }
+    l.cv.notify_one();
     return Take::Pending;
 }
 
@@ -343,6 +366,7 @@ void HdTextures::Tick() {
     if (!loader_) return;
     Loader& l = *loader_;
     std::lock_guard lock(l.mutex);
+    if (l.ready.empty()) return;
     const auto now = Loader::Clock::now();
     bool freed = false;
     for (auto it = l.ready.begin(); it != l.ready.end();) {
