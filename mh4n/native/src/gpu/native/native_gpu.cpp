@@ -1822,6 +1822,7 @@ public:
         add("fixup_draws", frame_.fixup_draws);
         add("pull_draws", frame_.pull_draws);
         add("pull_vertices", frame_.pull_vertices);
+        add("pull_saved_kb", frame_.pull_saved_bytes / 1024);
         add("touch_skipped", frame_.touch_skipped);
         add("cpu_flushes", frame_.cpu_flushes);
         add("cpu_flush_kb", frame_.cpu_flush_bytes >> 10);
@@ -1999,6 +2000,7 @@ private:
         u64 tile_draws = 0;          // ... drawn in one pass instead of copied (DrawTiles, gpu4)
         u64 fixup_draws = 0;  // draws with the lighting fix-up's geometry stage
         u64 pull_draws = 0, pull_vertices = 0;  // ... with it in the vertex stage, and their vertices
+        u64 pull_saved_bytes = 0;  // ring space left out when the triangle table is in the vertex cache
         u64 cpu_flushes = 0, cpu_flush_bytes = 0;  // the CPU's flushes (FlushRegion) and their bytes
         // the vertex cache (VcLookup): buffers bound where an earlier copy is, and their bytes; buffers copied into it, and
         // their bytes; copies let go because their memory was written; the times it was emptied
@@ -7256,8 +7258,22 @@ private:
                 upload += part(b.Bytes());
             }
             const u64 pull_at = upload;  // (a pull draw's block, after its buffers)
+            u32 quaternions_at = 0, indices_at = 0;  // words from the start of that block
             if (pull_draw) {
-                upload += PullBytes();
+                // A cached table also tells us how many corners survive degenerate triangles. Reserve only
+                // their indices and leave both cached arrays out of the ring. Keep EnsureRoom's upper bound
+                // for recording boundaries, including when a cache reset submitted the previous recording.
+                pull_cached_list_word_ = pull_cached_table_word_ = 0;
+                quaternions_at = shader::kPullHeaderWords;
+                if (vcache && PlCacheable(loaded)) {
+                    pull_corners_ = 3 * PlLookup(loaded, part(4 * (u64{pull_list_words_} + pull_table_words_)));
+                } else {
+                    quaternions_at += pull_list_words_ + pull_table_words_;
+                }
+                indices_at = quaternions_at + 4 * static_cast<u32>(pull_high_ - pull_low_ + 1);
+                const u64 block = 4 * (u64{indices_at} + pull_corners_);
+                frame_.pull_saved_bytes += PullBytes() - block;
+                upload += block;
             }
             rhi::Result<rhi::RingAllocation> upload_alloc = vertex_ring_->Map(upload, 16);
             if (!upload_alloc.ok()) {
@@ -7285,17 +7301,11 @@ private:
                 // without a flip, the first one the largest the flip pass can write: the flip pass overwrites them all, but
                 // a driver that finds an indexed draw's range by reading its indices when the draw is recorded (Mali's)
                 // then finds the right one, not that of whatever the ring held there before.
-                const u32 vertices = static_cast<u32>(pull_high_ - pull_low_ + 1);
                 u32* words = reinterpret_cast<u32*>(upload_alloc->data.data() + pull_at);
                 for (u32 b = 0; b < shader::kPullHeaderWords; ++b) {
                     words[b] = b < vertex_buffers.size() ? static_cast<u32>(vertex_buffers[b].offset) : 0u;
                 }
-                // (the list and its triangle table in the vertex cache's room when the cache takes it, PlLookup: the
-                // words the draw's block has for them are then not used)
-                pull_cached_list_word_ = pull_cached_table_word_ = 0;
-                if (vcache && PlCacheable(loaded)) {
-                    pull_corners_ = 3 * PlLookup(loaded, part(4 * (u64{pull_list_words_} + pull_table_words_)));
-                } else {
+                if (pull_cached_list_word_ == 0) {
                     WritePullList(loaded, reinterpret_cast<u8*>(words + shader::kPullHeaderWords));
                     pull_corners_ = 3 * WritePullTriangles(loaded, words + shader::kPullHeaderWords + pull_list_words_);
                 }
@@ -7303,7 +7313,7 @@ private:
                     // Mali's driver finds an indexed draw's range by reading its indices when the draw is recorded: zeros
                     // and, first, the largest the flip pass can write give it the right one (the vertices are numbered
                     // from the draw's first), not that of whatever the ring held there before
-                    u32* indices = words + shader::kPullHeaderWords + pull_list_words_ + pull_table_words_ + 4 * vertices;
+                    u32* indices = words + indices_at;
                     std::memset(indices, 0, 4 * u64{pull_corners_});
                     indices[0] = static_cast<u32>(pull_high_) * 2 + 1;
                 }
@@ -7327,8 +7337,8 @@ private:
                 const u32 header_word = static_cast<u32>((upload_alloc->offset + pull_at) / 4);
                 const u32 list_word = header_word + shader::kPullHeaderWords;
                 const u32 table_word = list_word + pull_list_words_;
-                const u32 quaternions_word = table_word + pull_table_words_;
-                const u32 indices_word = quaternions_word + 4 * vertices;
+                const u32 quaternions_word = header_word + quaternions_at;
+                const u32 indices_word = header_word + indices_at;
                 pull_job_ = PullJob{quaternion_pipeline_, 0, header_word, static_cast<u32>(pull_low_), vertices, quaternions_word,
                                     list_word, corners, indices_word};
                 pull_job_.list_form = pull_list_form_;
