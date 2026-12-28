@@ -317,7 +317,7 @@ void ui_update(int width, int height, const UiScreens& screens, bool controller)
     in.cam_yaw = g_input.cam_yaw, in.cam_pitch = g_input.cam_pitch;
     town_watch();
     if ((!g_settings_open || settings_panel_chat_floating()) && !town_busy() && !weapon_tree_is_open() && !settings_panel_thanks_open())
-        touch_frame(width, height, screens, controller, in);
+        touch_frame(width, height, screens, controller, in, false);
     game_keyboard_frame(width, height, g_settings_open);
     settings_panel(&g_settings_open);
     g_input = in;
