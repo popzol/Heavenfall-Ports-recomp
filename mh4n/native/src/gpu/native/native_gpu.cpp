@@ -7269,8 +7269,9 @@ private:
             const bool upload_indices = loaded.index_type != vertex::IndexType::None && !pull_draw;
             const auto part = [](u64 size) { return (std::max<u64>(size, 16) + 15) & ~u64{15}; };
             u64 upload = upload_indices ? part(loaded.index_data.size()) : 0;
-            std::array<u64, 16> reused_at;  // (a buffer's copy in the vertex cache, VcLookup; ~0 none)
-            reused_at.fill(~u64{0});
+            // VcLookup supplies cached offsets. For a pull draw, fill the rest here too for the shader's header.
+            std::array<u64, shader::kPullHeaderWords> buffer_offsets;
+            buffer_offsets.fill(~u64{0});
             bool vcache = vcache_bytes_ != 0 && !AbOffFor("vcache");
             if (vcache) {
                 // (room for every buffer of the draw the cache may take, before any is looked up: a reset submits the
@@ -7288,8 +7289,8 @@ private:
             }
             for (size_t i = 0; i < loaded.buffers.size(); ++i) {
                 const vertex::VertexBuffer& b = loaded.buffers[i];
-                if (vcache && i < 16 && b.source != nullptr && b.Bytes() >= kVertexCacheMin) {
-                    reused_at[i] = VcLookup(b, part(b.Bytes()));
+                if (vcache && i < buffer_offsets.size() && b.source != nullptr && b.Bytes() >= kVertexCacheMin) {
+                    buffer_offsets[i] = VcLookup(b, part(b.Bytes()));
                     continue;
                 }
                 upload += part(b.Bytes());
@@ -7325,13 +7326,16 @@ private:
             u64 at = 0;
             for (size_t i = 0; i < loaded.buffers.size(); ++i) {
                 const vertex::VertexBuffer& b = loaded.buffers[i];
-                if (i < 16 && reused_at[i] != ~u64{0}) {
-                    vertex_buffers.push_back(rhi::VertexBufferBinding{vertex_ring_->GetBuffer().get(), reused_at[i]});
-                    continue;
+                u64 offset = i < buffer_offsets.size() ? buffer_offsets[i] : ~u64{0};
+                if (offset == ~u64{0}) {
+                    b.CopyTo(upload_alloc->data.data() + at);  // from guest memory
+                    offset = upload_alloc->offset + at;
+                    at += part(b.Bytes());
+                    if (pull_draw) buffer_offsets[i] = offset;  // PullRange checked every binding fits the header
                 }
-                b.CopyTo(upload_alloc->data.data() + at);  // from guest memory
-                vertex_buffers.push_back(rhi::VertexBufferBinding{vertex_ring_->GetBuffer().get(), upload_alloc->offset + at});
-                at += part(b.Bytes());
+                if (!pull_draw) {
+                    vertex_buffers.push_back(rhi::VertexBufferBinding{vertex_ring_->GetBuffer().get(), offset});
+                }
             }
             if (upload_indices) {
                 std::memcpy(upload_alloc->data.data() + at, loaded.index_data.data(), loaded.index_data.size());
@@ -7346,7 +7350,7 @@ private:
                 // then finds the right one, not that of whatever the ring held there before.
                 u32* words = reinterpret_cast<u32*>(upload_alloc->data.data() + pull_at);
                 for (u32 b = 0; b < shader::kPullHeaderWords; ++b) {
-                    words[b] = b < vertex_buffers.size() ? static_cast<u32>(vertex_buffers[b].offset) : 0u;
+                    words[b] = b < loaded.buffers.size() ? static_cast<u32>(buffer_offsets[b]) : 0u;
                 }
                 if (pull_cached_list_word_ == 0) {
                     WritePullList(loaded, reinterpret_cast<u8*>(words + shader::kPullHeaderWords));
@@ -7392,7 +7396,6 @@ private:
                     pull_job_.table_word = pull_cached_table_word_;
                 }
                 desc.first_instance = header_word;
-                vertex_buffers.clear();
                 index_buffer = vertex_ring_->GetBuffer().get();
                 index_offset = u64{indices_word} * 4;
                 index_type = rhi::IndexType::U32;
