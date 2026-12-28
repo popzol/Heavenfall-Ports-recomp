@@ -322,6 +322,7 @@ struct ScaledNullGpu final : gpu::Gpu, gpu::ScaledScreens {
     u64 sequence = 1;
     u64 other_sequence = 0;
     u64 completed = ~u64{0};
+    u64 copy_started = 0;
     int reads = 0;
     int waits = 0;
 
@@ -345,6 +346,7 @@ struct ScaledNullGpu final : gpu::Gpu, gpu::ScaledScreens {
             ++waits;
             completed = picture;
         }
+        copy_started = pacing::NowNs();
         ++reads;
         const u32 bpp = format == 0 ? 4 : format == 1 ? 3 : 2;
         // (the size scaled_screens.h gives: rows across at y, a row's pixels down at x)
@@ -427,6 +429,19 @@ TEST_CASE("display_mem: a pending screen skips older pictures and waits on the e
         CHECK((*f.Top().pixels)[0] == 5);
         CHECK(f.gpu->reads == 4);
     }
+}
+
+TEST_CASE("display_mem: a read that spans a display period does not suppress the next picture") {
+    ScaledFixture f;
+    f.Top();
+    // Choose a period already covered since the mock started copying. No sleep
+    // or scheduling deadline is needed for the second VBlank to be eligible.
+    const u64 period = pacing::NowNs() - f.gpu->copy_started;
+    REQUIRE(period > 0);
+    pacing::g_display_period_ns.store(period);
+    f.gpu->sequence = 2;
+    CHECK((*f.Top().pixels)[0] == 2);
+    CHECK(f.gpu->reads == 2);
 }
 
 TEST_CASE("display_mem: a new picture read back waits for the display's next vsync, and reuses a buffer nobody holds") {

@@ -539,8 +539,13 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildScaledScreen(u32 screen)
         if (known != 0 && known == last.sequence) {
             return last.image;
         }
+    }
+    // Space successful reads by their start times. Counting from completion adds the GPU wait and RGBA
+    // copy to the throttle. At 60 Hz a 2.2 ms read would suppress the next on-time frame (B1049).
+    const u64 read_start_ns = pacing::NowNs();
+    if (last_fits) {
         const u64 period = pacing::g_display_period_ns.load(std::memory_order_relaxed);
-        if (period != 0 && pacing::NowNs() - last.read_ns < period - period / 8) {
+        if (period != 0 && read_start_ns - last.read_ns < period - period / 8) {
             return last.image;
         }
     }
@@ -577,7 +582,7 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildScaledScreen(u32 screen)
     last.image = result;
     last.sequence = sequence;
     last.made = next_sequence_;
-    last.read_ns = pacing::NowNs();
+    last.read_ns = read_start_ns;
     return result;
 }
 
