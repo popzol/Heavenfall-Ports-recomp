@@ -8375,7 +8375,8 @@ private:
         // given the handle (DrawDesc::ready). MH4N_READY_KEYS=0: as before.
         ready_handle_ = nullptr;
         PipelineReadiness readiness = PipelineReadiness::Ready;
-        const bool memo = ReadyKeysOn();
+        // A forced fallback cannot fill a ready slot. Let the composer look it up and count it once.
+        const bool memo = !options_.force_ubershader && ReadyKeysOn();
         const u64 sig = memo ? own.HashWith(FragmentKeyHash(key, ready_frag_serial_)) : 0;
         const size_t slot_index = memo ? (sig ^ (sig >> 29)) & (kReadyKeys - 1) : 0;
         ReadyKey* slot = memo ? &ready_keys_[slot_index] : nullptr;

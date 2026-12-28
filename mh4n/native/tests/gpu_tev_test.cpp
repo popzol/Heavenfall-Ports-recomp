@@ -1031,10 +1031,9 @@ TEST_CASE("alpha_test/Never_discards_every_fragment_before_anything_else_runs") 
     CHECK_MESSAGE(AllNear(uber_rig.Render({spec}), {10, 20, 30, 40}, 0, &why), why);
 }
 
-// N2-10 implemented fog and gas: a gas draw is no longer Azahar's transparent black. With the gas region of the block left at zero
-// (this rig writes none) the shading pass finds the density of the cleared target (blue 30, alpha 40) at or above ACCMAX 0, so t = 1,
-// and the all-zero table gives black; the alpha is the TEV's. docs/research/gas.md and gpu_fog_test have the gas cases.
-TEST_CASE("gas/an_unconfigured_gas_draw_is_black_with_the_tev_alpha") {
+// With ACCMAX and the gas table left at zero the shading pass gives black. S6 writes alpha 0 even
+// when the TEV alpha is 255 (fog.cpp and gpu_fog_test).
+TEST_CASE("gas/an_unconfigured_gas_draw_is_black_with_zero_alpha") {
     auto backend = test::RequireBackend();
     if (!backend) return;
     Rig spec_rig(backend, false), uber_rig(backend, true);
@@ -1046,8 +1045,8 @@ TEST_CASE("gas/an_unconfigured_gas_draw_is_black_with_the_tev_alpha") {
     spec.key.texture.tev_stages[0] = s.Raw();
     spec.tri = FullTriangle({100, 100, 100, 255});
     std::string why;
-    CHECK_MESSAGE(AllNear(spec_rig.Render({spec}), {0, 0, 0, 255}, 0, &why), why);
-    CHECK_MESSAGE(AllNear(uber_rig.Render({spec}), {0, 0, 0, 255}, 0, &why), why);
+    CHECK_MESSAGE(AllNear(spec_rig.Render({spec}), {0, 0, 0, 0}, 0, &why), why);
+    CHECK_MESSAGE(AllNear(uber_rig.Render({spec}), {0, 0, 0, 0}, 0, &why), why);
 }
 
 TEST_CASE("stubs/a_draw_that_needs_a_stubbed_feature_is_reported_by_name") {
@@ -1816,11 +1815,26 @@ std::vector<u8> FloatBytes(const std::vector<std::array<float, 4>>& vectors) {
     return bytes;
 }
 
+native::NativeOptions DrawOptions() {
+    // These draws must supply pixels even on the first frame with a cold pipeline.
+    native::NativeOptions options;
+    options.options = ParseOptions("runner", {"--pipeline-wait"});
+    return options;
+}
+
+u64 CounterValue(const std::vector<mh4n::gpu::Counter>& counters, const std::string& name) {
+    for (const mh4n::gpu::Counter& c : counters) {
+        if (c.name == name) return c.value;
+    }
+    FAIL("no counter " << name);
+    return 0;
+}
+
 struct Sim {
     mh4n::gpu_capture::CaptureHost host;
     std::unique_ptr<native::NativeGpu> gpu;
 
-    explicit Sim(native::NativeOptions options = {}) : gpu(native::MakeNativeGpu(host, options)) {}
+    explicit Sim(native::NativeOptions options = DrawOptions()) : gpu(native::MakeNativeGpu(host, options)) {}
 
     void Write(u32 paddr, const std::vector<u8>& bytes) {
         REQUIRE(host.WriteBoth(paddr, bytes.data(), static_cast<u32>(bytes.size())));
@@ -1845,11 +1859,7 @@ struct Sim {
         return rgba;
     }
     u64 Counter(const std::string& name) {
-        for (const mh4n::gpu::Counter& c : gpu->PeekCounters()) {
-            if (c.name == name) return c.value;
-        }
-        FAIL("no counter " << name);
-        return 0;
+        return CounterValue(gpu->PeekCounters(), name);
     }
 };
 
@@ -1891,15 +1901,14 @@ TEST_CASE("native/a_geometry_shader_draw_is_drawn_by_the_cpu_path_with_the_expec
     CHECK(sim.Counter("cpu_path_unhandled") == 0);
     CHECK(sim.Counter("native_draws") == 1);
     CHECK(sim.Counter("native_draws_dropped") == 0);
-    CHECK(sim.Counter("pipeline_sync_builds") >= 1);  // the default provider builds on a miss
+    // TakeFrameCounters collects the provider and composer counters at frame end.
+    CHECK(CounterValue(sim.gpu->TakeFrameCounters(), "pipeline_sync_builds") >= 1);
 }
 
 TEST_CASE("native/trivial_draws_reuse_vertex_data_without_relabelling_the_uploaded_pica_uniforms") {
     if (!test::RequireBackend()) return;
     using namespace pi;
-    native::NativeOptions options;
-    options.options = ParseOptions("runner", {"--pipeline-wait"});
-    Sim sim(options);
+    Sim sim;
     CmdList l;
     l.Write(kRegUseGs, 2u);
     FramebufferRegisters(l);
@@ -1945,7 +1954,7 @@ TEST_CASE("native/an_accelerated_draw_takes_the_translated_vertex_stage_and_matc
 
 TEST_CASE("native/force_ubershader_gives_the_same_pixels_and_counts_the_fallback") {
     if (!test::RequireBackend()) return;
-    native::NativeOptions forced;
+    native::NativeOptions forced = DrawOptions();
     forced.force_ubershader = true;
     Sim normal, uber(forced);
     for (Sim* sim : {&normal, &uber}) {
@@ -1962,10 +1971,12 @@ TEST_CASE("native/force_ubershader_gives_the_same_pixels_and_counts_the_fallback
     std::string why;
     CHECK_MESSAGE(UniformColour(a, {200, 100, 50, 255}, &why), why);
     CHECK(a == b);
-    CHECK(normal.Counter("pipeline_forced_uber") == 0);
-    CHECK(normal.Counter("fallback_draws") == 0);
-    CHECK(uber.Counter("pipeline_forced_uber") == 1);
-    CHECK(uber.Counter("fallback_draws") == 1);
+    const auto normal_frame = normal.gpu->TakeFrameCounters();
+    const auto uber_frame = uber.gpu->TakeFrameCounters();
+    CHECK(CounterValue(normal_frame, "pipeline_forced_uber") == 0);
+    CHECK(CounterValue(normal_frame, "fallback_draws") == 0);
+    CHECK(CounterValue(uber_frame, "pipeline_forced_uber") == 1);
+    CHECK(CounterValue(uber_frame, "fallback_draws") == 1);
 }
 
 TEST_CASE("native/a_draw_that_needs_a_stubbed_feature_is_counted") {
@@ -2053,12 +2064,7 @@ TEST_CASE("native/the_frame_counters_and_the_gpu_time_are_reported_per_frame_and
     sim.Submit(l);
     sim.gpu->WriteBackColorBuffers();
     const std::vector<mh4n::gpu::Counter> counters = sim.gpu->TakeFrameCounters();
-    auto value = [&](const std::string& name) -> long {
-        for (const mh4n::gpu::Counter& c : counters) {
-            if (c.name == name) return static_cast<long>(c.value);
-        }
-        return -1;
-    };
+    auto value = [&](const std::string& name) { return CounterValue(counters, name); };
     CHECK(value("native_draws") == 2);
     CHECK(value("pipeline_sync_builds") == 1);  // the second draw finds the pipeline the first one built
     CHECK(value("cpu_path_draws") == 0);
@@ -2066,8 +2072,11 @@ TEST_CASE("native/the_frame_counters_and_the_gpu_time_are_reported_per_frame_and
     CHECK(value("stubbed:fixup") == 0);
     CHECK(value("stubbed:lighting") == 0);
     CHECK(value("stubbed:gas") == 0);
-    // reading resets them
-    for (const mh4n::gpu::Counter& c : sim.gpu->TakeFrameCounters()) CHECK_MESSAGE(c.value == 0, c.name);
+    // VMA reports live memory. Reading a frame resets event counts and leaves allocations intact.
+    for (const mh4n::gpu::Counter& c : sim.gpu->TakeFrameCounters()) {
+        const bool memory = c.name == "vma_blocks_mb" || c.name == "vma_allocations_mb" || c.name == "vma_allocations";
+        CHECK_MESSAGE(c.value == (memory ? value(c.name) : 0), c.name);
+    }
     // the GPU time of the frame: present once, then none until the next frame draws
     const std::optional<u64> time = sim.gpu->TakeFrameGpuTimeNs();
     CHECK(time.has_value());
