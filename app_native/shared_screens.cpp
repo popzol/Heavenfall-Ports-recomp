@@ -32,6 +32,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -1150,16 +1151,25 @@ bool Show(SharedScreenView& view, const std::shared_ptr<const SharedPicture>& pi
 
 void shared_screens_show_pixels(SharedScreenView& view, const std::shared_ptr<const std::vector<std::uint8_t>>& pixels,
                                 int width, int height) {
-    if (pixels == nullptr || pixels == view.uploaded) return;
-    if (view.cpu_texture == nullptr || view.cpu_width != width || view.cpu_height != height) {
+    if (pixels == nullptr || pixels == view.uploaded || g_renderer == nullptr || width <= 0 || height <= 0) return;
+    if (width > std::numeric_limits<int>::max() / 4 || pixels->size() / height < static_cast<size_t>(width) * 4) return;
+    // Keep the selected texture and its pending replacements until the upload succeeds.
+    SDL_Texture* texture = view.cpu_texture;
+    if (texture == nullptr || view.cpu_width != width || view.cpu_height != height) {
+        texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, width, height);
+        if (texture == nullptr) return;
+        SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
+    }
+    if (!SDL_UpdateTexture(texture, nullptr, pixels->data(), width * 4)) {
+        if (texture != view.cpu_texture) SDL_DestroyTexture(texture);
+        return;
+    }
+    if (texture != view.cpu_texture) {
         if (view.cpu_texture != nullptr) SDL_DestroyTexture(view.cpu_texture);
-        view.cpu_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, width, height);
-        if (view.cpu_texture == nullptr) return;
-        SDL_SetTextureScaleMode(view.cpu_texture, SDL_SCALEMODE_LINEAR);
+        view.cpu_texture = texture;
         view.cpu_width = width;
         view.cpu_height = height;
     }
-    SDL_UpdateTexture(view.cpu_texture, nullptr, pixels->data(), width * 4);
     ClosePending(view);
     view.uploaded = pixels;
     view.texture = view.cpu_texture;

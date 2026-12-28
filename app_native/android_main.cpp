@@ -1533,7 +1533,7 @@ int main(int argc, char* argv[]) {
                     if (p.shared != view.picture && shared_screens_show(view, p.shared, p.region)) new_picture = true;
                 } else if (p.pixels != nullptr && p.pixels != view.uploaded) {
                     shared_screens_show_pixels(view, p.pixels, static_cast<int>(p.w), static_cast<int>(p.h));
-                    new_picture = true;
+                    if (view.uploaded == p.pixels) new_picture = true;
                 }
             };
             {
