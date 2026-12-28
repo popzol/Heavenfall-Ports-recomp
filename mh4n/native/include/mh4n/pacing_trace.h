@@ -28,7 +28,7 @@ enum Kind : std::uint32_t {
     kVBlank = 4,          // the emulated VBlank (value: its count)
     kSwapApplied = 5,     // that VBlank latched a new top-screen buffer the game had handed over
     kPublish = 6,         // the renderer thread published the screens to the window (value: the game frame)
-    kAppPicture = 7,      // the app took a new top-screen picture (value: the game frame)
+    kAppPicture = 7,      // top-screen selection or CPU upload (value: latest game frame published to the app)
     kAppPresentIn = 8,    // the app's SDL_RenderPresent starts
     kAppPresentOut = 9,   // ... and returns
     kVsync = 10,          // the display's vsync (Choreographer's frame time; value: the period in us)
@@ -89,6 +89,7 @@ enum Kind : std::uint32_t {
     kGuestIdle = 61,      // the scheduler's thread has no guest thread to run and waits (value: 1 in, 0 out)
     kGuestSleep = 62,     // a guest thread called SleepThread (value: the time asked for, us)
     kGuestSleepFrom = 63, // ... from this guest address (its return address, lr)
+    kAppTopTransfer = 64, // PC selected scaled transfer (low 32 bits; 0 if unknown)
 };
 
 struct Entry {

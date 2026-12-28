@@ -536,7 +536,7 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildScaledScreen(u32 screen)
     // thread, and the game behind it, to a few frames a second)
     if (last_fits) {
         const u64 known = scaled_->ScaledScreenSequence(address, format, stride, rows);
-        if (known != 0 && known == last.sequence) {
+        if (known != 0 && known == last.image->cpu_transfer) {
             return last.image;
         }
     }
@@ -564,9 +564,9 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildScaledScreen(u32 screen)
         // Skip a whole readback we would discard. A known sequence does not imply readiness, and an equal
         // picture can still pick up the display's extra pixel from guest memory.
         const u64 known = has_other && last_fits ? scaled_->ScaledScreenSequence(other, format, stride, rows) : 0;
-        if (has_other && (known == 0 || known >= last.sequence) &&
+        if (has_other && (!last_fits || known == 0 || known >= last.image->cpu_transfer) &&
             scaled_->ReadScaledScreen(other, format, stride, rows, *pixels, /*wait=*/false, &sequence) == Read::Ready &&
-            (!last_fits || sequence >= last.sequence)) {
+            (!last_fits || sequence >= last.image->cpu_transfer)) {
             read = Read::Ready;
         } else if (last_fits && next_sequence_ - last.made < kMaxRepeats) {
             return last.image;
@@ -579,8 +579,8 @@ std::optional<present::ScreenImage> DisplayMemGpu::BuildScaledScreen(u32 screen)
     }
     result.pixels = std::move(pixels);
     result.region = {0, 0, result.width, result.height};
+    result.cpu_transfer = sequence;
     last.image = result;
-    last.sequence = sequence;
     last.made = next_sequence_;
     last.read_ns = read_start_ns;
     return result;

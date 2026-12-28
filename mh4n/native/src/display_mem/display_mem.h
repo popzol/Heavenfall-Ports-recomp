@@ -135,7 +135,6 @@ private:
     static constexpr std::size_t kSparePixels = 4;  // a screen's read buffers kept (SparePixels)
     struct LastScaled {
         std::optional<present::ScreenImage> image;
-        u64 sequence = 0;
         u64 made = 0;
         u64 read_ns = 0;  // start of the last successful read (pacing::NowNs)
         std::vector<std::shared_ptr<std::vector<u8>>> spares;

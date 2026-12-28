@@ -575,6 +575,10 @@ public:
     u32 BufferHeight() const override { return height_; }
     const present::TargetLayout* Target() const override { return layout_ ? &*layout_ : nullptr; }
     std::shared_ptr<const present::SharedPicture> Reference() const override { return reference_; }
+    u64 TransferSequence() const override {
+        // A direct target's release fence can belong to a later submission.
+        return layout_ ? 0 : ready_->load(std::memory_order_acquire);
+    }
     bool Ready() const override {
         const u64 ready = ready_->load(std::memory_order_acquire);
         const std::shared_ptr<rhi::Backend> backend = backend_.lock();

@@ -146,6 +146,8 @@ public:
     virtual u64 BufferId() const = 0;
     virtual u32 BufferWidth() const = 0;
     virtual u32 BufferHeight() const = 0;
+    // The submission that drew this upright picture, zero if unavailable. Buffer IDs can be reused.
+    virtual u64 TransferSequence() const { return 0; }
     // The GPU has finished drawing it.
     virtual bool Ready() const = 0;
     // A sync file that signals once the GPU has finished drawing it, for a wait on the reader's GPU
@@ -181,6 +183,8 @@ struct ScreenImage {
 
     u32 width = 0;
     u32 height = 0;
+    // Scaled CPU readback's transfer order, zero if unknown. Two reads may refresh the same transfer.
+    u64 cpu_transfer = 0;
 
     bool IsBackendImage() const {
         return image != nullptr;
