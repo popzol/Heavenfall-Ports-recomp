@@ -50,6 +50,12 @@ bool KeptSetsOn() {
     return on;
 }
 
+// MH4N_BATCH_SETS=0 (a measurement aid): bind each changed graphics set separately.
+bool BatchSetsOn() {
+    static const bool on = [] { const char* v = std::getenv("MH4N_BATCH_SETS"); return !(v != nullptr && *v == '0'); }();
+    return on;
+}
+
 // MH4N_INDEX_AT_FIRST=0 (a measurement aid): the index buffer bound at the draw's offset, a bind a draw, as before
 bool IndexAtFirstOn() {
     static const bool on = [] { const char* v = std::getenv("MH4N_INDEX_AT_FIRST"); return !(v != nullptr && *v == '0'); }();
@@ -625,9 +631,14 @@ rhi::Result<DrawResult> DrawComposer::Draw(rhi::Recorder& rec, const DrawDesc& d
     // the dynamic offsets of set 0, in binding order (kVsPicaUniforms, kVsUniforms, kFragmentBlock)
     const std::array<u32, 3> offsets = {static_cast<u32>(sig0.vs_pica.offset), static_cast<u32>(sig0.vs.offset),
                                         static_cast<u32>(sig0.fragment.offset)};
-    rec.Bind(*im.set0, set::kUniforms, offsets);
-    rec.Bind(*im.set1, set::kTextures);
-    rec.Bind(*im.set2, set::kShadow);
+    static_assert(set::kUniforms == 0 && set::kTextures == 1 && set::kShadow == 2);
+    if (BatchSetsOn()) {
+        rec.BindGraphics({im.set0, im.set1, im.set2}, offsets);
+    } else {
+        rec.Bind(*im.set0, set::kUniforms, offsets);
+        rec.Bind(*im.set1, set::kTextures);
+        rec.Bind(*im.set2, set::kShadow);
+    }
     if (d.viewport) rec.SetViewport(*d.viewport);
     if (d.scissor) rec.SetScissor(*d.scissor);
     if (!d.vertex_buffers.empty()) {
