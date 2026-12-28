@@ -268,8 +268,10 @@ public:
     // vertices are shaded: `fallback` is the pipeline the draw would take instead (a translated draw's is the trivial
     // vertex stage's ubershader pipeline, the vertices shaded on the CPU). The default is Lookup's answer (it builds on a
     // miss) and never answers Fallback.
-    virtual PipelineReadiness Prepare(const PipelineKey& key, const PipelineKey& fallback) {
+    // A pull draw also needs the quaternion pass of the same program. A provider with workers can queue it on a miss.
+    virtual PipelineReadiness Prepare(const PipelineKey& key, const PipelineKey& fallback, bool pull = false) {
         (void)fallback;
+        (void)pull;
         return Lookup(key).ok() ? PipelineReadiness::Ready : PipelineReadiness::Failed;
     }
 

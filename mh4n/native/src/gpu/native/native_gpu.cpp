@@ -8381,7 +8381,7 @@ private:
         } else if (slot == nullptr && last_ready_valid_ && own == last_ready_key_) {
             // (the key of the draw before, found ready then, is ready still: no lookup)
         } else {
-            readiness = provider_->Prepare(own, fallback_key());
+            readiness = provider_->Prepare(own, fallback_key(), pull);
             last_ready_valid_ = readiness == PipelineReadiness::Ready;
             if (last_ready_valid_) last_ready_key_ = own;
             if (readiness == PipelineReadiness::Pending && big) {
