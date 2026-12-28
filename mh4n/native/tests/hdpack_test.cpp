@@ -591,6 +591,13 @@ TEST_CASE("PNG and DDS decoding") {
     CHECK(image.format == PixelFormat::BC7);
     CHECK(image.levels.size() == 4);
     CHECK(image.levels[0].size() == 32);
+    // A PNG with only its signature and IHDR passes inspection but fails to decode.
+    CHECK_FALSE(DecodePng(png.data(), 33, false, image, error));
+    CHECK(image.levels.size() == 4);
+    REQUIRE(DecodePng(png.data(), png.size(), false, image, error));
+    CHECK(image.format == PixelFormat::RGBA8);
+    REQUIRE(image.levels.size() == 1);
+    CHECK(image.levels[0] == grad);
     dds.pop_back();
     CHECK_FALSE(DecodeDds(dds.data(), dds.size(), image, error));
 }

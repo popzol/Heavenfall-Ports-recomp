@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <utility>
 
 #include <lodepng.h>
 
@@ -79,21 +81,20 @@ bool DecodePng(const u8* data, std::size_t size, bool flip, Image& out, std::str
         error = fmt::format("PNG of {}x{} is out of range", width, height);
         return false;
     }
-    unsigned char* pixels = nullptr;
-    code = lodepng_decode_memory(&pixels, &width, &height, data, size, LCT_RGBA, 8);
+    unsigned char* raw = nullptr;
+    code = lodepng_decode_memory(&raw, &width, &height, data, size, LCT_RGBA, 8);
+    std::unique_ptr<unsigned char, void (*)(void*)> pixels(raw, std::free);
     if (code != 0) {
-        std::free(pixels);
         error = fmt::format("cannot decode the PNG: {}", lodepng_error_text(code));
         return false;
     }
-    out.format = PixelFormat::RGBA8;
-    out.width = width;
-    out.height = height;
-    out.levels.assign(1, std::vector<u8>(pixels, pixels + static_cast<std::size_t>(width) * height * 4));
-    std::free(pixels);
+    Image decoded{PixelFormat::RGBA8, width, height, {}};
+    decoded.levels.emplace_back(pixels.get(), pixels.get() + static_cast<std::size_t>(width) * height * 4);
+    pixels.reset();
     if (flip) {
-        FlipRows(out.levels[0].data(), width, height);
+        FlipRows(decoded.levels[0].data(), width, height);
     }
+    out = std::move(decoded);
     return true;
 }
 
