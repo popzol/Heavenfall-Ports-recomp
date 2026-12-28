@@ -218,7 +218,8 @@ std::optional<Pack> ScanPack(const std::string& dir, std::string* error) {
     }
     Pack pack;
     std::map<std::string, std::vector<u64>> mapping;
-    const fs::path config = fs::path(dir) / "pack.json";
+    const fs::path root(dir);
+    const fs::path config = root / "pack.json";
     if (fs::is_regular_file(config, ec)) {
         std::string text;
         if (!ReadFile(config, text)) {
@@ -234,8 +235,9 @@ std::optional<Pack> ScanPack(const std::string& dir, std::string* error) {
     }
 
     // Azahar scans 64 levels deep.
-    std::vector<fs::path> paths;
-    fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec);
+    std::vector<std::pair<std::string, fs::path>> sorted;
+    fs::path last_parent, prefix;
+    fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec);
     if (ec) {
         return fail(dir + ": " + ec.message());
     }
@@ -246,18 +248,31 @@ std::optional<Pack> ScanPack(const std::string& dir, std::string* error) {
         if (it.depth() >= 64) {
             it.disable_recursion_pending();
         }
-        if (it->is_regular_file(ec)) {
-            paths.push_back(it->path());
+        if (!it->is_regular_file(ec)) {
+            continue;
         }
-    }
-    std::vector<std::pair<std::string, fs::path>> sorted;
-    sorted.reserve(paths.size());
-    for (const fs::path& path : paths) {
-        sorted.emplace_back(fs::relative(path, dir, ec).generic_string(), path);
+        // Resolve the shared parent once per run of siblings. It can cross a junction on Windows.
+        // A file link needs its own resolved sort key but keeps its original name for hash lookup.
+        const fs::path& path = it->path();
+        fs::path relative;
+        if (fs::is_regular_file(it->symlink_status(ec))) {
+            const fs::path parent = path.parent_path();
+            if (parent != last_parent) {
+                last_parent = parent;
+                prefix = fs::relative(parent, root, ec);
+            }
+            if (!prefix.empty()) {
+                relative = prefix == "." ? path.filename() : prefix / path.filename();
+            }
+        }
+        if (relative.empty()) {
+            relative = fs::relative(path, root, ec);
+        }
+        sorted.emplace_back(relative.generic_string(), path);
     }
     std::sort(sorted.begin(), sorted.end());
 
-    for (const auto& [relative, path] : sorted) {
+    for (auto& [relative, path] : sorted) {
         const std::string name = path.filename().string();
         // ParseFilename: more than three parts is invalid; the last is the extension.
         std::vector<std::string> parts = Split(name, '.');
@@ -286,7 +301,7 @@ std::optional<Pack> ScanPack(const std::string& dir, std::string* error) {
             parts.pop_back();
         }
         PackFile file;
-        file.path = relative;
+        file.path = std::move(relative);
         file.format = format;
         file.type = type;
         const auto mapped = mapping.find(name);
