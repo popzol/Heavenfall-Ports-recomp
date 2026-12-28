@@ -289,6 +289,15 @@ void DisplayMemGpu::ShowVillageWhenReady(present::DisplayFrame& frame, u32 entry
     const auto bottom = scaled_->WorkFor(transfer_[1], frame.bottom ? frame.bottom->shared.get() : nullptr);
     const u32 pending = top.hd_pending + (bottom.entry == entry ? bottom.hd_pending : 0);
     const u64 skipped = top.skipped + (bottom.entry == entry ? bottom.skipped : 0);
+    static const bool trace = [] {
+        const char* value = std::getenv("MH4N_TRACE_VILLAGE");
+        return value && *value == '1';
+    }();
+    if (trace) {
+        MH4N_LOG(Info, kLog, "village transfer frame={} entry={} top={} bottom={} shared={} world={} loading={} "
+                 "hd_pending={} skipped={}", frame.game_frame, entry, top.entry, bottom.entry,
+                 frame.top && frame.top->IsShared(), top.world, v.loading.top.has_value(), pending, skipped);
+    }
     const auto finish = [&](const char* reason) {
         MH4N_LOG(Info, kLog, "village entry {} {} at frame {}, held {} ms, hd_pending={} skipped={}", entry, reason,
                  frame.game_frame, v.held_ns ? (now - v.held_ns) / 1000000 : 0, pending, skipped);
@@ -301,8 +310,10 @@ void DisplayMemGpu::ShowVillageWhenReady(present::DisplayFrame& frame, u32 entry
         (v.held_ns && now - v.held_ns >= 1'500'000'000ull)) {
         return finish("timeout");
     }
-    if (!v.held_ns && (top.entry != entry || !top.world)) {
-        if (top.entry == entry && frame.top) v.loading = frame;
+    // A render thread behind the game can still be finishing the hunter preview.
+    // Observe the loading screen before accepting the next 3D scene as the village.
+    if (!v.held_ns && (top.entry != entry || !top.world || !v.loading.top)) {
+        if (top.entry == entry && !top.world && frame.top) v.loading = frame;
         return;
     }
     if (top.entry == entry && top.world && !pending && !skipped) return finish("ready");

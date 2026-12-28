@@ -398,22 +398,25 @@ struct ScaledFixture {
 TEST_CASE("display_mem: after Continue publish the first complete town picture, then stream normally") {
     ScaledFixture f;
     village::Begin();
-    f.gpu->work.entry = village::Current();
+    f.gpu->work = {village::Current(), true, 0, 0};
+    CHECK((*f.Top().pixels)[0] == 1);  // the last hunter preview, queued before the village
+    ++f.gpu->sequence;
+    f.gpu->work.world = false;
     const auto loading = f.Top().pixels;
     ++f.gpu->sequence;
     f.gpu->work = {village::Current(), true, 3, 0};
     CHECK(f.Top().pixels == loading);
-    CHECK(f.sink.frames.back().sequence == 1);  // the clock still advances
+    CHECK(f.sink.frames.back().sequence == 2);  // the clock still advances
     ++f.gpu->sequence;
     f.gpu->work.hd_pending = 0;
     f.gpu->work.skipped = 1;  // including a small missing draw
     CHECK(f.Top().pixels == loading);
     ++f.gpu->sequence;
     f.gpu->work.skipped = 0;
-    CHECK((*f.Top().pixels)[0] == 4);
+    CHECK((*f.Top().pixels)[0] == 5);
     ++f.gpu->sequence;
     f.gpu->work.hd_pending = 1;
-    CHECK((*f.Top().pixels)[0] == 5);
+    CHECK((*f.Top().pixels)[0] == 6);
     CHECK(f.gpu->waits == 0);
 }
 

@@ -7063,8 +7063,7 @@ private:
         const bool wants_depth = ff.depth_test || ff.depth_write || ff.stencil_test;
         // The village's lit meshes distinguish the world from 2D loading art. Count
         // them even when the draw itself has to wait for a texture or pipeline.
-        if (transfer_work_.entry && !world_drawn_ && key.lighting.enable() && !shadow_write && !into_shadow_map &&
-            Ps1Draw3d(state)) {
+        if (!world_drawn_ && key.lighting.enable() && !shadow_write && !into_shadow_map && Ps1Draw3d(state)) {
             world_drawn_ = true;
         }
         if (width == 0 || height == 0 || (color_address == 0 && (shadow_write || !(depth_address != 0 && wants_depth)))) {
