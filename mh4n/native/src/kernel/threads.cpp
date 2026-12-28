@@ -309,8 +309,14 @@ Result ThreadManager::CreateThread(const ThreadSpec& spec, Handle* out_handle,
         processor_id = kThreadProcessorId0;
         break;
     case kThreadProcessorId2:
+        // The game requests core 2 for rendering on New 3DS. Our scheduler has
+        // two cores, so use the same destination as the game's Old 3DS path.
+        if (spec.processor_id != kThreadProcessorId2 || !kernel_.Regions().IsNew3ds()) {
+            return kResultOutOfRange;
+        }
+        processor_id = kThreadProcessorId1;
+        break;
     case kThreadProcessorId3:
-        // Azahar lets these through to a core that an Old 3DS does not have.
     default:
         return kResultOutOfRange;
     }

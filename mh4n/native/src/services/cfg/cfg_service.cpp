@@ -314,16 +314,22 @@ private:
     }
 
     // Keep the installed configuration untouched when switching the guest's model.
-    void GetSystemModel(Request& request) {
+    Result ReportedModel(u8& reported) {
         u32 data = 0;
         const Result result = Store().Get(kBlockConsoleModel, 4, kSystemRead, &data);
-        const u8 model = data & 0xFF;
-        u8 reported = model;
-        const bool stored_new = model == kNew3ds || model == kNew3dsXl || model == kNew2dsXl;
+        reported = data & 0xFF;
+        if (IsError(result)) return result;
+        const bool stored_new = reported == kNew3ds || reported == kNew3dsXl || reported == kNew2dsXl;
         const bool running_new = Context().GetKernel().Regions().IsNew3ds();
         if (stored_new != running_new) {
             reported = running_new ? kNew3dsXl : kNintendo3dsXl;
         }
+        return result;
+    }
+
+    void GetSystemModel(Request& request) {
+        u8 reported;
+        const Result result = ReportedModel(reported);
         Reply& reply = request.MakeReply(2, 0);
         reply.Push(result);
         reply.Push<u8>(reported);
@@ -331,11 +337,11 @@ private:
 
     // Outputs: 1: result, 2: 0 for a 2DS, 1 otherwise.
     void GetModelNintendo2DS(Request& request) {
-        u32 data = 0;
-        const Result result = Store().Get(kBlockConsoleModel, 4, kSystemRead, &data);
+        u8 reported;
+        const Result result = ReportedModel(reported);
         Reply& reply = request.MakeReply(2, 0);
         reply.Push(result);
-        reply.Push((data & 0xFF) != kNintendo2ds);
+        reply.Push(reported != kNintendo2ds);
     }
 
     // Inputs: 1: the country info, 2: the direction (0: B to A, 1: A to B).

@@ -508,6 +508,21 @@ TEST_CASE("CreateThread: processors 2 and 3, 4 and above, and below -2 are out o
     CHECK(w.sched->ReadyCount(0) == 0);
 }
 
+TEST_CASE("CreateThread: an explicit New 3DS render core request runs on the second scheduler core") {
+    for (const u32 mode : {6u, 7u}) {
+        CAPTURE(mode);
+        World w(mode);
+        w.process->ideal_processor = kThreadProcessorId2;
+        CHECK(Create(w, 30, kThreadProcessorIdDefault) == kResultOutOfRange);
+        CHECK(Create(w, 30, kThreadProcessorId3) == kResultOutOfRange);
+        CHECK(w.ThreadCount() == 0);
+        auto thread = w.Spawn(30, kThreadProcessorId2, [] {});
+        CHECK(thread->processor_id == kThreadProcessorId1);
+        CHECK(w.sched->ReadyCount(1) == 1);
+        CHECK(w.sched->ReadyCount(0) == 0);
+    }
+}
+
 TEST_CASE("CreateThread: an entry address that is not mapped is refused (0xD8E007F5)") {
     World w;
     CHECK(Create(w, 30, 0, 0x00200000) == 0xD8E007F5);
