@@ -1742,6 +1742,7 @@ public:
             add("ready_key_mismatches", ready_key_mismatches_);
         }
         add("native_draws_dropped", frame_.dropped);
+        add("vs_uniform_uploads", frame_.vs_uniform_uploads);
         add("cpu_path_draws", frame_.cpu_path_draws);
         add("cpu_path_unhandled", frame_.cpu_path_unhandled);
         add("cpu_path_load_failed", frame_.cpu_path_load_failed);
@@ -1981,6 +1982,7 @@ private:
         u64 cpu_gs = 0, cpu_immediate = 0, cpu_refused = 0, cpu_untranslated = 0, cpu_vertices = 0, cpu_us = 0;
         u64 pass_begins = 0, pace_us = 0;
         u64 submits = 0, writebacks = 0, writeback_kb = 0, writeback_us = 0, loads = 0, load_kb = 0;
+        u64 vs_uniform_uploads = 0;
         u64 vertex_bytes = 0;  // vertex data the recordings put in the vertex ring (the ring's room: EnsureRoom)
         u64 decode_us = 0, upload_us = 0;  // textures: their decode (and hash) by the cache, their uploads
         u64 texture_deferred = 0;          // new textures handed to AsyncDecoder (past the texture budget)
@@ -7402,12 +7404,11 @@ private:
         }
         block_unwritten_ = false;
 
-        // The vertex-stage uniforms: PicaUniformData then VertexUniformData, one ring allocation. The last one is used
-        // again while the uniforms have not changed (their serial), within the same recording (its ring space lives
-        // until that recording's submission is done).
+        // The trivial stage reads only VertexUniformData. Keep the actual upload's serial and offset
+        // on reuse: a later translated draw or pull job also reads its PicaUniformData.
         const shader::VertexUniformData vs_data = shader::MakeVertexUniformData(state, flipped);
-        const bool vs_reuse = state.vs.uniforms_serial != 0 && vs_last_.recording == recording_serial_ &&
-                              vs_last_.serial == state.vs.uniforms_serial &&
+        const bool vs_reuse = vs_last_.recording == recording_serial_ &&
+                              (use_cpu || (state.vs.uniforms_serial != 0 && vs_last_.serial == state.vs.uniforms_serial)) &&
                               std::memcmp(&vs_last_.data, &vs_data, sizeof(vs_data)) == 0;
         if (!vs_reuse) {
             rhi::Result<rhi::RingAllocation> vs_alloc =
@@ -7422,6 +7423,7 @@ private:
             if (!vs_ring_->Commit(kVsUniformAllocation).ok()) {
                 return drop("the vertex uniforms could not be committed");
             }
+            ++frame_.vs_uniform_uploads;
             vs_last_ = VsUniformsUploaded{vs_alloc->offset, state.vs.uniforms_serial, recording_serial_, vs_data};
         }
         struct {

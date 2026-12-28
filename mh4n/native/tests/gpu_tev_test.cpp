@@ -1894,6 +1894,37 @@ TEST_CASE("native/a_geometry_shader_draw_is_drawn_by_the_cpu_path_with_the_expec
     CHECK(sim.Counter("pipeline_sync_builds") >= 1);  // the default provider builds on a miss
 }
 
+TEST_CASE("native/trivial_draws_reuse_vertex_data_without_relabelling_the_uploaded_pica_uniforms") {
+    if (!test::RequireBackend()) return;
+    using namespace pi;
+    native::NativeOptions options;
+    options.options = ParseOptions("runner", {"--pipeline-wait"});
+    Sim sim(options);
+    CmdList l;
+    l.Write(kRegUseGs, 2u);
+    FramebufferRegisters(l);
+    VertexProgram(l, 2);
+    l.Program(kVs, {Ins(MOV, O(0), V(0), 0), Ins(MOV, O(1), C(4), 0), kEnd}, {IdentityDescriptor()});
+    GeometryProgram(l);
+    sim.Write(kVertexBase, TriangleVertices({0, 0, 255, 255}));
+    l.Write(0x228, 1).Write(0x22A, 0).Write(0x22E, 0);
+    l.Write(0x22E, 0);  // still no VS uniform writes
+    // Change the reference of the disabled alpha test so these draws cannot join a held CPU batch.
+    l.Write(kRegAlphaTestWord, 1u << 8).Uniforms(kVs, 4, {{1, 0, 0, 1}}).Write(0x22E, 0);
+    l.Write(shader::reg::kClipCoef + 3, 0x3F0000).Write(0x22E, 0);  // +1, even with clipping disabled
+    l.Write(shader::reg::kClipEnable, 1).Write(0x22E, 0);
+    l.Write(kRegAlphaTestWord, 2u << 8).Uniforms(kVs, 4, {{0, 1, 0, 1}}).Write(0x22E, 0);
+
+    // The last upload still holds red. The translated draw needs green, then can reuse it.
+    l.Write(kRegUseGs, 0).Write(kRegTopology, 0).Write(0x228, 3).Write(0x22E, 0).Write(0x22E, 0);
+    sim.Submit(l);
+    std::string why;
+    CHECK_MESSAGE(UniformColour(sim.ColorBuffer(), {0, 255, 0, 255}, &why), why);
+    CHECK(sim.Counter("cpu_path_draws") == 6);
+    CHECK(sim.Counter("native_draws_dropped") == 0);
+    CHECK(sim.Counter("vs_uniform_uploads") == 4);  // first draw, coefficient, enable, translated
+}
+
 TEST_CASE("native/an_accelerated_draw_takes_the_translated_vertex_stage_and_matches_the_cpu_path") {
     if (!test::RequireBackend()) return;
     Sim sim;
