@@ -25,6 +25,7 @@ import collections
 import hashlib
 import json
 import os
+import struct
 import sys
 import zlib
 from dataclasses import dataclass
@@ -377,7 +378,8 @@ def own_memory(game: exh.ExHeader, mod: exh.ExHeader) -> tuple[int, int] | None:
 
 def place_check(reference: bytes, modded: bytes, header: exh.ExHeader, functions: list[tuple[int, int, bool]],
                 wanted: list[tuple[int, str]], own: tuple[int, int] | None = None,
-                carriable: set[int] | frozenset = frozenset()) -> tuple[list[str], list[tuple[int, int, str]]]:
+                carriable: set[int] | frozenset = frozenset(),
+                town: tuple[int, bytes] | None = None) -> tuple[list[str], list[tuple[int, int, str]]]:
     """Which of `wanted` (address, name) a code mod made from the same version as `reference` (its unmodified code,
     laid out by `header`) moved: ("name 0x... (why)" for each that the library can't follow, [] when every one is
     where that version has it; and (address, the mod's address, name) for each the mod moved whole, which the library
@@ -390,8 +392,9 @@ def place_check(reference: bytes, modded: bytes, header: exh.ExHeader, functions
     too (a clear majority of them), or, when no word holds it, those of its nearest addresses on both sides that some
     word holds. An address of `carriable` (the port's own, which the library can carry for its version) whose every
     holder now holds one same other address inside `own` (the mod's own memory, own_memory) is moved by the mod:
-    its new address is the one the port uses. Some holders moved and some not, two new addresses, a new address
-    outside the mod's memory, a hook or a tunable moved: named, as anything else out of place."""
+    its new address is the one the port uses. The verified town pack can also carry the Hall list when both
+    references agree and the lists themselves prove the split. Other moves outside the mod's memory, partial
+    moves, two new addresses and moved hooks or tunables are named as out of place."""
     text_lo, text_hi = header.text.address, header.text.address + header.text.size
     data_lo, data_hi = header.ro.address, header.data.address + header.data.size + header.bss_size
     src, dst = version_map.image_of(header, reference), version_map.image_of(header, modded)
@@ -451,8 +454,61 @@ def place_check(reference: bytes, modded: bytes, header: exh.ExHeader, functions
             return "no word of the code holds it or an address near it"
         return None if kept(lo) and kept(hi) else "the addresses near it moved"
 
+    tables = {name: a for a, name in wanted}
+    caravan = tables.get("CARAVAN_QUEST_TABLE", -1)
+    end = tables.get("CARAVAN_QUEST_TABLE_END", -1)
+    hall = tables.get("HALL_QUEST_TABLE", -1)
+
+    def split_hall() -> int | None:
+        # Heavenfall's new quests append up to 56 IDs to the Hall in the verified town pack.
+        # The Caravan's zero loses its upper neighbour as evidence. Verify the tables directly.
+        caravan_count, hall_count, room = 207, 301, 56
+        if town is None or not {caravan, end, hall} <= carriable:
+            return None
+        if end != caravan + 2 * caravan_count or hall != end + 2:
+            return None
+        if hall not in held or end in held or caravan not in held or held[caravan][0] != held[caravan][1]:
+            return None
+        total, there, others = held[hall]
+        if total != 2 or there or len(others) != 1:
+            return None
+        new = next(iter(others))
+        base, data = town
+        offset = new - base
+        start = caravan - text_lo
+        size = 2 * (caravan_count + hall_count + 2)  # two zero-terminated lists of u16
+        if new % 2 or offset < 0 or start < 0 or start + size > len(reference):
+            return None
+        original = reference[start:start + size]
+        if modded[start:start + size] != original:
+            return None
+        ids = struct.unpack(f"<{size // 2}H", original)
+        if ids[caravan_count] or ids[-1] or ids.count(0) != 2:
+            return None
+        suffix = offset + 2 * hall_count
+        if data[offset:suffix] != original[hall - caravan:-2]:
+            return None
+        extra = set()
+        for pos in range(suffix, suffix + 2 * (room + 1), 2):
+            if pos + 2 > len(data):
+                return None
+            quest = struct.unpack_from("<H", data, pos)[0]
+            if not quest:
+                return new if extra else None
+            if quest == 0xFFFF or quest in ids or quest in extra:
+                return None
+            extra.add(quest)
+        return None
+
+    relocated = split_hall()
     out, carried = [], []
     for a, name in wanted:
+        if relocated is not None:
+            if (a, name) == (hall, "HALL_QUEST_TABLE"):
+                carried.append((a, relocated, name))
+                continue
+            if (a, name) == (end, "CARAVAN_QUEST_TABLE_END"):
+                continue
         is_data = data_lo <= a < data_hi
         why = code_place(a) if text_lo <= (a & ~1) < text_hi else data_place(a) if is_data else None
         if not why:

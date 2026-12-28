@@ -387,7 +387,8 @@ def translate_tables(version: dict, entries: dict, hooks: dict, tunables: dict) 
 
 
 def check_app_addresses(args, version: dict | None, header: exh.ExHeader, reference: bytes | None, code: bytes,
-                        hooks: dict, tunables: dict, mod_header: exh.ExHeader | None = None) -> dict[int, int]:
+                        hooks: dict, tunables: dict, mod_header: exh.ExHeader | None = None,
+                        manifest: code_mods.Manifest | None = None) -> dict[int, int]:
     """A code mod with its own exheader, made from this dump's version (`reference`, its unmodified code laid out by
     `header`), must keep every address the port uses where that version has it (game_version.place_check): otherwise
     the port would read, call and hook other things, and the build stops naming them. One of the port's own addresses
@@ -406,7 +407,9 @@ def check_app_addresses(args, version: dict | None, header: exh.ExHeader, refere
     except (OSError, KeyError, ValueError) as e:
         raise SystemExit(f"the port's addresses can't be read: {e}") from None
     own = game_version.own_memory(header, mod_header) if mod_header is not None else None
-    moved, carried = game_version.place_check(reference, code, header, functions, wanted, own, carriable)
+    packs = manifest.packs if manifest else ()
+    town = next(((p.address, p.data) for p in packs if p.file == "romfs/packs/town.bin"), None)
+    moved, carried = game_version.place_check(reference, code, header, functions, wanted, own, carriable, town)
     if moved:
         raise SystemExit(f"the code mod moved {len(moved)} of the {len(wanted)} addresses the port uses (its code "
                          "would read, call and hook other things there): " + "; ".join(moved))
@@ -718,7 +721,8 @@ def main(argv=None) -> int:
         entries = {**entries, **manifest.all_entries()}
     carried = {}
     if mod_code is not None:
-        carried = check_app_addresses(args, version, dump_header, unmodded_code, code, hooks, tunables, mod_code.header)
+        carried = check_app_addresses(args, version, dump_header, unmodded_code, code, hooks, tunables,
+                                      mod_code.header, manifest)
     if changes_code:
         # (what of the code the port hooks, tunes or calls the mod changed: those features may not work with it)
         reference = unmodded_code if unmodded_code is not None else game_version.reference_code(
