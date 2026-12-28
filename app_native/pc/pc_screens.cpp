@@ -709,18 +709,26 @@ void shared_screens_show_pixels(SharedScreenView& view, const std::shared_ptr<co
                                 int width, int height) {
     if (pixels == nullptr || pixels == view.uploaded || g_renderer == nullptr || width <= 0 || height <= 0) return;
     if (pixels->size() < static_cast<size_t>(width) * height * 4) return;
-    if (view.cpu_texture == nullptr || view.cpu_width != width || view.cpu_height != height) {
-        if (view.cpu_texture != nullptr) SDL_DestroyTexture(view.cpu_texture);
-        view.cpu_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, width, height);
-        if (view.cpu_texture == nullptr) {
+    // Keep the selected texture and its identity until the replacement is ready.
+    SDL_Texture* texture = view.cpu_texture;
+    if (texture == nullptr || view.cpu_width != width || view.cpu_height != height) {
+        texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, width, height);
+        if (texture == nullptr) {
             std::fprintf(stderr, "[app] a screen's texture (%dx%d) could not be made: %s\n", width, height, SDL_GetError());
             return;
         }
-        SDL_SetTextureScaleMode(view.cpu_texture, SDL_SCALEMODE_LINEAR);
+        SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
+    }
+    if (!SDL_UpdateTexture(texture, nullptr, pixels->data(), width * 4)) {
+        if (texture != view.cpu_texture) SDL_DestroyTexture(texture);
+        return;
+    }
+    if (texture != view.cpu_texture) {
+        if (view.cpu_texture != nullptr) SDL_DestroyTexture(view.cpu_texture);
+        view.cpu_texture = texture;
         view.cpu_width = width;
         view.cpu_height = height;
     }
-    SDL_UpdateTexture(view.cpu_texture, nullptr, pixels->data(), width * 4);
     DropPending(view, view.pending_count);
     view.uploaded = pixels;
     view.texture = view.cpu_texture;
