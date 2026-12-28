@@ -598,7 +598,16 @@ TEST_CASE("PNG and DDS decoding") {
     CHECK(image.height == 4);
     CHECK(image.levels[0] == grad);
     REQUIRE(DecodePng(png.data(), png.size(), true, image, error));
-    CHECK(std::equal(image.levels[0].begin(), image.levels[0].begin() + 32, grad.begin() + 96));
+    auto flipped = grad;
+    FlipRows(flipped.data(), 8, 4);
+    CHECK(image.levels[0] == flipped);
+    for (const u32 rows : {1u, 5u}) {
+        auto expected = Gradient(3, rows, true);
+        const auto odd = PngBytes(expected, 3, rows);
+        REQUIRE(DecodePng(odd.data(), odd.size(), true, image, error));
+        FlipRows(expected.data(), 3, rows);
+        CHECK(image.levels[0] == expected);
+    }
     CHECK_FALSE(DecodePng(png.data(), 20, false, image, error));
     CHECK_FALSE(DecodeDds(png.data(), png.size(), image, error));
 

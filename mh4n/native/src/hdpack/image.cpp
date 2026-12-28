@@ -89,10 +89,17 @@ bool DecodePng(const u8* data, std::size_t size, bool flip, Image& out, std::str
         return false;
     }
     Image decoded{PixelFormat::RGBA8, width, height, {}};
-    decoded.levels.emplace_back(pixels.get(), pixels.get() + static_cast<std::size_t>(width) * height * 4);
-    pixels.reset();
-    if (flip) {
-        FlipRows(decoded.levels[0].data(), width, height);
+    const std::size_t stride = static_cast<std::size_t>(width) * 4;
+    if (!flip) {
+        decoded.levels.emplace_back(pixels.get(), pixels.get() + stride * height);
+    } else {
+        // Copy straight into display order, so the finished image never needs a second pass.
+        auto& dst = decoded.levels.emplace_back();
+        dst.reserve(stride * height);
+        for (u32 y = height; y != 0; --y) {
+            const u8* row = pixels.get() + (y - 1) * stride;
+            dst.insert(dst.end(), row, row + stride);
+        }
     }
     out = std::move(decoded);
     return true;
