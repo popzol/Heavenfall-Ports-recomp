@@ -29,6 +29,7 @@
 #include "mh4n/village_entry.h"
 #if MH4N_DISPLAY_MEM_PLATFORM
 #include "platform/platform_native.h"
+#include "hooks.h"
 #endif
 
 using namespace mh4n;
@@ -47,6 +48,8 @@ struct Pixel {
 struct Collector final : present::ScreenSink {
     std::vector<present::DisplayFrame> frames;
     bool hide_bottom = false;
+    bool shared = false;
+    bool WantsSharedPictures() const override { return shared; }
     bool ScreenHidden(u32 screen) const override { return screen == 1 && hide_bottom; }
     void Publish(const present::DisplayFrame& frame) override { frames.push_back(frame); }
 };
@@ -316,6 +319,17 @@ struct VramHost final : gpu::Host {
     void Post(std::function<void()> work) override { work(); }
 };
 
+struct TestPicture final : present::SharedPicture {
+    bool ready = true;
+    void* HardwareBuffer() const override { return nullptr; }
+    u64 BufferId() const override { return 1; }
+    u32 BufferWidth() const override { return 800; }
+    u32 BufferHeight() const override { return 480; }
+    bool Ready() const override { return ready; }
+    int TakeSyncFd() const override { return -1; }
+    bool WaitReady(u64) const override { FAIL("display must not block"); return false; }
+};
+
 // The null GPU with a renderer's pictures at `scale` (2x unless the fixture says otherwise) of the top screen's
 // framebuffer: each picture a number (`sequence`), each read counted (the whole picture copied, as the native renderer's
 // ReadScaledScreen does). `address` 0: it has no picture, and the display builds the screen from guest memory.
@@ -330,8 +344,17 @@ struct ScaledNullGpu final : gpu::Gpu, gpu::ScaledScreens {
     u64 copy_started = 0;
     int reads = 0;
     int waits = 0;
+    std::shared_ptr<TestPicture> top, bottom;
+    ScreenRead ReadSharedScreen(u32 paddr, u32, u32, u32 rows, SharedScreen& out) override {
+        const auto& picture = paddr == address ? top : bottom;
+        if (!picture) return ScreenRead::None;
+        out = {picture, {0, 0, rows, 240}, sequence};
+        return ScreenRead::Ready;
+    }
     ScreenWork work;
-    ScreenWork WorkFor(u64 transfer, const present::SharedPicture*) const override {
+    bool stale_bottom = false;
+    ScreenWork WorkFor(u64 transfer, const present::SharedPicture* picture) const override {
+        if (stale_bottom && picture == bottom.get()) return {};
         return transfer == sequence ? work : ScreenWork{};
     }
 
@@ -423,6 +446,58 @@ TEST_CASE("display_mem: after Continue publish the first complete town picture, 
     f.gpu->work.hd_pending = 1;
     CHECK((*f.Top().pixels)[0] == 6);
     CHECK(f.gpu->waits == 0);
+}
+
+#if MH4N_DISPLAY_MEM_PLATFORM
+TEST_CASE("display_mem: a camera turn releases a held world but not the loading art") {
+    ScaledFixture f;
+    village::Begin();
+    const auto entry = village::Current();
+    f.gpu->work = {entry, false, 0, 0};
+    const auto loading = f.Top().pixels;
+    Port::Hooks::AddCameraTurn(1, 0);
+    CHECK(village::Current() == entry);
+    ++f.gpu->sequence;
+    f.gpu->work = {entry, true, 1, 0};
+    CHECK(f.Top().pixels == loading);
+    Port::Hooks::AddCameraTurn(0, 0);
+    CHECK(village::Current() == entry);
+    Port::Hooks::AddCameraTurn(0, -1);
+    CHECK(f.Top().pixels != loading);
+}
+#endif
+
+TEST_CASE("display_mem: both village screens leave loading together without blocking on the GPU") {
+    for (bool top_late : {true, false}) {
+        ScaledFixture f;
+        f.display->RemoveScreenSink(&f.sink);
+        f.sink.shared = true;
+        f.display->AddScreenSink(&f.sink);
+        village::Begin();
+        f.gpu->work = {village::Current(), false, 0, 0};
+        const auto art = f.gpu->top = std::make_shared<TestPicture>();
+        const auto lower = f.gpu->bottom = std::make_shared<TestPicture>();
+        REQUIRE(f.Top().shared == art);
+        ++f.gpu->sequence;
+        f.gpu->work.world = true;
+        const auto world = f.gpu->top = std::make_shared<TestPicture>();
+        // The first top transfer may precede the new bottom even within the same entry.
+        CHECK(f.Top().shared == art);
+        const auto map = f.gpu->bottom = std::make_shared<TestPicture>();
+        f.gpu->stale_bottom = true;
+        CHECK(f.Top().shared == art);
+        f.gpu->stale_bottom = false;
+        (top_late ? world : map)->ready = false;
+        CHECK(f.Top().shared == art);
+        CHECK(f.sink.frames.back().bottom->shared == lower);
+        world->ready = map->ready = true;
+        ++f.gpu->sequence;
+        f.gpu->top = std::make_shared<TestPicture>();
+        f.gpu->top->ready = false;  // newer unfinished work must not starve the pair
+        CHECK(f.Top().shared == world);
+        CHECK(f.sink.frames.back().bottom->shared == map);
+        CHECK(village::Current() == 0);
+    }
 }
 
 TEST_CASE("display_mem: a picture substituted by the renderer cannot replace loading art or signal readiness") {

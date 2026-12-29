@@ -341,7 +341,15 @@ void DisplayMemGpu::ShowVillageWhenReady(present::DisplayFrame& frame, u32 entry
             return;
         }
     }
-    if (top.entry == entry && top.world && !substituted && !pending && !skipped) return finish("ready");
+    // A scaled bottom transfer must also belong to this entry. Plain framebuffer
+    // pixels have no transfer tag. A hidden bottom never delays the top.
+    const bool same_bottom = frame.bottom && v.loading.bottom &&
+                             (frame.bottom->shared ? frame.bottom->shared == v.loading.bottom->shared
+                                                   : frame.bottom->cpu_transfer == v.loading.bottom->cpu_transfer);
+    const bool complete = frame.top && top.entry == entry && top.world && !substituted && !pending && !skipped &&
+                          (!transfer_[1] || (bottom.entry == entry && !same_bottom));
+    const auto ready = [](const auto& screen) { return !screen->shared || screen->shared->Ready(); };
+    if (complete && (!frame.bottom || (ready(frame.top) && ready(frame.bottom)))) return finish("ready");
     const auto compatible = [](const auto& a, const auto& b) {
         return a && b && a->width == b->width && a->height == b->height &&
                static_cast<bool>(a->shared) == static_cast<bool>(b->shared);
@@ -349,6 +357,17 @@ void DisplayMemGpu::ShowVillageWhenReady(present::DisplayFrame& frame, u32 entry
     if (!compatible(frame.top, v.loading.top) || !transfer_[0] ||
         (frame.bottom && !compatible(frame.bottom, v.loading.bottom)) || village::Current() != entry) {
         return finish("display changed");
+    }
+    // Both apps select finished pictures independently. Hand off a finished pair
+    // together, even if a newer draw is already in flight at every VBlank.
+    if (v.pending.top && frame.bottom && ready(v.pending.top) && ready(v.pending.bottom)) {
+        frame.top = std::move(v.pending.top);
+        frame.bottom = std::move(v.pending.bottom);
+        return finish("ready");
+    }
+    if (complete && !v.pending.top) {
+        v.pending.top = frame.top;
+        v.pending.bottom = frame.bottom;
     }
     if (!v.held_ns) {
         v.held_ns = now;

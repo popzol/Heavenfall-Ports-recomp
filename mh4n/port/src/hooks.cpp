@@ -4935,6 +4935,10 @@ std::vector<std::string> Install(const RCodeInfo& info) {
 }
 
 void AddCameraTurn(float yaw_degrees, float pitch_degrees) {
+#if __has_include("mh4n/village_entry.h")
+    // Mouse and stick turns reach the camera independently of held buttons.
+    if (yaw_degrees != 0 || pitch_degrees != 0) mh4n::village::OnInput();
+#endif
     const auto add = [](std::atomic<double>& total, double v) {
         double now = total.load(std::memory_order_relaxed);
         while (!total.compare_exchange_weak(now, now + v, std::memory_order_relaxed)) {
