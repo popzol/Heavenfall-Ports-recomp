@@ -1,5 +1,7 @@
 package com.mh4u.port;
 
+import io.github.popzol.heavenfall.SaveIO;
+
 import android.util.Log;
 
 import java.io.File;
@@ -318,14 +320,15 @@ final class DlcImport {
 
     /**
      * Copies (a title folder) or installs (a .cia) the title into the game's folder: written to <low>.importing first,
-     * then put in place of the one that was there. Nothing is changed if it fails.
+     * then installed with the same recovery journal as a save.
      */
     static File install(Title t, File userRoot, Progress progress) throws IOException {
+        SaveIO.recover(userRoot);
         File place = target(userRoot, t);
         File work = new File(place.getParentFile(), t.low() + ".importing");
-        SaveFolder.deleteTree(work);
+        SaveFolder.clearStage(work);
         File content = new File(work, "content");
-        if (!content.mkdirs()) throw new IOException("couldn't make " + content);
+        SaveIO.mkdir(content);
         long[] done = {0};
         boolean sub = inSubfolder(t);
         try {
@@ -343,21 +346,16 @@ final class DlcImport {
                 }
             } else {
                 File[] tmds = new File(t.folder, "content").listFiles(f -> f.getName().toLowerCase(Locale.ROOT).endsWith(".tmd"));
-                if (tmds != null)
-                    for (File tmd : tmds) copy(tmd, new File(content, tmd.getName().toLowerCase(Locale.ROOT)), done, t.bytes, progress);
+                if (tmds == null || tmds.length == 0) throw new IOException("missing DLC metadata in " + t.folder);
+                for (File tmd : tmds) copy(tmd, new File(content, tmd.getName().toLowerCase(Locale.ROOT)), done, t.bytes, progress);
                 for (Content k : t.contents) {
                     if (k.state != null) continue;
                     copy(k.app, new File(content, (sub ? "00000000/" : "") + String.format(Locale.ROOT, "%08x.app", k.id)), done, t.bytes, progress);
                 }
             }
-            File old = new File(place.getParentFile(), t.low() + ".old");
-            SaveFolder.deleteTree(old);
-            if (place.exists() && !place.renameTo(old)) throw new IOException("couldn't move " + place + " aside");
-            if (!work.renameTo(place)) {
-                old.renameTo(place);
-                throw new IOException("couldn't put " + work + " in place");
-            }
-            SaveFolder.deleteTree(old);
+            SaveIO.Transfer transfer = new SaveIO.Transfer(userRoot);
+            transfer.add(work, place, new File(userRoot, ".mh4n-prior/dlc"));
+            transfer.install(() -> {});
         } catch (IOException e) {
             SaveFolder.deleteTree(work);
             throw e;
@@ -368,8 +366,7 @@ final class DlcImport {
     }
 
     private static void writePart(RandomAccessFile f, long at, long size, File to, long[] done, long total, Progress p) throws IOException {
-        File parent = to.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("couldn't make " + parent);
+        SaveIO.mkdir(to.getParentFile());
         byte[] buf = new byte[1 << 16];
         f.seek(at);
         try (FileOutputStream out = new FileOutputStream(to)) {

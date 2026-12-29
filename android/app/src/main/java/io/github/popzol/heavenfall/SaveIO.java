@@ -20,7 +20,7 @@ public final class SaveIO {
         void write(FileOutputStream file) throws IOException;
     }
 
-    private static void mkdir(File dir) throws IOException {
+    public static void mkdir(File dir) throws IOException {
         if (dir.isDirectory()) return;
         File parent = dir.getAbsoluteFile().getParentFile();
         if (parent == null) throw new IOException("can't make " + dir);

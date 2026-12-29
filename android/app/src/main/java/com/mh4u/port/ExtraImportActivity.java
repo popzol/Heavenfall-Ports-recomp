@@ -80,15 +80,15 @@ public class ExtraImportActivity extends Activity {
         File staged = stagedDir(c), ready = new File(staged, "ready");
         if (!ready.exists()) return;
         try {
-            if (!ready.delete()) throw new IOException("can't consume quest import");
             File root = SaveFolder.active(c);
+            SaveFolder.checkTarget(ready, root, SaveFolder.chosen(c));
+            SaveFolder.prepare(c, root);
             File incoming = new File(root, ".mh4u-quests");
-            File old = new File(root, ".mh4u-quests-old");
+            File old = new File(root, ".mh4n-prior");
             SaveFolder.clearStage(incoming);
-            if (old.exists()) throw new IOException("previous quests still in " + old);
             String stamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
             File keep = SaveIO.unique(new File(SaveFolder.backups(c), stamp + "-dlc"));
-            SaveIO.Transfer transfer = new SaveIO.Transfer();
+            SaveIO.Transfer transfer = new SaveIO.Transfer(root);
             for (String t : SaveFolder.TITLES) {
                 File dir = new File(staged, t);
                 if (!dir.exists()) continue;
@@ -98,13 +98,14 @@ public class ExtraImportActivity extends Activity {
                 if (!user.isDirectory()) throw new IOException("no extra data at " + user);
                 for (File f : files) {
                     File live = new File(user, f.getName());
-                    if (live.isFile()) SaveIO.copy(live, new File(keep, t + "/extdata/user/" + f.getName()));
+                    if (SaveIO.present(live)) SaveIO.copy(live, new File(keep, t + "/extdata/user/" + f.getName()));
                     File tmp = new File(incoming, t + "/" + f.getName());
                     SaveIO.copy(f, tmp);
                     transfer.add(tmp, live, new File(old, t + "/" + f.getName()));
                 }
             }
             SaveFolder.install(transfer, incoming, old, () -> {});
+            SaveIO.consume(ready);
             SaveActivity.deleteTree(staged);
         } catch (IOException e) {
             Log.e(TAG, "dlc import: " + e.getMessage());
@@ -420,8 +421,8 @@ public class ExtraImportActivity extends Activity {
                         leave.setEnabled(true);
                         found = null;
                         main.setText(es ? "Elegir carpeta" : "Choose a folder");
-                        say(es ? "No se pudo copiar el DLC (" + e.getMessage() + "). No se cambió nada."
-                               : "The DLC could not be copied (" + e.getMessage() + "). Nothing was changed.", true);
+                        say(es ? "No se pudo completar la instalación del DLC (" + e.getMessage() + "). Reinicia antes de volver a intentarlo."
+                               : "DLC installation did not finish (" + e.getMessage() + "). Restart before retrying.", true);
                     });
                 }
             }).start();
@@ -437,7 +438,7 @@ public class ExtraImportActivity extends Activity {
         try {
             SaveFolder.clearStage(staged);
             for (File q : found.quests) SaveFolder.copyChecked(q, new File(to, q.getName().toLowerCase(Locale.ROOT)));
-            if (!found.quests.isEmpty()) SaveIO.write(new File(staged, "ready"), new byte[0]);
+            if (!found.quests.isEmpty()) SaveFolder.markReady(this, staged);
         } catch (IOException e) {
             SaveActivity.deleteTree(staged);
             Log.e(TAG, "dlc import: " + e.getMessage());

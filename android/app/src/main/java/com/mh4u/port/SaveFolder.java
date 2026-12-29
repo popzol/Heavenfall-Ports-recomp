@@ -230,8 +230,9 @@ final class SaveFolder {
     }
 
     static boolean setPending(Context c, File folder, boolean keepFolder) {
+        boolean expected = describe(folder == null && !keepFolder ? local(c) : active(c)).valid;
         return AppHome.writeText(file(c, "save_folder_pending.txt"),
-                "folder=" + (folder == null ? "" : folder.getAbsolutePath()) + "\nkeep=" + (keepFolder ? "folder" : "device") + "\n");
+                "folder=" + (folder == null ? "" : folder.getAbsolutePath()) + "\nkeep=" + (keepFolder ? "folder" : "device") + "\nexpected=" + expected + "\n");
     }
 
     private static Map<String, String> keys(File f) {
@@ -244,6 +245,58 @@ final class SaveFolder {
     }
 
     /** As MHGU's: the change chosen last time, before the game runs. null: done or nothing to do; else why not. */
+    static void recover(File root) throws IOException {
+        SaveIO.recover(root);
+        SaveIO.recover(new File(root, "sdmc"));
+        // 1.3.0 could leave the only old copy here. Restore it before
+        // clearing incoming, including parts already replaced.
+        File legacy = new File(root, ".mh4u-old");
+        if (!SaveIO.present(legacy)) return;
+        SaveIO.Transfer transfer = new SaveIO.Transfer(root);
+        boolean any = false;
+        for (String t : TITLES) {
+            for (String name : new String[]{"data", "meta", "extdata"}) {
+                File old = new File(legacy, t + "/" + name);
+                if (!SaveIO.present(old)) continue;
+                File live = name.equals("data") ? dataDir(root, t) : name.equals("meta") ? metaFile(root, t) : extDir(root, t);
+                transfer.add(old, live, SaveIO.unique(new File(root, ".mh4u-recovered/" + t + "/" + name)));
+                any = true;
+            }
+        }
+        if (any) transfer.install(() -> {});
+    }
+
+    static void markReady(Context c, File staged) throws IOException {
+        SaveIO.write(new File(staged, "ready"), active(c).getAbsolutePath().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    static void checkTarget(File ready, File root, File selected) throws IOException {
+        String target = io.github.popzol.heavenfall.Records.read(ready);
+        if (target == null || (!target.isEmpty() && !target.equals(root.getAbsolutePath())))
+            throw new IOException("Cannot confirm the target save folder");
+        // An external folder already had an SD card at selection. Never
+        // recreate it on a disconnected mount to satisfy a pending import.
+        if (root.equals(selected) && !new File(root, "sdmc").isDirectory())
+            throw new IOException("Selected save unavailable in " + root);
+    }
+
+    static void prepareStart(Context c) throws IOException {
+        prepare(c, local(c));
+        if (!local(c).equals(active(c))) prepare(c, active(c));
+    }
+
+    static void prepare(Context c, File root) throws IOException {
+        for (File f : new File[]{file(c, "save_folder.txt"), new File(root, MARKER), new File(root, MARK_FILE)}) {
+            if (SaveIO.present(f) && io.github.popzol.heavenfall.Records.read(f) == null)
+                throw new IOException("can't read " + f);
+        }
+        Map<String, String> m = markOf(root);
+        long age = System.currentTimeMillis() / 1000 - parse(m.get("time"));
+        if (!closed(m) && age >= -60 && age < FRESH_S && m.containsKey("id") && !m.get("id").equals(deviceId(c)))
+            throw new IOException("Save in use on " + m.get("name"));
+        recover(root);
+    }
+
     static synchronized String applyPending(Context c) {
         File pend = file(c, "save_folder_pending.txt");
         if (!pend.isFile()) return null;
@@ -256,39 +309,48 @@ final class SaveFolder {
         try {
             if (!k.containsKey("folder") || (!keepFolder && !"device".equals(k.get("keep"))))
                 throw new IOException("incomplete folder change");
-            if (!pend.delete()) throw new IOException("can't consume folder change");
+            prepare(c, from);
             if (!path.isEmpty()) {
                 File to = new File(path);
+                prepare(c, to);
+                if (keepFolder && !describe(to).valid) throw new IOException("Selected save unavailable in " + to);
                 if (!to.isDirectory() && !to.mkdirs()) throw new IOException(es ? "no se pudo crear " + to : "couldn't make " + to);
                 if (AppHome.probe(to) != 0) throw new IOException(es ? "no se puede escribir en " + to : "can't write in " + to);
                 Info there = describe(to), here = describe(from);
+                if (!keepFolder && !here.valid && (there.valid || "true".equals(k.get("expected"))))
+                    throw new IOException("Selected save unavailable in " + from);
                 File sd = new File(to, "sdmc");
                 if (!sd.isDirectory() && !sd.mkdirs()) throw new IOException("couldn't make " + sd);
                 SaveIO.Finish select = () -> AppHome.write(file(c, "save_folder.txt"), to.getAbsolutePath());
-                if (!to.equals(from) && (!keepFolder || !there.valid) && here.valid) {
+                if (!to.equals(from) && !keepFolder && here.valid) {
                     backup(c, to, "folder");
                     backup(c, from, "moved");
-                    copySave(from, to, select);
+                    copySave(from, to, () -> {});
                 } else {
                     if (!to.equals(from) && here.valid) backup(c, from, "device");
-                    select.run();
                 }
+                select.run();
                 if (now != null && !now.equals(to)) unmark(c, now);
                 Log.i(TAG, "save folder: " + to + (keepFolder ? " (its save kept)" : " (this device's save copied there)"));
             } else if (now != null) {
                 File own = local(c);
                 SaveIO.Finish select = () -> {
-                    if (!file(c, "save_folder.txt").delete() && file(c, "save_folder.txt").exists())
-                        throw new IOException("save_folder.txt");
+                    SaveIO.consume(file(c, "save_folder.txt"));
                 };
-                if (keepFolder && describe(now).valid) {
+                prepare(c, own);
+                if (!keepFolder && "true".equals(k.get("expected")) && !describe(own).valid)
+                    throw new IOException("Selected save unavailable in " + own);
+                if (keepFolder && !describe(now).valid) throw new IOException("Selected save unavailable in " + now);
+                if (keepFolder) {
                     backup(c, own, "device");
-                    copySave(now, own, select);
-                } else select.run();
+                    copySave(now, own, () -> {});
+                }
+                select.run();
                 unmark(c, now);
                 Log.i(TAG, "save folder: back to the game's own" + (keepFolder ? " (the folder's save copied)" : ""));
             }
             file(c, "save_folder_state.txt").delete();
+            SaveIO.consume(pend);
         } catch (IOException e) {
             Log.e(TAG, "save folder: " + e.getMessage());
             error = e.getMessage();
@@ -302,28 +364,32 @@ final class SaveFolder {
      * the old one's place by renames, so the destination never holds a mix of two saves.
      */
     static void copySave(File from, File to, SaveIO.Finish finish) throws IOException {
-        File incoming = new File(to, ".mh4u-incoming"), old = new File(to, ".mh4u-old");
+        recover(from);
+        recover(to);
+        File incoming = new File(to, ".mh4u-incoming"), old = new File(to, ".mh4n-prior");
         clearStage(incoming);
-        if (SaveIO.present(old)) throw new IOException("previous save still in " + old);
-        SaveIO.Transfer transfer = new SaveIO.Transfer();
+        SaveIO.Transfer transfer = new SaveIO.Transfer(to);
         for (String t : TITLES) {
             if (!SaveIO.present(new File(dataDir(from, t), "system"))) continue;
             if (SaveIO.present(metaFile(from, t)))
                 stage(transfer, metaFile(from, t), metaFile(to, t), incoming, old, t + "/meta");
+            else transfer.add(null, metaFile(to, t), new File(old, t + "/meta"));
             if (SaveIO.present(extDir(from, t)))
                 stage(transfer, extDir(from, t), extDir(to, t), incoming, old, t + "/extdata");
+            else transfer.add(null, extDir(to, t), new File(old, t + "/extdata"));
             stage(transfer, dataDir(from, t), dataDir(to, t), incoming, old, t + "/data");
+        }
+        for (String t : TITLES) {
+            if (!SaveIO.present(new File(dataDir(from, t), "system"))) continue;
+            SaveIO.same(dataDir(from, t), new File(incoming, t + "/data"));
+            SaveIO.same(extDir(from, t), new File(incoming, t + "/extdata"));
+            SaveIO.same(metaFile(from, t), new File(incoming, t + "/meta"));
         }
         install(transfer, incoming, old, finish);
     }
 
     static void install(SaveIO.Transfer transfer, File incoming, File old, SaveIO.Finish finish) throws IOException {
-        try {
-            transfer.install(finish);
-        } catch (IOException e) {
-            if (e.getSuppressed().length == 0) deleteTree(old);
-            throw e;
-        }
+        transfer.install(finish);
         deleteTree(incoming);
         deleteTree(old);
     }
@@ -332,24 +398,13 @@ final class SaveFolder {
             throws IOException {
         File staged = new File(incoming, name);
         copyTree(src, staged);
-        sameTree(src, staged);
+        SaveIO.same(src, staged);
         transfer.add(staged, dst, new File(old, name));
     }
 
     static void clearStage(File dir) throws IOException {
         deleteTree(dir);
         if (dir.exists()) throw new IOException("can't clear " + dir);
-    }
-
-    private static void sameTree(File a, File b) throws IOException {
-        if (a.isDirectory()) {
-            File[] kids = a.listFiles();
-            if (kids == null) throw new IOException("can't read " + a);
-            for (File k : kids) if (!k.getName().startsWith(".")) sameTree(k, new File(b, k.getName()));
-            return;
-        }
-        long sum = crc(a);
-        if (sum < 0 || !b.isFile() || a.length() != b.length() || sum != crc(b)) throw new IOException("the copy of " + a.getName() + " differs: " + b);
     }
 
     static long crc(File f) {
@@ -383,7 +438,13 @@ final class SaveFolder {
         File keep = SaveIO.unique(new File(backups(c), stamp + "-" + what));
         File partial = SaveIO.unique(new File(keep.getPath() + ".part"));
         try {
-            if (!copySaveInto(root, partial)) return null;
+            prepare(c, root);
+            try {
+                if (!copySaveInto(root, partial)) return null;
+            } catch (IOException changed) {
+                clearStage(partial);
+                if (!copySaveInto(root, partial)) throw changed;
+            }
             SaveIO.move(partial, keep);
         } finally {
             deleteTree(partial);
@@ -397,7 +458,8 @@ final class SaveFolder {
      * io.github.popzol.heavenfall.UpdateBackups): per title the save folder, its format record and the extdata (the app's
      * and the mod's files in it, the sidecars hfxuNa/b and hfxcNa/b among them). False when root holds none of them.
      */
-    static boolean copySaveInto(File root, File keep) throws IOException {
+    static synchronized boolean copySaveInto(File root, File keep) throws IOException {
+        recover(root);
         boolean any = false;
         for (String t : TITLES) {
             boolean data = SaveIO.present(dataDir(root, t)), meta = SaveIO.present(metaFile(root, t));
@@ -407,6 +469,11 @@ final class SaveFolder {
             if (meta) copyChecked(metaFile(root, t), new File(keep, t + "/00000001.metadata"));
             if (ext) copyTree(extDir(root, t), new File(keep, t + "/extdata"));
             any = true;
+        }
+        for (String t : TITLES) {
+            SaveIO.same(dataDir(root, t), new File(keep, t + "/data"));
+            SaveIO.same(metaFile(root, t), new File(keep, t + "/00000001.metadata"));
+            SaveIO.same(extDir(root, t), new File(keep, t + "/extdata"));
         }
         return any;
     }
@@ -493,9 +560,9 @@ final class SaveFolder {
         String stamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
         File keep = SaveIO.unique(new File(backups(c), stamp + "-conflict"));
         File incoming = new File(root, ".mh4u-conflicts"), old = new File(root, ".mh4u-conflicts-old");
+        prepare(c, root);
         clearStage(incoming);
-        if (old.exists()) throw new IOException("previous save still in " + old);
-        SaveIO.Transfer transfer = new SaveIO.Transfer();
+        SaveIO.Transfer transfer = new SaveIO.Transfer(root);
         List<File> conflicts = new ArrayList<>();
         for (String t : TITLES) {
             File d = dataDir(root, t);
