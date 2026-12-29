@@ -23,8 +23,8 @@ ProcessMemory ReadProcessMemory() {
     PROCESS_MEMORY_COUNTERS_EX counters{};
     counters.cb = sizeof counters;
     if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters)) {
-        m.resident_kb = static_cast<long>(counters.WorkingSetSize / 1024);
-        m.anon_kb = static_cast<long>(counters.PrivateUsage / 1024);
+        m.resident_kb = MemoryKb(counters.WorkingSetSize);
+        m.anon_kb = MemoryKb(counters.PrivateUsage);
     }
     m.available_kb = AvailableMemoryKb();
     return m;
@@ -36,7 +36,7 @@ long AvailableMemoryKb(bool check_commit) {
     if (!GlobalMemoryStatusEx(&status)) return -1;
     const auto available = check_commit && status.ullAvailPageFile < status.ullAvailPhys
                                ? status.ullAvailPageFile : status.ullAvailPhys;
-    return static_cast<long>(available / 1024);
+    return MemoryKb(available);
 }
 
 u64 DeviceMemoryMb() {

@@ -3,9 +3,16 @@
 // reading /proc/self/maps takes the process's memory map lock, so it is not done here, on the renderer thread.
 #pragma once
 
+#include <climits>
+
 #include "mh4n/types.h"
 
 namespace mh4n {
+
+constexpr long MemoryKb(u64 bytes) {
+    const u64 kb = bytes / 1024;
+    return kb > LONG_MAX ? LONG_MAX : static_cast<long>(kb);
+}
 
 struct ProcessMemory {
     long resident_kb = -1;      // resident (Windows: the working set)
