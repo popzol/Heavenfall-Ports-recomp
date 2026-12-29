@@ -1115,15 +1115,24 @@ private:
         }
 
         // MAX is `src1 > src2 ? src1 : src2` and MIN `src1 < src2 ? src1 : src2` (a NaN src1 gives
-        // src2, a NaN src2 gives NaN), selected on the bits so that it cannot become fmax / fmin.
+        // src2, a NaN src2 gives NaN). Even a selection on bits can become fmax/fmin
+        // on NVIDIA. Exact arithmetic must explicitly preserve a NaN second operand.
         shader.AddLine("vec4 pica_max(vec4 a, vec4 b) {{");
         ++shader.scope;
-        shader.AddLine("return uintBitsToFloat(mix(floatBitsToUint(b), floatBitsToUint(a), greaterThan(a, b)));");
+        if (exact) {
+            shader.AddLine("return mix(mix(b, a, greaterThan(a, b)), b, pica_isnan(b));");
+        } else {
+            shader.AddLine("return uintBitsToFloat(mix(floatBitsToUint(b), floatBitsToUint(a), greaterThan(a, b)));");
+        }
         --shader.scope;
         shader.AddLine("}}\n");
         shader.AddLine("vec4 pica_min(vec4 a, vec4 b) {{");
         ++shader.scope;
-        shader.AddLine("return uintBitsToFloat(mix(floatBitsToUint(b), floatBitsToUint(a), lessThan(a, b)));");
+        if (exact) {
+            shader.AddLine("return mix(mix(b, a, lessThan(a, b)), b, pica_isnan(b));");
+        } else {
+            shader.AddLine("return uintBitsToFloat(mix(floatBitsToUint(b), floatBitsToUint(a), lessThan(a, b)));");
+        }
         --shader.scope;
         shader.AddLine("}}\n");
 
