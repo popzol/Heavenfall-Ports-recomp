@@ -178,7 +178,14 @@ private:
         const bool flush = (flags & 0xFF) != 0;
         const bool update_timestamp = (flags & 0xFF00) != 0;
 
-        std::vector<u8> bytes(std::min<u64>(length, mapped->Size()));
+        if (length > mapped->Size()) {
+            Reply& reply = request.MakeReply(2, 2);
+            reply.Push(kResultInvalidBufferDescriptor);
+            reply.Push<u32>(0);
+            reply.PushMappedBuffer(*mapped);
+            return Handled::Done;
+        }
+        std::vector<u8> bytes(length);
         if (!bytes.empty()) {
             mapped->Read(bytes.data(), 0, static_cast<u32>(bytes.size()));
         }
@@ -202,19 +209,20 @@ private:
     // Inputs:  0: 0x08050080, 1-2: size. Azahar records the size whether or not the backend took it.
     void SetSize(Request& request) {
         const u64 size = request.Pop<u64>();
+        if (!backend_->SetSessionSize(size)) {
+            request.MakeReply(1, 0).Push(kResultHostFailure);
+            return;
+        }
         size_ = size;
-        backend_->SetSize(size);
         request.MakeReply(1, 0).Push(kResultSuccess);
     }
 
     void Close(Request& request) {
-        backend_->Close();
-        request.MakeReply(1, 0).Push(kResultSuccess);
+        request.MakeReply(1, 0).Push(backend_->Close() ? kResultSuccess : kResultHostFailure);
     }
 
     void Flush(Request& request) {
-        backend_->Flush();
-        request.MakeReply(1, 0).Push(kResultSuccess);
+        request.MakeReply(1, 0).Push(backend_->Flush() ? kResultSuccess : kResultHostFailure);
     }
 
     void SetPriority(Request& request) {

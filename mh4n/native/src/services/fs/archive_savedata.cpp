@@ -125,7 +125,7 @@ Result SaveDataArchive::OpenFile(const Path& path, u32 mode, u32 attributes, std
             MH4N_LOG(Error, kLog, "OpenFile: {} does not exist and the create flag is not set", full_path);
             return kResultFileNotFound;
         }
-        host::CreateEmptyFile(full_path);
+        if (!host::CreateEmptyFile(full_path)) return kResultHostFailure;
         break;
     case PathParser::FileFound:
         break;
@@ -237,8 +237,7 @@ Result SaveDataArchive::FileCreate(const Path& path, u64 size, u32 attributes) {
     }
     if (size == 0) {
         if (allow_zero_size_create_) {
-            host::CreateEmptyFile(full_path);
-            return kResultSuccess;
+            return host::CreateEmptyFile(full_path) ? kResultSuccess : kResultHostFailure;
         }
         MH4N_LOG(Debug, kLog, "CreateFile: a zero-size file is not supported");
         return kResultUnsupportedOpenFlags;
@@ -320,8 +319,7 @@ Result SaveDataArchive::Control(u32 action, const u8* input, std::size_t input_s
     (void)input, (void)output;
     MH4N_LOG(Debug, kLog, "ControlArchive {}: action={:08X} input_size={:08X} output_size={:08X}", GetName(), action,
              input_size, output_size);
-    host::SyncDirectoryTree(mount_point_);
-    return kResultSuccess;
+    return host::SyncDirectoryTree(mount_point_) ? kResultSuccess : kResultHostFailure;
 }
 
 // ---- directories ------------------------------------------------------------------------------------------------
@@ -384,7 +382,12 @@ Result OpenSdSave(const FsState& state, u64 program_id, std::unique_ptr<ArchiveB
     }
     const std::string sdmc = SdmcDirectory(state);
     const std::string concrete = sdmc.empty() ? std::string() : SaveDataPath(sdmc, program_id);
-    if (concrete.empty() || !host::Exists(concrete)) {
+    std::error_code ec;
+    if (!concrete.empty() && (std::filesystem::exists(host::ToPath(concrete.substr(0, concrete.size() - 1) + ".format-old"), ec) || ec)) {
+        return kResultHostFailure;
+    }
+    if (concrete.empty() || !std::filesystem::exists(host::ToPath(concrete), ec)) {
+        if (ec) return kResultHostFailure;
         // Not formatted yet: the game answers by formatting it.
         return kResultNotFormatted;
     }
@@ -393,8 +396,7 @@ Result OpenSdSave(const FsState& state, u64 program_id, std::unique_ptr<ArchiveB
     return kResultSuccess;
 }
 
-// ArchiveSource_SDSaveData::Format: the save's folder is deleted and made again, and the format info is
-// written next to it. A metadata file that cannot be written is not an error (Azahar's answer).
+// Format replaces the save and writes the format info next to it.
 Result FormatSdSave(const FsState& state, u64 program_id, const ArchiveFormatInfo& info) {
     const std::string sdmc = SdmcDirectory(state);
     if (sdmc.empty()) {
@@ -405,15 +407,26 @@ Result FormatSdSave(const FsState& state, u64 program_id, const ArchiveFormatInf
         return kResultHostFailure;
     }
     const std::string concrete = SaveDataPath(sdmc, program_id);
-    host::DeleteDirectoryRecursively(concrete);
-    if (!host::CreateFullPath(concrete)) {
-        MH4N_LOG(Error, kLog, "FormatSaveData: cannot make {}", concrete);
+    // Keep the previous save until both the new directory and its metadata are ready.
+    const std::string live = concrete.substr(0, concrete.size() - 1);
+    const std::string old = live + ".format-old";
+    std::error_code ec;
+    if (std::filesystem::exists(host::ToPath(old), ec) || ec) return kResultHostFailure;
+    const bool replacing = std::filesystem::is_directory(host::ToPath(live), ec);
+    if (ec && ec != std::errc::no_such_file_or_directory) return kResultHostFailure;
+    if (replacing) {
+        std::filesystem::rename(host::ToPath(live), host::ToPath(old), ec);
+        if (ec) return kResultHostFailure;
     }
-    const std::array<u8, 16> bytes = EncodeFormatInfo(info);
-    if (!host::WriteFileDurably(SaveDataMetadataPath(sdmc, program_id), bytes.data(), bytes.size())) {
-        MH4N_LOG(Warning, kLog, "FormatSaveData: cannot write the metadata of {}", concrete);
+    const auto bytes = EncodeFormatInfo(info);
+    if (!host::CreateFullPath(concrete) || !host::SyncDirectory(concrete) ||
+        !host::WriteFileDurably(SaveDataMetadataPath(sdmc, program_id), bytes.data(), bytes.size())) {
+        host::RemoveEmptyDirectory(live);
+        if (replacing) std::filesystem::rename(host::ToPath(old), host::ToPath(live), ec);
+        return kResultHostFailure;
     }
-    host::SyncDirectory(concrete);
+    if (!host::SyncDirectory(host::ToUtf8(host::ToPath(live).parent_path()))) return kResultHostFailure;
+    if (replacing && !host::DeleteDirectoryRecursively(old)) return kResultHostFailure;
     return kResultSuccess;
 }
 
