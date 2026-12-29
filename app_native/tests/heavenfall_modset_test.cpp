@@ -146,7 +146,13 @@ int main() {
         zone[7] = 2 | (1 << 2) | (3 << 4);                                 // (Disabled with Auto-Combine and trigger set)
         CHECK(wheel_place(r, "enabled", zone, all_on) == 0);
         zone[7] = 1 | (2 << 2) | (4 << 4);                                 // (Enabled with Auto-Combine and ZR set)
-        CHECK(wheel_place(r, "enabled", zone, all_on) == 1);
+        CHECK(wheel_enabled(r, zone, true, all_on) == 1);
+        CHECK(wheel_enabled(r, zone, false, all_on) == 0);
+        CHECK(wheel_enabled(r, zone, true, qol_off) == 0);
+        std::string partial = rows_text();
+        partial.replace(partial.find("enabled"), 7, "position");
+        const auto missing = parse_rows(partial);
+        CHECK(missing.ok && wheel_enabled(missing, zone, true, all_on) == -1);
         CHECK(wheel_place(r, "enabled", zone, qol_off) == 0);              // (Quality of life switch off: wheel off)
         zone[0] = 'X';                                                     // (not the mod's zone: default 0)
         CHECK(wheel_place(r, "enabled", zone, all_on) == 0);

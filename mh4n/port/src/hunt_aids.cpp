@@ -141,12 +141,6 @@ bool HeapPointer(u32 p) {
     return p >= 0x08000000 && p < 0x10000000 && (p & 3) == 0;
 }
 
-/// The code's data, the application heap or the linear heap (the monster table's rows live there).
-bool DataPointer(u32 p) {
-    return (p & 3) == 0 && ((p >= 0x00100000 && p < 0x01200000) || (p >= 0x08000000 && p < 0x10000000) ||
-                            (p >= 0x14000000 && p < 0x1c000000) || (p >= 0x30000000 && p < 0x38000000));
-}
-
 /// `monster`'s status block if it is a large monster (the game's test, 0x0068882c), else 0.
 u32 LargeMonsterInfo(RCtx* ctx, u32 monster) {
     const u32 info = HeapPointer(monster) ? rd32(ctx, monster + EM_INFO) : 0;

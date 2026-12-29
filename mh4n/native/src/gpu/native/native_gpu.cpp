@@ -8901,7 +8901,7 @@ private:
     struct PlEntry : VcRange {     // (VcRange: the list in guest memory, physical)
         u64 offset = 0;            // its list's words, then its table's, in the vertex ring's buffer
         u32 kept = 0;              // the triangles the table names (WritePullTriangles)
-        u64 spot = 0;
+        PullListStamp spot;
         u64 full = 0;              // (MH4N_VCACHE_CHECK)
         std::vector<u8> whole;     // (VcWholeMax) the list's guest bytes, compared at each use
     };
@@ -8918,7 +8918,7 @@ private:
     // sure they are free). Sets pull_cached_list_word_ and pull_cached_table_word_; returns the triangles kept.
     u32 PlLookup(const vertex::LoadedDraw& d, u64 room) {
         const u32 bytes = d.count * (d.index_source_u16 ? 2u : 1u);
-        const u64 spot = VcSpot(d.index_source, bytes);
+        const PullListStamp spot(d, VcSpot(d.index_source, bytes));
         PlEntry& e = plcache_[PlKey{d.index_source, d.count, static_cast<u8>(d.index_source_u16 ? 1 : 0),
                                     static_cast<u8>(d.topology)}];
         const bool whole = bytes <= VcWholeMax();

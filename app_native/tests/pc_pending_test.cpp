@@ -11,6 +11,17 @@ struct View {
 };
 
 int main() {
+    pc_screens::ImportTiling tiling;
+    tiling.Configure(false, false);  // query unavailable, try the renderer's choice
+    if (tiling.Skip(true) || tiling.Skip(false)) return 6;
+    tiling.Configure(true, true);    // keep the linear path where both are supported
+    if (tiling.Skip(true)) return 7;
+    tiling.Configure(false, true);   // GL advertises optimal alone
+    if (!tiling.optimal || !tiling.Skip(true) || tiling.Skip(false)) return 8;
+    tiling.Configure(true, true);
+    tiling.optimal = true;           // runtime rejection, linear pictures still queued
+    if (!tiling.Skip(true) || !tiling.Skip(true) || tiling.Skip(false)) return 9;
+
     // In a queue with room the new picture may finish during this pass.
     View small;
     small.pending_count = 1;

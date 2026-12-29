@@ -158,9 +158,8 @@ std::unique_ptr<SharedImages> SharedImages::Create(const std::shared_ptr<Backend
     // where the device can draw into it so (MH4N_SHARED_TILING=optimal, or `optimal`: optimal tiling): its memory is plain
     // pixels, with no compression or other metadata of the driver's that the GL side, which waits for the picture on the
     // CPU and is told nothing of its layout, could read wrong (optimal tiling on an RX 6800 XT showed black screens now
-    // and then). The app asks for optimal tiling (present::SetSharedOptimalTiling) when its OpenGL refuses a linear
-    // buffer (B521: NVIDIA's refused a top screen's, 2120 or 2176 pixels a row, GL_INVALID_VALUE; its optimal ones are
-    // taken).
+    // and then). The app can request optimal tiling before the first allocation
+    // if OpenGL does not advertise linear RGBA8 textures, or after an import failed (B521).
     if (backend == nullptr) return fail("no backend");
     const auto& enabled = backend->EnabledExtensions();
     if (std::find(enabled.begin(), enabled.end(), "VK_KHR_external_memory_win32") == enabled.end()) {
@@ -196,7 +195,8 @@ std::unique_ptr<SharedImages> SharedImages::Create(const std::shared_ptr<Backend
                props.imageFormatProperties.maxExtent.width >= 4096 && props.imageFormatProperties.maxExtent.height >= 4096;
     };
     const char* tiling_env = std::getenv("MH4N_SHARED_TILING");
-    const bool want_optimal = optimal || (tiling_env != nullptr && std::string(tiling_env) == "optimal");
+    const bool want_optimal = optimal || present::SharedOptimalTiling() ||
+                              (tiling_env != nullptr && std::string(tiling_env) == "optimal");
     if (!want_optimal && exportable(VK_IMAGE_TILING_LINEAR)) {
         impl->tiling = VK_IMAGE_TILING_LINEAR;
     } else if (exportable(VK_IMAGE_TILING_OPTIMAL)) {

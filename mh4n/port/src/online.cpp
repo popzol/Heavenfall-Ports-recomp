@@ -229,11 +229,6 @@ bool HeapPointer(u32 p) {
     return (p & 3) == 0 && ((p >= 0x08000000 && p < 0x10000000) || (p >= 0x14000000 && p < 0x1c000000));
 }
 
-bool DataPointer(u32 p) {
-    return (p & 3) == 0 && ((p >= 0x00100000 && p < 0x01200000) || (p >= 0x08000000 && p < 0x10000000) ||
-                            (p >= 0x14000000 && p < 0x1c000000) || (p >= 0x30000000 && p < 0x38000000));
-}
-
 bool SaneFactor(float f) {
     return std::isfinite(f) && f >= FACTOR_MIN && f <= FACTOR_MAX;
 }

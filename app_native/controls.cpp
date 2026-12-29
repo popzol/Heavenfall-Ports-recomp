@@ -28,6 +28,7 @@
 #include "mh4n/host.h"
 #include "town.h"
 #include "weapon_tree_ui.h"
+#include "heavenfall_modset.h"
 #include "yield_table.h"  // heavenfall: Heavenfall's mod takes the right stick as the C-stick (B187)
 #include "pad_layout.h"  // heavenfall (B305): which axes of a generic controller are its right stick
 #include "item_wheel_ui.h"
@@ -1445,7 +1446,7 @@ void pad_capture_poll() {
 }
 }  // namespace
 
-ControlsInput controls_input(std::uint32_t game_frame) {
+ControlsInput controls_input(std::uint32_t game_frame, std::uint32_t ui_buttons, bool game_menu) {
     pad_capture_poll();
     input_report();
     kbm_poll();
@@ -1568,7 +1569,8 @@ ControlsInput controls_input(std::uint32_t game_frame) {
     // BEGIN heavenfall: with Heavenfall's code mod on, the Camera choice Port's turns the port's camera except while the stick
     // reaches the game (L held: the Radial Menu; a menu: Edit Slots), Game's makes the stick, the keys and the mouse the
     // game's C-stick, which Better Camera turns (yield_table.h TurnsPortCamera)
-    const bool to_game = Port::Yield::StickToGame();
+    const bool to_game = Port::Yield::StickToGameNow(game_menu, ((out.buttons | ui_buttons) & mh4n::kPadL) != 0,
+                                                      hfms::live_wheel_enabled());
     const bool turn_stick = Port::Yield::TurnsPortCamera(Port::Yield::Source::Stick, hook, g_set.cstick, Port::Yield::On(), to_game);
     const bool turn_drag = Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, hook, g_set.cstick, Port::Yield::On(), to_game);
     // END heavenfall

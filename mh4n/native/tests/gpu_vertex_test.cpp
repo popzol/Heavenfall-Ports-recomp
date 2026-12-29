@@ -38,6 +38,7 @@
 
 #include "gpu/pica/command_processor.h"
 #include "gpu/pica/recording_backend.h"
+#include "gpu/native/vertex_input.h"
 #include "gpu/vertex/vertex_loader.h"
 #include "gpu_capture/capture_host.h"
 #include "gpu_capture/mgpu.h"
@@ -1101,6 +1102,30 @@ TEST_CASE("a 16-bit index list with 0xFFFF is widened to 32-bit where a restart 
     }
 }
 
+TEST_CASE("a missed index write outside the samples cannot reuse a pull list with a different range") {
+    Scene sc;
+    sc.SetAttr(0, 1, 1);
+    sc.SetLoader(0, 0, {0}, 1);
+    std::vector<u32> values(3072);
+    for (u32 i = 0; i < values.size(); ++i) values[i] = i % 4;
+    VertexLoader loader(VertexCaps{});
+    LoadedDraw draw;
+    const auto stamp = [&] {
+        sc.Indexed(Indices16(values), true, static_cast<u32>(values.size()));
+        loader.LoadInto(sc.host, sc.draw, draw, false, true);
+        REQUIRE(draw.indices_deferred);
+        return native::PullListStamp(draw, 42);  // identical sampled bytes
+    };
+    values[100] = 500;
+    const auto before = stamp();
+    CHECK(before == stamp());
+    values[100] = 2;
+    CHECK_FALSE(before == stamp());
+    for (auto& v : values) ++v;
+    values[100] = 500;
+    CHECK_FALSE(before == stamp());  // same maximum, new minimum
+}
+
 TEST_CASE("a deferred index list: the values as read and their range, packed later as LoadInto packs it") {
     const std::vector<u32> list = {7, 3, 9, 0xFFFF, 4, 3};
     for (const bool restart : {false, true}) {
@@ -1299,6 +1324,29 @@ TEST_CASE("the default flag covers attributes 8 to 11 (mask bits 8-11) and ids 1
     LoadAndCompare(sc2, VertexCaps{}, &ld2);
     CHECK(ld2.attributes[8].binding == 0);
     CHECK(ld2.attributes[9].binding == 1);
+}
+
+TEST_CASE("a final attribute cannot run past the stride even when the host would pad it") {
+    Scene sc;
+    sc.SetAttr(0, kPicaFloat, 4);
+    sc.SetLoader(0, 0, {0}, 4);
+    sc.Put(0, Random(12, 60));
+    sc.Arrays(0, 3);
+    VertexCaps caps;
+    caps.stride_alignment = 16;
+    VertexLoader loader(caps);
+    LoadedDraw ld;
+    for (bool copy : {false, true}) {
+        loader.LoadInto(sc.host, sc.draw, ld, copy);
+        CHECK(ld.status == LoadStatus::Unmapped);
+        CHECK(ld.buffers.empty());
+    }
+    sc.SetLoader(0, 0, {12, 0}, 16);  // four bytes of padding before the float4
+    loader.LoadInto(sc.host, sc.draw, ld, false);
+    CHECK(ld.status == LoadStatus::Unmapped);
+    sc.SetLoader(1, 0, {0}, 16);       // replaces the malformed source
+    loader.LoadInto(sc.host, sc.draw, ld, false);
+    CHECK(ld.status == LoadStatus::Ok);
 }
 
 TEST_CASE("a loader without a stride provides nothing; the later of two loaders wins") {

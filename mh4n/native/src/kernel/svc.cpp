@@ -84,6 +84,10 @@ enum SvcNumber : u32 {
     kOutputDebugString = 0x3D,
     kFlushProcessDataCache = 0x54,
     kControlProcessMemory = 0x70,
+    kFlushDataCacheRange = 0x91,
+    kFlushEntireDataCache = 0x92,
+    kInvalidateInstructionCacheRange = 0x93,
+    kInvalidateEntireInstructionCache = 0x94,
     kControlProcess = 0xB3,
 };
 
@@ -318,6 +322,12 @@ void SvcTable::Impl::Dispatch(SvcFrame& f) {
     case kOutputDebugString: OutputDebugString(f); break;
     case kFlushProcessDataCache: FlushProcessDataCache(f); break;
     case kControlProcessMemory: ControlProcessMemory(f); break;
+    // Luma3DS cache maintenance. Pack loading ends with 0x94. Guest writes are already
+    // visible and the port has no guest instruction cache to invalidate.
+    case kFlushDataCacheRange:
+    case kFlushEntireDataCache:
+    case kInvalidateInstructionCacheRange:
+    case kInvalidateEntireInstructionCache: Return(f.ctx, kResultSuccess); break;
     case kControlProcess: ControlProcess(f); break;
     default: LogUnknown(f); break;
     }

@@ -3005,6 +3005,7 @@ TEST_CASE("N1-12c: the same request in SaveData, ExtSaveData and SharedExtSaveDa
         });
         CHECK(status == 0);
         CHECK(r["create"] == kResultSuccess);
+        CHECK_FALSE(f.Logged("gamecoin.dat already exists"));
         CHECK(r["create again"] == kFileAlreadyExists);          // 0xC82044B4
         CHECK(r["create over a directory"] == kFileAlreadyExists);
         CHECK(r["create under a file"] == kUnexpectedFileOrDirectory);

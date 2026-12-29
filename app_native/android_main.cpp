@@ -73,6 +73,7 @@
 #include "settings_panel.h"
 #include "quick_items.h"
 #include "second_screen.h"
+#include "android_screen.h"
 #include "shared_screens.h"
 #include "town.h"
 #include "verify_files.h"
@@ -1291,6 +1292,9 @@ int main(int argc, char* argv[]) {
         live->SetTouch(mh4n::input_live::TouchPoint{static_cast<u16>(std::clamp(u, 0.0f, 0.999f) * 320),
                                                     static_cast<u16>(std::clamp(v, 0.0f, 0.999f) * 240)});
     };
+    auto cancel_touch = [&] {
+        android_screen::CancelTouch(touching, touching_items, touching_second, [&] { touch_at(0, 0, false); });
+    };
     auto inside_bottom = [&](float x, float y) {
         const SDL_FRect& b = layout.bottom;
         return layout.bottom_shown && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
@@ -1300,7 +1304,8 @@ int main(int argc, char* argv[]) {
     // the controllers', the keyboard's and the touch controls' state, to the game when it changed
     auto send_input = [&] {
         const UiInput ui = ui_take_input();
-        const ControlsInput pad = controls_input(shown_game_frame);
+        const bool game_menu = Port::Hooks::CurrentGameState().menu == 1;
+        const ControlsInput pad = controls_input(shown_game_frame, ui.buttons, game_menu);
         mh4n::InputState in;
         in.buttons = pad.buttons | ui.buttons;
         const bool ui_circle = ui.circle_x != 0 || ui.circle_y != 0, ui_cstick = ui.cstick_x != 0 || ui.cstick_y != 0;
@@ -1312,7 +1317,7 @@ int main(int argc, char* argv[]) {
         in.zr = pad.zr || ui.zr;
         // (the port's target and skip buttons see ZL and ZR even with the game's Circle Pad Pro option off)
         Port::Hooks::SetHostTriggers(in.zl, in.zr);
-        hf_pad_to_game(in);  // heavenfall (B187, B907)
+        hf_pad_to_game(in, game_menu);  // heavenfall (B187, B907)
         const float yaw = ui.cam_yaw + pad.cam_yaw, pitch = ui.cam_pitch + pad.cam_pitch;
         if (yaw != 0 || pitch != 0) {
             Port::Hooks::AddCameraTurn(yaw, pitch);
@@ -1358,7 +1363,12 @@ int main(int argc, char* argv[]) {
             had_events = true;
             last_input_ms = SDL_GetTicks();
             DiagWindowEvent(e);  // (the log's timeline: background, focus, size, low memory)
-            switch (e.type) {  // (the pacing trace: when an input came, and how long SDL had it)
+            switch (e.type) {
+            case SDL_EVENT_WILL_ENTER_BACKGROUND:
+            case SDL_EVENT_DID_ENTER_BACKGROUND:
+                cancel_touch();  // before a menu takes the event, the matching finger up may never arrive
+                break;
+            // The pacing trace: when an input came, and how long SDL had it.
             case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP:
             case SDL_EVENT_GAMEPAD_AXIS_MOTION: case SDL_EVENT_JOYSTICK_BUTTON_DOWN: case SDL_EVENT_JOYSTICK_BUTTON_UP:
             case SDL_EVENT_JOYSTICK_AXIS_MOTION: case SDL_EVENT_JOYSTICK_HAT_MOTION: case SDL_EVENT_FINGER_DOWN: case SDL_EVENT_FINGER_UP:
@@ -1620,11 +1630,7 @@ int main(int argc, char* argv[]) {
                 else std::fprintf(stderr, "[app] %s: the touch screen back in the window (%s)\n", diag_clock(), kNames[back]);
                 second_active = active;
                 second_dirty = true;
-                if (!active && touching_second) {  // (a finger on it when it went: let go)
-                    touching = touching_second = false;
-                    if (auto* rt = g_runtime.load())
-                        if (auto live = mh4n::input_live::Find(*rt)) live->SetTouch(std::nullopt);
-                }
+                if (!active && touching_second) cancel_touch();
             }
             if (display.mode == DisplayOptions::Second && !active) shown_display.mode = display.before;
         }

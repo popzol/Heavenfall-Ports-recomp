@@ -80,13 +80,13 @@ public:
     gpu::Gpu* WrappedGpu() override { return inner_.get(); }  // (render2: the queue finds the renderer's AheadGpu through it)
 
 private:
-    // At village entry keep just the last loading picture, never a queue of
-    // intermediate frames. Published sequence numbers and game time still advance.
+    // Keep the loading picture and at most one pair waiting for GPU completion.
+    // Published sequence numbers and game time still advance.
     struct VillageEntry {
         u32 id = 0;
         u64 armed_ns = 0, held_ns = 0;
         u64 preview = 0;
-        present::DisplayFrame loading;
+        present::DisplayFrame loading, pending;
     } village_;
     u64 transfer_[2] = {};
     void ShowVillageWhenReady(present::DisplayFrame& frame, u32 entry, u64 now);

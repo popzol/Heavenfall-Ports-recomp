@@ -341,10 +341,8 @@ inline bool SharedPicturesRefused() {
     return detail::Flags().shared_refused.load(std::memory_order_relaxed);
 }
 
-// The app's side refused a shared picture in linear tiling (Win32SharedMemory::linear; its OpenGL would not import it):
-// the renderer makes its shared buffers again in optimal tiling from its next screen on, before the app gives up on
-// shared pictures (B521). Set by the app (any thread; false again when a run starts), read by the renderer on its own
-// thread.
+// OpenGL lacks linear RGBA8 tiling or refused a linear import. Use optimal tiling
+// from the first allocation or rebuild the pool on the next screen (B521).
 inline void SetSharedOptimalTiling(bool optimal) {
     detail::Flags().optimal_tiling.store(optimal, std::memory_order_relaxed);
 }

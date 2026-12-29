@@ -4,6 +4,19 @@
 
 namespace pc_screens {
 
+// Only choose optimal up front when GL explicitly rules out linear RGBA8.
+struct ImportTiling {
+    bool optimal = false;
+    unsigned stale = 0;
+
+    void Configure(bool linear_supported, bool optimal_supported) {
+        optimal = optimal_supported && !linear_supported;
+        stale = 0;
+    }
+    // Linear pictures already in flight when the renderer switched pools.
+    bool Skip(bool linear) const { return linear && optimal; }
+};
+
 // Called after the first Ready() returned false. Poll a full queue before evicting
 // anything. An existing entry can become ready during the poll and leave the queue.
 template<class View, class Picture, class Region, class Poll>

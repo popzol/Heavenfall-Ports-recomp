@@ -48,6 +48,12 @@ TEST_CASE("shared_images/the_second_chance_makes_buffers_in_optimal_tiling_and_s
         return;
     }
     CheckScreenBuffer(*first, first->Linear());
+    // GL can report optimal as the only supported tiling before the first allocation.
+    present::SetSharedOptimalTiling(true);
+    auto initial = rhi::SharedImages::Create(backend, &why);
+    present::SetSharedOptimalTiling(false);
+    REQUIRE_MESSAGE(initial != nullptr, why);
+    CheckScreenBuffer(*initial, false);
     std::unique_ptr<rhi::SharedImages> optimal = rhi::SharedImages::Create(backend, &why, /*optimal=*/true);
     REQUIRE_MESSAGE(optimal != nullptr, why);
     CHECK_FALSE(optimal->Linear());

@@ -23,7 +23,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -51,10 +50,7 @@ bool g_gl = false;          // SDL's OpenGL renderer, the functions loaded
 bool g_available = false;   // the renderer's buffers can be imported here
 bool g_refused = false;     // ... and were refused: the screens come as pixels
 bool g_uuid_checked = false;
-bool g_optimal_asked = false;  // a linear buffer was refused: the renderer asked for optimal tiling (B521)
-unsigned g_linear_after = 0;   // linear buffers refused since (the ones made before the renderer switched)
-bool g_pending_second_chance = false;  // the last refusal waits for the optimal buffers (Show does not give up yet)
-unsigned g_refusals = 0;
+pc_screens::ImportTiling g_tiling;
 int g_upscale = 0;          // 0 smooth, 1 sharp pixels, 2 nearest
 
 struct Import {
@@ -314,15 +310,6 @@ struct Retiring {
 };
 std::deque<Retiring> g_retiring;
 
-void Refusal(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
-void Refusal(const char* fmt, ...) {
-    if (++g_refusals > 3) return;
-    va_list ap;
-    va_start(ap, fmt);
-    std::vfprintf(stderr, fmt, ap);
-    va_end(ap);
-}
-
 void DropImport(Import& im) {
     if (im.name != 0 || im.memory != 0) Current(g_renderer);
     if (im.name != 0) glDeleteTextures(1, &im.name);
@@ -354,7 +341,7 @@ bool SameDevice(const mh4n::present::Win32SharedMemory& m) {
     return same;
 }
 
-Import* ImportOf(const SharedPicture& picture) {
+Import* ImportOf(const SharedPicture& picture, bool& retry) {
     const std::uint64_t id = picture.BufferId();
     auto it = g_imports.find(id);
     if (it != g_imports.end()) {
@@ -363,7 +350,6 @@ Import* ImportOf(const SharedPicture& picture) {
     }
     const auto* m = static_cast<const mh4n::present::Win32SharedMemory*>(picture.HardwareBuffer());
     if (m == nullptr || m->handle == nullptr || m->width == 0 || m->height == 0) {
-        Refusal("[Error] App: a screen buffer without its handle\n");
         return nullptr;
     }
     Current(g_renderer);
@@ -373,6 +359,10 @@ Import* ImportOf(const SharedPicture& picture) {
             g_available = false;
             return nullptr;
         }
+    }
+    if (g_tiling.Skip(m->linear)) {
+        retry = ++g_tiling.stale < 240;
+        return nullptr;
     }
     Import im;
     im.width = static_cast<int>(m->width);
@@ -405,21 +395,11 @@ Import* ImportOf(const SharedPicture& picture) {
         glActiveTexture(static_cast<GLenum>(active));
     }
     if (error != GL_NO_ERROR) {
-        Refusal("[Error] App: a screen buffer's import into GL failed (0x%x, %dx%d, %s tiling, %llu bytes)\n", error,
-                im.width, im.height, m->linear ? "linear" : "optimal", static_cast<unsigned long long>(m->size));
         DropImport(im);
-        // B521: a buffer in linear tiling refused (this OpenGL lays out a linear texture's rows otherwise): the renderer
-        // makes its buffers in optimal tiling from its next screen on, and the screens come as pixels only if those are
-        // refused too (or the renderer's linear ones go on coming for long)
-        if (m->linear && !g_optimal_asked) {
-            g_optimal_asked = true;
+        if (m->linear) {
+            retry = g_tiling.optimal = true;
             mh4n::present::SetSharedOptimalTiling(true);
-            std::fprintf(stderr, "[Warning] App: the renderer asked for its screen buffers in optimal tiling\n");
-            g_pending_second_chance = true;
-        } else if (m->linear && g_optimal_asked && ++g_linear_after < 240) {
-            g_pending_second_chance = true;
-        } else {
-            g_pending_second_chance = false;
+            std::fprintf(stderr, "[Info] App: GL refused linear RGBA8 (0x%x), trying optimal tiling\n", error);
         }
         return nullptr;
     }
@@ -447,7 +427,7 @@ void RefuseShared() {
     if (g_refused) return;
     g_refused = true;
     mh4n::present::SetSharedPicturesRefused(true);
-    std::fprintf(stderr, "[Warning] App: the renderer's buffers can't be shown here: the screens come as pixels from now on\n");
+    std::fprintf(stderr, "[Info] App: the renderer's buffers can't be shown here: the screens come as pixels from now on\n");
 }
 
 void FreeCpuTexture(SharedScreenView& view) {
@@ -538,7 +518,7 @@ bool ShowFinishedPending(SharedScreenView& view) {
 
 bool Show(SharedScreenView& view, const std::shared_ptr<const SharedPicture>& picture,
           const mh4n::present::ImageRegion& region, bool newest) {
-    if (!g_available || picture == nullptr) return false;
+    if (!g_available || g_refused || picture == nullptr) return false;
     if (picture == view.picture) return true;
     if (picture->Target() != nullptr) {  // (not asked for on PC: MH4N_TARGET_SCREENS=0)
         RefuseShared();
@@ -548,10 +528,10 @@ bool Show(SharedScreenView& view, const std::shared_ptr<const SharedPicture>& pi
         return pc_screens::QueueAndPoll(view, picture, region, ShowFinishedPending);
     }
     if (newest) DropPending(view, view.pending_count);
-    g_pending_second_chance = false;
-    Import* import = ImportOf(*picture);
+    bool retry = false;
+    Import* import = ImportOf(*picture, retry);
     if (import == nullptr || import->name == 0) {
-        if (!view.shown_shared && !g_pending_second_chance) RefuseShared();
+        if (!retry) RefuseShared();
         return false;
     }
     BlackCheck(*import, region);
@@ -662,9 +642,9 @@ bool DrawTexture(SDL_Renderer* r, const SharedScreenView& view, const SDL_FRect&
 bool shared_screens_init(SDL_Renderer* renderer) {
     g_renderer = renderer;
     g_window = SDL_GetRenderWindow(renderer);
-    g_available = g_refused = g_uuid_checked = g_optimal_asked = g_pending_second_chance = false;
+    g_available = g_refused = g_uuid_checked = false;
     g_black_since = g_black_next = 0, g_black_done = false;
-    g_refusals = g_linear_after = 0;
+    g_tiling = {};
     mh4n::present::SetSharedPicturesRefused(false);
     mh4n::present::SetSharedOptimalTiling(false);
     const char* name = SDL_GetRendererName(renderer);
@@ -680,8 +660,23 @@ bool shared_screens_init(SDL_Renderer* renderer) {
     const char* cpu = std::getenv("MH4U_PRESENT_CPU");
     const bool cpu_forced = cpu != nullptr && *cpu == '1';
     g_available = g_gl && pc_gl_memory_objects() && !cpu_forced;
+    if (g_available) {
+        // Vulkan exportability does not imply GL accepts that tiling. NVIDIA can expose
+        // only optimal RGBA8, rejecting GL_LINEAR_TILING_EXT at glTexParameteri.
+        const auto query = reinterpret_cast<PFNGLGETINTERNALFORMATIVPROC>(SDL_GL_GetProcAddress("glGetInternalformativ"));
+        if (query) {
+            while (glGetError() != GL_NO_ERROR) {}
+            GLint types[2] = {};
+            query(GL_TEXTURE_2D, GL_RGBA8, GL_TILING_TYPES_EXT, 2, types);
+            if (glGetError() == GL_NO_ERROR) {
+                g_tiling.Configure(types[0] == GL_LINEAR_TILING_EXT || types[1] == GL_LINEAR_TILING_EXT,
+                                   types[0] == GL_OPTIMAL_TILING_EXT || types[1] == GL_OPTIMAL_TILING_EXT);
+                mh4n::present::SetSharedOptimalTiling(g_tiling.optimal);
+            }
+        }
+    }
     std::fprintf(stderr, "[Info] App: shared screens %s\n",
-                 g_available ? "possible (GL_EXT_memory_object_win32)"
+                 g_available ? (g_tiling.optimal ? "possible (GL requires optimal tiling)" : "possible (GL_EXT_memory_object_win32)")
                  : !g_gl     ? "impossible (OpenGL functions missing): the screens come as pixels"
                  : cpu_forced ? "off (MH4U_PRESENT_CPU=1): the screens come as pixels"
                               : "impossible (no GL_EXT_memory_object_win32): the screens come as pixels");

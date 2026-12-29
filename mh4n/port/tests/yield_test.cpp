@@ -2,6 +2,7 @@
 // FAIL for each test and exits with the number that failed (run_yield_test.sh). The table against the settings panel's
 // and the hooks' keys is checked by the app's JVM test (YieldTest).
 #include "../src/yield_table.h"
+#include "../src/game_addr.h"
 
 #include <cstdio>
 #include <cstring>
@@ -291,6 +292,9 @@ void select_is_the_kick_with_single_screen() {
 }
 
 int main() {
+    report("monster table words across the 178 MiB application region",
+           Port::DataPointer(0x38001000) && Port::DataPointer(0x3b1ffffc) &&
+           !Port::DataPointer(0x3b200000) && !Port::DataPointer(0x38001001));
     town_actions_go_with_heavenfall();
     move_hud_goes_with_heavenfall();
     select_is_the_kick_with_single_screen();

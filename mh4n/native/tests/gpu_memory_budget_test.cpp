@@ -4,9 +4,18 @@
 #include <doctest/doctest.h>
 
 #include "gpu/native/memory_budget.h"
+#include "mh4n/process_memory.h"
+#include <climits>
 
 using namespace mh4n;
 using namespace mh4n::gpu::native;
+
+TEST_CASE("system memory in KiB never wraps through the unknown or low-memory range") {
+    CHECK(MemoryKb(4095) == 3);
+    CHECK(MemoryKb(u64{2} << 40) >= 0x7fffffffL);
+    CHECK(MemoryKb(~u64{0}) > 0);
+    if constexpr (sizeof(long) == 4) CHECK(MemoryKb(u64{4} << 40) == LONG_MAX);
+}
 
 TEST_CASE("memory budget: 1.0.1's steps without an HD pack, whatever is available") {
     CHECK(StepBudgetMb(0) == 768);

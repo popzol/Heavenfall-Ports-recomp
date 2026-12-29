@@ -3955,8 +3955,10 @@ void frame_input(State &s, bool controller, UiInput &out) {
     if (s.h > 0 && !s.edit) {
         // BEGIN heavenfall: with Heavenfall's code mod on the drag and the gyro turn the port's camera with the Camera choice
         // Port's, except while the stick reaches the game (L held, a menu: yield_table.h), else they are the game's C-stick
+        const bool to_game = Port::Yield::StickToGameNow(g_game.menu == 1, ((b | s.held | controls_buttons()) & BTN_L) != 0,
+                                                          hfms::live_wheel_enabled());
         if (Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, Port::Hooks::CameraTurnActive(), controls_camera_cstick(),
-                                         Port::Yield::On(), Port::Yield::StickToGame())) {
+                                         Port::Yield::On(), to_game)) {
         // END heavenfall
             float k = CAMERA_DEGREES * g_set.camera / s.h;
             out.cam_yaw += s.cam_dx * k, out.cam_pitch -= s.cam_dy * k;
