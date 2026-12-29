@@ -7,6 +7,8 @@ from __future__ import annotations
 import os
 import stat
 import sys
+import tempfile
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -17,7 +19,7 @@ from recomp import objcache, units  # noqa: E402
 from recomp.emit import LOCALS_PREAMBLE  # noqa: E402
 
 FAKE_CC = r'''
-import os, sys
+import os, sys, time
 args = sys.argv[1:]
 if args == ["--version"]:
     print("fake cc 1.0")
@@ -30,7 +32,8 @@ if "-shared" in args:          # the link: the objects' contents, in order
     sys.exit(0)
 src = args[args.index("-o") - 1]
 text = open(src, encoding="latin-1").read()
-with open(os.environ["FAKE_CC_LOG"], "a") as f:
+# a file a compile: on Windows two processes adding to one lose lines
+with open(os.path.join(os.environ["FAKE_CC_LOG"], f"{time.time_ns():020d}-{os.getpid()}"), "w") as f:
     f.write(os.path.basename(src) + "\n")
 if "DIES_WHOLE" in text and text.count("#define RC_FLUSH() ") > 1:
     sys.exit(137)
@@ -59,8 +62,7 @@ class Builds:
             self.cc = tmp_path / "cc"
             self.cc.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n')
             self.cc.chmod(self.cc.stat().st_mode | stat.S_IXUSR)
-        self.log = tmp_path / "compiled.txt"
-        monkeypatch.setenv("FAKE_CC_LOG", str(self.log))
+        self.env = monkeypatch
         self.out = tmp_path / "recomp"
         (self.out / "src").mkdir(parents=True)
         self.cache = tmp_path / "object-cache"
@@ -74,10 +76,11 @@ class Builds:
 
     def build(self, flags=None) -> list[str]:
         """Builds the library; returns what was compiled."""
-        self.log.write_text("")
+        log = Path(tempfile.mkdtemp(prefix="compiled", dir=self.tmp))
+        self.env.setenv("FAKE_CC_LOG", str(log))
         rbuild.build(str(self.out), 2, "O1", [], "lib.so", [], cc=str(self.cc), extra_flags=flags,
                      tuning=self.tuning, cache_dir=str(self.cache))
-        return sorted(self.log.read_text().split())
+        return sorted(p.read_text().strip() for p in log.iterdir())
 
     def library(self) -> str:
         return (self.out / "lib.so").read_text()

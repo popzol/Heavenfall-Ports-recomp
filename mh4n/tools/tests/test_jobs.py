@@ -19,10 +19,11 @@ from recomp.emit import LOCALS_PREAMBLE  # noqa: E402
 
 # the compiler: writes the object, or dies as a stopped compile does; what it does is read from the unit's C
 FAKE_CC = r'''
-import os, sys
+import os, sys, time
 src, obj = sys.argv[1], sys.argv[sys.argv.index("-o") + 1]
 text = open(src, encoding="latin-1").read()
-with open(os.environ["FAKE_CC_LOG"], "a") as f:
+# a file a compile: on Windows two processes adding to one lose lines
+with open(os.path.join(os.environ["FAKE_CC_LOG"], f"{time.time_ns():020d}-{os.getpid()}"), "w") as f:
     f.write(os.path.basename(src) + "\n")
 functions = text.count("#define RC_FLUSH() ")
 if "DIES_ALWAYS" in text:
@@ -54,8 +55,8 @@ class Rig:
         self.dir = tmp_path
         self.cc = tmp_path / "fake_cc.py"
         self.cc.write_text(FAKE_CC)
-        self.log = tmp_path / "compiled.txt"
-        self.log.write_text("")
+        self.log = tmp_path / "compiled"
+        self.log.mkdir()
         self.alone_flag = alone_flag
         self.lines: list[str] = []
 
@@ -88,7 +89,7 @@ class Rig:
         return jobs.run_all(tasks, self.command, ceiling, None, self.split, log=self.lines.append, poll_s=0.2)
 
     def compiled(self) -> list[str]:
-        return self.log.read_text().split()
+        return "".join(p.read_text() for p in sorted(self.log.iterdir())).split()
 
 
 def test_a_unit_stopped_with_others_is_compiled_again_alone(tmp_path):
