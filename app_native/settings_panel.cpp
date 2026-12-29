@@ -5035,6 +5035,14 @@ bool hf_installed_xx() {
     if (!read_at || now - read_at > 2000) xx = hfopt::installed_xx_now(), read_at = now;
     return xx;
 }
+// The same of MH4G's exclusives ("mh4g")
+bool hf_installed_mh4g() {
+    static bool mh4g;
+    static Uint64 read_at;
+    const Uint64 now = SDL_GetTicks();
+    if (!read_at || now - read_at > 2000) mh4g = hfopt::installed_mh4g_now(), read_at = now;
+    return mh4g;
+}
 // (R4) A switch the game reads at its start; greyed, with what turns it off, while it waits on another (hfopt::Needs)
 void hf_switch(std::vector<Row>& r, const char* id, const char* title, bool* value, hfopt::Needs needs, const char* help) {
     add_bool(r, id, title, value);
@@ -5096,7 +5104,8 @@ void heavenfall_rows(std::vector<Row>& r) {
         r.back().value = say("The game's own size", "El tamaño del propio juego");
     }
 #ifndef __ANDROID__
-    pc_xx_rows(r, hf_installed_xx());  // heavenfall: MH XX's file, chosen or forgotten (pc/settings_pc_files.inc)
+    pc_game_rows(r, pc_xx_game(), hf_installed_xx());  // heavenfall: MH XX's file, chosen or forgotten (pc/settings_pc_files.inc)
+    pc_game_rows(r, pc_mh4g_game(), hf_installed_mh4g());  // and MH4G's
 #endif
     header(r, "hf.head.content", say("Content", "Contenido"));
     add_bool(r, "hf.layered", "Layered Gear", &o.layered_gear);

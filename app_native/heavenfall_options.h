@@ -117,9 +117,9 @@ inline std::string installed_variant(const std::string& installed_json) {
     return name;
 }
 
-// Whether installed.json says its set was made with MH XX ("xx": true; Installed.java), the only sets with MH XX's songs
-inline bool installed_xx(const std::string& installed_json) {
-    const std::string key = "\"xx\"";
+// Whether installed.json says `name`: true ("xx", "mh4g": what its set was made with; Installed.java)
+inline bool installed_flag(const std::string& installed_json, const char* name) {
+    const std::string key = std::string("\"") + name + "\"";
     size_t at = installed_json.find(key);
     if (at == std::string::npos) return false;
     at = installed_json.find(':', at + key.size());
@@ -235,10 +235,18 @@ inline std::string installed_variant_now() {
     return read_text(installed_path(), &text) ? installed_variant(text) : std::string();
 }
 
+// Made with MH XX, the only sets with MH XX's songs; with MH4G's exclusives
+inline bool installed_xx(const std::string& installed_json) { return installed_flag(installed_json, "xx"); }
+inline bool installed_mh4g(const std::string& installed_json) { return installed_flag(installed_json, "mh4g"); }
+
 // Whether the set installed now was made with MH XX (false without installed.json)
 inline bool installed_xx_now() {
     std::string text;
     return read_text(installed_path(), &text) && installed_xx(text);
+}
+inline bool installed_mh4g_now() {
+    std::string text;
+    return read_text(installed_path(), &text) && installed_mh4g(text);
 }
 
 // Written whole or not at all: a temporary file, fsync, rename over the old one

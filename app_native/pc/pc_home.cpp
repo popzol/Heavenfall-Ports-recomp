@@ -302,8 +302,8 @@ std::string Edition::set(const std::string& key) const {
         if (k == key) return file;
     return "";
 }
-std::string Edition::set_name(const std::string& region, bool xx, const std::string& variant) const {
-    return set(variant_set_key(region, xx, variant));
+std::string Edition::set_name(const std::string& region, bool xx, const std::string& variant, bool mh4g) const {
+    return set(variant_set_key(region, xx, variant, mh4g));
 }
 std::vector<std::string> Edition::wanted_names() const {
     std::vector<std::string> names;
@@ -407,8 +407,8 @@ const Editions& editions() {
 
 // ---- variants ---------------------------------------------------------------------------------------------------
 
-std::string variant_set_key(const std::string& region, bool xx, const std::string& variant) {
-    const std::string base = xx ? region + "_xx" : region;
+std::string variant_set_key(const std::string& region, bool xx, const std::string& variant, bool mh4g) {
+    const std::string base = region + (xx ? "_xx" : "") + (mh4g ? "_4g" : "");
     return variant.empty() ? base : base + "." + variant;
 }
 bool variant_known(const std::string& v) {
@@ -434,6 +434,7 @@ std::string Installed::to_json() const {
     s += ",\"set_name\":" + Quoted(set_name);
     s += ",\"set_sha256\":" + Quoted(set_sha256);
     s += std::string(",\"xx\":") + (xx ? "true" : "false");
+    if (mh4g) s += ",\"mh4g\":true";
     s += ",\"code_sha256\":" + Quoted(code_sha256);
     s += ",\"mod_code_sha256\":" + Quoted(mod_code_sha256);
     s += ",\"library_id\":" + Quoted(library_id);
@@ -519,6 +520,7 @@ bool installed_parse(const std::string& json, Installed* out, std::string* error
     if (!d.integer(0, "format", &format) || format != kInstalledFormat) return fail("installed.json: format is not 2");
     Installed in;
     if (!d.boolean(0, "xx", &in.xx)) return fail("installed.json: no xx");
+    if (d.has(0, "mh4g") && !d.boolean(0, "mh4g", &in.mh4g)) return fail("installed.json: mh4g is not true or false");
     std::string lib_sha;
     int64_t lib_size = 0, lib_time = 0;
     const bool has_sha = d.string(0, "library_sha256", &lib_sha), has_size = d.integer(0, "library_size", &lib_size),
@@ -645,18 +647,18 @@ Plan plan_make(const PlanInput& in) {
     const std::string variant = variant_effective(in.variant, in.variant_asset != nullptr);
     const bool mod_needed = in.force_mod || in.installed == nullptr ||
                             (in.has_release && pcrel::version_update_to(in.latest_mod, in.installed->mod_version)) ||
-                            in.installed->xx != in.xx || in.installed->variant != variant;
+                            in.installed->xx != in.xx || in.installed->mh4g != in.mh4g || in.installed->variant != variant;
     if (!mod_needed) return plan;
     if (!in.has_release) return refused(Refusal::no_release);
-    if (in.set_asset == nullptr) return refused(Refusal::no_set);
+    if (in.set_asset == nullptr || (in.mh4g && in.variant_asset == nullptr)) return refused(Refusal::no_set);
     if (in.set_names_shared && in.shared_asset == nullptr) return refused(Refusal::no_shared);
     plan.status = Plan::steps;
     plan.mod_target = in.latest_mod;
-    plan.xx = in.xx;
+    plan.xx = in.xx, plan.mh4g = in.mh4g;
     plan.variant = variant;
     plan.list.push_back(PlanStep{Step::set, *in.set_asset, DownloadMs(in.set_asset->size)});
     int64_t applied = in.set_asset->size;
-    if (!variant.empty()) {  // (the variant's set after the default's)
+    if (!variant.empty() || in.mh4g) {  // (the variant's set after the default's; with MH4G even the default has one)
         plan.list.push_back(PlanStep{Step::variant, *in.variant_asset, DownloadMs(in.variant_asset->size)});
         applied += in.variant_asset->size;
     }
@@ -1091,17 +1093,23 @@ void use_places(const Places& p) {
     hfopt::files_dir() = p.dir;
     hfopt::installed_dir() = p.dir;
 }
-std::string xx_path_in(const std::string& dir) {
+namespace {
+// The one line of a file that names a game of the player's
+std::string PathIn(const std::string& file) {
     std::string text;
-    if (!ReadText(dir + "/xx_path.txt", &text, 8192)) return "";
+    if (!ReadText(file, &text, 8192)) return "";
     const size_t end = text.find_first_of("\r\n");
     return Trim(end == std::string::npos ? text : text.substr(0, end));
 }
-bool set_xx_path_in(const std::string& dir, const std::string& path) {
-    const std::string file = dir + "/xx_path.txt";
+bool SetPathIn(const std::string& dir, const std::string& file, const std::string& path) {
     if (path.empty()) return !Exists(file) || DeleteFileW(Wide(file).c_str()) != 0;
     return MakeDirs(dir) && WriteAtomic(file, path + "\n");
 }
+}  // namespace
+std::string xx_path_in(const std::string& dir) { return PathIn(dir + "/xx_path.txt"); }
+bool set_xx_path_in(const std::string& dir, const std::string& path) { return SetPathIn(dir, dir + "/xx_path.txt", path); }
+std::string mh4g_path_in(const std::string& dir) { return PathIn(dir + "/mh4g_path.txt"); }
+bool set_mh4g_path_in(const std::string& dir, const std::string& path) { return SetPathIn(dir, dir + "/mh4g_path.txt", path); }
 std::string xx_path(const Places& p) { return xx_path_in(p.dir); }
 bool set_xx_path(const Places& p, const std::string& path) { return set_xx_path_in(p.dir, path); }
 
@@ -1217,7 +1225,7 @@ namespace {
 enum class Fail {
     cancelled, needs_newer_app, set_damaged, set_not_for_app, game_encrypted, game_region, game_not_mh4u, game_damaged,
     game_different, update_missing, update_encrypted, update_not_update, update_other, xx_needed, xx_encrypted, xx_not_xx,
-    xx_damaged, shared_bad, output_differs, read_failed, write_failed, no_space, no_memory, swap_failed, internal
+    xx_damaged, mh4g_needed, mh4g_encrypted, mh4g_not_mh4g, mh4g_damaged, shared_bad, output_differs, read_failed, write_failed, no_space, no_memory, swap_failed, internal
 };
 Fail FailureOf(int code, int stage) {
     switch (code) {
@@ -1226,6 +1234,9 @@ Fail FailureOf(int code, int stage) {
         case HF_E_NOT_ANDROID: return Fail::set_not_for_app;
         case HF_E_INCOMPLETE: case TITLE_E_PATH: case TITLE_E_SIZE: case TITLE_E_BASE: return Fail::set_damaged;
         case HF_E_NO_XX: return Fail::xx_needed;
+        case HF_E_NO_OTHER: return Fail::mh4g_needed;
+        case HF_E_MH4U_AS_OTHER: return Fail::mh4g_not_mh4g;
+        case HF_E_MH4G_AS_GAME: return Fail::game_not_mh4u;
         case HF_E_NO_SHARED: return Fail::shared_bad;
         case HF_E_READ: case TITLE_E_IO: return Fail::read_failed;
         case HF_E_WRITE: return Fail::write_failed;
@@ -1236,15 +1247,17 @@ Fail FailureOf(int code, int stage) {
         case TITLE_E_OTHER_UPDATE: return Fail::update_other;
         case TITLE_E_ENCRYPTED:
             return stage == HF_STAGE_GAME ? Fail::game_encrypted : stage == HF_STAGE_UPDATE ? Fail::update_encrypted
-                 : stage == HF_STAGE_XX ? Fail::xx_encrypted : Fail::internal;
+                 : stage == HF_STAGE_XX ? Fail::xx_encrypted : stage == HF_STAGE_OTHER ? Fail::mh4g_encrypted : Fail::internal;
         case TITLE_E_GAME:
-            return stage == HF_STAGE_GAME ? Fail::game_region : stage == HF_STAGE_XX ? Fail::xx_not_xx : Fail::internal;
+            return stage == HF_STAGE_GAME ? Fail::game_region : stage == HF_STAGE_XX ? Fail::xx_not_xx
+                 : stage == HF_STAGE_OTHER ? Fail::mh4g_not_mh4g : Fail::internal;
         case TITLE_E_FORMAT:
             switch (stage) {
                 case HF_STAGE_SET: return Fail::set_damaged;
                 case HF_STAGE_GAME: return Fail::game_not_mh4u;
                 case HF_STAGE_UPDATE: return Fail::update_not_update;
                 case HF_STAGE_XX: return Fail::xx_not_xx;
+                case HF_STAGE_OTHER: return Fail::mh4g_not_mh4g;
                 case HF_STAGE_SHARED: return Fail::shared_bad;
                 default: return Fail::internal;
             }
@@ -1253,12 +1266,14 @@ Fail FailureOf(int code, int stage) {
                 case HF_STAGE_GAME: return Fail::game_different;
                 case HF_STAGE_UPDATE: return Fail::update_other;
                 case HF_STAGE_XX: return Fail::xx_not_xx;
+                case HF_STAGE_OTHER: return Fail::mh4g_not_mh4g;
                 case HF_STAGE_SHARED: return Fail::shared_bad;
                 case HF_STAGE_WRITE: return Fail::output_differs;
                 default: return Fail::internal;
             }
         case TITLE_E_DAMAGED:
-            return stage == HF_STAGE_GAME ? Fail::game_damaged : stage == HF_STAGE_XX ? Fail::xx_damaged : Fail::internal;
+            return stage == HF_STAGE_GAME ? Fail::game_damaged : stage == HF_STAGE_XX ? Fail::xx_damaged
+                 : stage == HF_STAGE_OTHER ? Fail::mh4g_damaged : Fail::internal;
         default: return Fail::internal;
     }
 }
@@ -1286,6 +1301,11 @@ std::string FailText(Fail f, int code, bool es) {
         case Fail::xx_encrypted: return T(es, "Your copy of MH XX is encrypted", "Tu copia de MH XX está cifrada");
         case Fail::xx_not_xx: return T(es, "This copy of MH XX cannot be used", "Esta copia de MH XX no se puede usar");
         case Fail::xx_damaged: return T(es, "Your copy of MH XX is damaged", "Tu copia de MH XX está dañada");
+        case Fail::mh4g_needed: return T(es, "This mod needs Monster Hunter 4G", "Este mod necesita Monster Hunter 4G");
+        case Fail::mh4g_encrypted: return T(es, "Your copy of Monster Hunter 4G is encrypted", "Tu copia de Monster Hunter 4G está cifrada");
+        case Fail::mh4g_not_mh4g:
+            return T(es, "This is not Monster Hunter 4G 1.2 (Rev 1), decrypted", "Esto no es Monster Hunter 4G 1.2 (Rev 1), descifrado");
+        case Fail::mh4g_damaged: return T(es, "Your copy of Monster Hunter 4G is damaged", "Tu copia de Monster Hunter 4G está dañada");
         case Fail::shared_bad: return T(es, "A file the mod needs is damaged or missing", "Un archivo que el mod necesita está dañado o falta");
         case Fail::output_differs: return T(es, "The mod did not come out as it should", "El mod no salió como debía");
         case Fail::read_failed: return T(es, "A file could not be read", "No se pudo leer un archivo");
@@ -1422,7 +1442,7 @@ bool Apply(const Request& rq, const Plan& plan, size_t index, const std::string&
         (void)stage;
         return true;
     };
-    int set_fd = -1, game_fd = -1, update_fd = -1, xx_fd = -1, shared_fd = -1, variant_fd = -1;
+    int set_fd = -1, game_fd = -1, update_fd = -1, xx_fd = -1, mh4g_fd = -1, shared_fd = -1, variant_fd = -1;
     if (!input(set, HF_STAGE_SET, &set_fd)) return fail(apply_failure(HF_E_READ, HF_STAGE_SET, es), "cannot open " + set);
     if (rq.base.empty() || !input(rq.base, HF_STAGE_GAME, &game_fd))
         return fail(apply_failure(HF_E_READ, HF_STAGE_GAME, es), "cannot open the game " + rq.base);
@@ -1432,6 +1452,10 @@ bool Apply(const Request& rq, const Plan& plan, size_t index, const std::string&
     if (plan.xx && !IsFile(rq.xx))  // (moved or deleted since it was given: the player is told which file)
         return fail(T(es, "MH XX was not found: ", "No se encontró MH XX: ") + rq.xx, "no MH XX at " + rq.xx);
     if (plan.xx && !input(rq.xx, HF_STAGE_XX, &xx_fd)) return fail(apply_failure(HF_E_READ, HF_STAGE_XX, es), "cannot open MH XX " + rq.xx);
+    if (plan.mh4g && !IsFile(rq.mh4g))
+        return fail(T(es, "Monster Hunter 4G was not found: ", "No se encontró Monster Hunter 4G: ") + rq.mh4g, "no MH4G at " + rq.mh4g);
+    if (plan.mh4g && !input(rq.mh4g, HF_STAGE_OTHER, &mh4g_fd))
+        return fail(apply_failure(HF_E_READ, HF_STAGE_OTHER, es), "cannot open MH4G " + rq.mh4g);
     if (!shared.empty() && !input(shared, HF_STAGE_SHARED, &shared_fd))
         return fail(apply_failure(HF_E_READ, HF_STAGE_SHARED, es), "cannot open " + shared);
     if (!variant.empty() && !input(variant, HF_STAGE_SET, &variant_fd))
@@ -1441,7 +1465,7 @@ bool Apply(const Request& rq, const Plan& plan, size_t index, const std::string&
     ApplyCtx ctx{&report, &plan, index, cancel};
     const std::string out_dir = NarrowDir(swap.staging);
     HfApplyArgs a{};
-    a.set_fd = set_fd, a.game_fd = game_fd, a.update_fd = update_fd, a.xx_fd = xx_fd, a.other_fd = -1, a.shared_fd = shared_fd;
+    a.set_fd = set_fd, a.game_fd = game_fd, a.update_fd = update_fd, a.xx_fd = xx_fd, a.other_fd = mh4g_fd, a.shared_fd = shared_fd;
     a.has_variant = variant_fd >= 0 ? 1 : 0, a.variant_fd = variant_fd;
     a.out_dir = out_dir.c_str();
     a.verify_sources = 1;
@@ -1505,7 +1529,7 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
     report.stage("check", T(es, "Checking for updates...", "Buscando actualizaciones..."));
     report.progress(0);
     report.log("update: " + ed->id + ", program " + rq.app_version + ", the " + region + " game, variant \"" + rq.variant + "\"" +
-               (rq.xx.empty() ? "" : ", MH XX " + rq.xx) + (rq.force_mod ? ", made again" : ""));
+               (rq.xx.empty() ? "" : ", MH XX " + rq.xx) + (rq.mh4g.empty() ? "" : ", MH4G " + rq.mh4g) + (rq.force_mod ? ", made again" : ""));
     MakeDirs(p.dir);
     Recovery recovered = Recovery::nothing;
     if (!swap_recover(p.swap(), &recovered)) report.log("update: a swap cut short could not be put right");
@@ -1542,6 +1566,7 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
     in.variant = rq.variant;
     // MH XX as the player gave it: a file moved or deleted since is not a reason to fail at every start (below)
     const bool xx_given = !rq.xx.empty(), want_xx = xx_given && IsFile(rq.xx);
+    const bool mh4g_given = !rq.mh4g.empty(), want_mh4g = mh4g_given && IsFile(rq.mh4g);
     if (latest.ok) {
         const pcrel::Release& rel = latest.release;
         in.has_release = true;
@@ -1553,35 +1578,41 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
                           "the release has no sets with MH XX");
         const std::string set = ed->set_name(region, in.xx);
         in.set_asset = set.empty() ? nullptr : rel.asset(set);
-        const std::string variant_set = rq.variant.empty() ? "" : ed->set_name(region, in.xx, rq.variant);
+        // MH4G's exclusives: the difference over that set that holds the variant too, never one on top of the variant's
+        const std::string mh4g_set = want_mh4g ? ed->set_name(region, in.xx, rq.variant, true) : "";
+        in.mh4g = !mh4g_set.empty() && rel.has(mh4g_set);
+        if (rq.mh4g_required && !in.mh4g)
+            return finish(Result::failed, T(es, "This release of Heavenfall has no version with Monster Hunter 4G's exclusives",
+                                            "Esta versión de Heavenfall no trae los exclusivos de Monster Hunter 4G"),
+                          "the release has no sets with MH4G");
+        const std::string variant_set = in.mh4g ? mh4g_set : rq.variant.empty() ? "" : ed->set_name(region, in.xx, rq.variant);
         in.variant_asset = variant_set.empty() ? nullptr : rel.asset(variant_set);
         in.set_names_shared = !ed->shared_file.empty();
         in.shared_asset = ed->shared_file.empty() ? nullptr : rel.asset(ed->shared_file);
         report.log("update: the latest release is " + rel.tag + (latest.via_release_file ? " (its release file)" : "") +
-                   (want_xx && !in.xx ? ", without sets with MH XX" : ""));
+                   (want_xx && !in.xx ? ", without sets with MH XX" : "") + (want_mh4g && !in.mh4g ? ", without sets with MH4G" : ""));
     } else {
-        in.xx = has ? inst.xx : want_xx;
+        in.xx = has ? inst.xx : want_xx, in.mh4g = has ? inst.mh4g : want_mh4g;
         out.offline = true;
         report.log(std::string("update: no release: ") + pcrel::failure_name(latest.failure) + "/" + pcrel::refusal_name(latest.refusal) +
                    " " + latest.detail);
     }
     Plan plan = plan_make(in);
-    if (xx_given && !want_xx) {
-        // MH XX was given and is not there: the mod is made without it, with a note. A mod already made with it that needs
-        // no change is left as it is (an unplugged disk is no reason to take MH XX's content out of it)
-        out.note = std::string(T(es, "MH XX was not found: ", "No se encontró MH XX: ")) + rq.xx + ". " +
-                   T(es, "Heavenfall is made without it. Choose it again on the Heavenfall page of the settings.",
-                     "Heavenfall se hace sin él. Elígelo de nuevo en la página Heavenfall de los ajustes.");
-        if (has && inst.xx) {
-            PlanInput keep = in;
-            keep.xx = true;
-            if (plan_make(keep).status == Plan::up_to_date) {
-                in = keep, plan = plan_make(in);
-                out.note = std::string(T(es, "MH XX was not found: ", "No se encontró MH XX: ")) + rq.xx + ". " +
-                           T(es, "Heavenfall stays as it is. Choose it again on the Heavenfall page of the settings.",
-                             "Heavenfall se queda como está. Elígelo de nuevo en la página Heavenfall de los ajustes.");
-            }
-        }
+    const bool xx_gone = xx_given && !want_xx, mh4g_gone = mh4g_given && !want_mh4g;
+    if (xx_gone || mh4g_gone) {
+        // MH XX or MH4G was given and is not there: the mod is made without it, with a note. A mod already made with it that
+        // needs no change is left as it is (an unplugged disk is no reason to take that game's content out of it)
+        PlanInput keep = in;
+        if (xx_gone && has && inst.xx) keep.xx = true;
+        if (mh4g_gone && has && inst.mh4g) keep.mh4g = true;
+        const bool stays = (keep.xx != in.xx || keep.mh4g != in.mh4g) && plan_make(keep).status == Plan::up_to_date;
+        if (stays) in = keep, plan = plan_make(in);
+        out.note = (xx_gone ? T(es, "MH XX was not found: ", "No se encontró MH XX: ") + rq.xx + ". " : std::string()) +
+                   (mh4g_gone ? T(es, "Monster Hunter 4G was not found: ", "No se encontró Monster Hunter 4G: ") + rq.mh4g + ". " : std::string()) +
+                   (stays ? T(es, "Heavenfall stays as it is. Choose it again on the Heavenfall page of the settings.",
+                              "Heavenfall se queda como está. Elígelo de nuevo en la página Heavenfall de los ajustes.")
+                          : T(es, "Heavenfall is made without it. Choose it again on the Heavenfall page of the settings.",
+                              "Heavenfall se hace sin él. Elígelo de nuevo en la página Heavenfall de los ajustes."));
         report.log("update: " + out.note);
     }
     if (plan.status == Plan::refused) {
@@ -1598,7 +1629,7 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
         report.stage("done", T(es, "Heavenfall is up to date", "Heavenfall está al día"));
         return finish(Result::up_to_date, "", has ? "installed " + inst.mod_version : "");
     }
-    report.log("update: to " + plan.mod_target + (plan.xx ? " with MH XX" : "") +
+    report.log("update: to " + plan.mod_target + (plan.xx ? " with MH XX" : "") + (plan.mh4g ? " with MH4G" : "") +
                (plan.variant.empty() ? "" : ", variant " + plan.variant) + ", " + std::to_string(plan.list.size()) + " steps");
     std::string files[3];  // the set, the variant's, the shared file
     for (size_t i = 0; i < plan.list.size(); i++) {
@@ -1641,7 +1672,7 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
                                             made.mod_code_sha256, plan.variant)
                              : Installed::fresh(ed->id, plan.mod_target, set_name, set_asset->sha256, plan.xx, made.code_sha256,
                                                 made.mod_code_sha256, plan.variant);
-        next.region = region;
+        next.region = region, next.mh4g = plan.mh4g;
         if (region_change) {
             // the library was built from the other region's game: built again. The save follows the new mod, before its
             // record (a start cut between the two finds the change again, and the move then has nothing left to move)
@@ -1735,6 +1766,9 @@ bool mount_args(const std::vector<std::string>& args, MountArgs* out, std::strin
         } else if (a == "--xx") {
             if (!value(&m.xx) || m.xx.empty()) return *error = "--xx needs MH XX's .3ds", false;
             m.has_xx = true;
+        } else if (a == "--mh4g") {
+            if (!value(&m.mh4g) || m.mh4g.empty()) return *error = "--mh4g needs Monster Hunter 4G's .3ds", false;
+            m.has_mh4g = true;
         } else {
             return *error = "unknown argument " + a, false;
         }
@@ -1783,6 +1817,10 @@ int mount(const MountArgs& args, const Places& p, const std::string& base, const
         report.error(T(es, "MH XX was not found: ", "No se encontró MH XX: ") + args.xx);
         return 1;
     }
+    if (args.has_mh4g && !IsFile(args.mh4g)) {
+        report.error(T(es, "Monster Hunter 4G was not found: ", "No se encontró Monster Hunter 4G: ") + args.mh4g);
+        return 1;
+    }
     if (base.empty()) {
         report.error(T(es, "The game was not found in the game folder", "No se encontró el juego en la carpeta del juego"));
         return 1;
@@ -1798,6 +1836,7 @@ int mount(const MountArgs& args, const Places& p, const std::string& base, const
     rq.places = p;
     rq.base = base, rq.update = update, rq.region = region, rq.xx = args.has_xx ? args.xx : "";
     rq.xx_required = args.has_xx;
+    rq.mh4g = args.has_mh4g ? args.mh4g : "", rq.mh4g_required = args.has_mh4g;
     rq.variant = variant;
     rq.force_mod = true;
     rq.es = es;
@@ -1814,6 +1853,7 @@ int mount(const MountArgs& args, const Places& p, const std::string& base, const
         if (!hfopt::write(p.options_file(), options)) report.log("mount: heavenfall_options.json not written");
     }
     if (!set_xx_path(p, args.has_xx ? args.xx : "")) report.log("mount: xx_path.txt not written");
+    if (!set_mh4g_path_in(p.dir, args.has_mh4g ? args.mh4g : "")) report.log("mount: mh4g_path.txt not written");
     write_flags(p.save_root, options);
     return 0;
 }

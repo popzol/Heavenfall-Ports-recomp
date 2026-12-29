@@ -1143,7 +1143,7 @@ public:
         hfhome::use_places(places_);
         const hfopt::Options options = hfopt::read(places_.options_file());
         rq_.places = places_;
-        rq_.base = f->base, rq_.update = f->update, rq_.region = f->region, rq_.xx = hfhome::xx_path(places_);
+        rq_.base = f->base, rq_.update = f->update, rq_.region = f->region, rq_.xx = hfhome::xx_path(places_), rq_.mh4g = hfhome::mh4g_path_in(places_.dir);
         rq_.variant = hfopt::variant(options);
         rq_.es = es;
         rq_.app_version = MH4U_APP_VERSION;

@@ -447,18 +447,27 @@ void ImportCheats(const std::string& picked) {
     Log("cheats import from " + picked + ": " + OneLine(outcome));
 }
 
-// The Heavenfall page's MH XX file chosen: a 3DS game file (its NCCH is read, as the game folder is checked), kept in
-// xx_path.txt. Whether it is MH XX is the update's to say at the next start (the mod is made without it, with a note, if not)
-void ChooseXx(const std::string& picked) {
+// A game file chosen on the Heavenfall page: a decrypted 3DS game (its NCCH is read, as the game folder is checked)
+bool IsGameFile(const std::string& picked) {
     mh4n::fs::dump::Ncch ncch;
     std::string error;
     auto file = mh4n::fs::PositionedFile::Open(picked, &error);
     if (!file || !mh4n::fs::dump::FindNcch(*file, &ncch, &error)) {
         Notice("That file is not a 3DS game (.3ds, .cci or .cxi), decrypted.", "Ese archivo no es un juego de 3DS (.3ds, .cci o .cxi), descifrado.");
-        return;
+        return false;
     }
+    return true;
+}
+// MH XX's and MH4G's, kept in xx_path.txt and mh4g_path.txt. Whether it is that game is the update's to say at the next start
+void ChooseXx(const std::string& picked) {
+    if (!IsGameFile(picked)) return;
     if (!hfhome::set_xx_path_in(hfopt::files_dir(), picked)) Notice("MH XX could not be saved.", "No se pudo guardar MH XX.");
     else Log("MH XX chosen: " + picked);
+}
+void ChooseMh4g(const std::string& picked) {
+    if (!IsGameFile(picked)) return;
+    if (!hfhome::set_mh4g_path_in(hfopt::files_dir(), picked)) Notice("MH4G could not be saved.", "No se pudo guardar MH4G.");
+    else Log("MH4G chosen: " + picked);
 }
 
 bool IsTitle(const std::string& n) {
@@ -2194,6 +2203,16 @@ bool pc_files_action(const std::string& m) {
     if (m == "forgetXx") {
         if (!hfhome::set_xx_path_in(hfopt::files_dir(), "")) Notice("MH XX could not be forgotten.", "No se pudo olvidar MH XX.");
         else Log("MH XX forgotten");
+        return true;
+    }
+    if (m == "showMh4gPick") {  // (the same of MH4G: mh4g_path.txt)
+        static const SDL_DialogFileFilter mh4g[] = {{"Monster Hunter 4G (.3ds, .cci, .cxi)", "3ds;cci;cxi"}, {"All files", "*"}};
+        PickFile(mh4g, 2, ChooseMh4g);
+        return true;
+    }
+    if (m == "forgetMh4g") {
+        if (!hfhome::set_mh4g_path_in(hfopt::files_dir(), "")) Notice("MH4G could not be forgotten.", "No se pudo olvidar MH4G.");
+        else Log("MH4G forgotten");
         return true;
     }
     if (m == "showModFolderImport") {

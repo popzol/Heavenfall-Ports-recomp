@@ -8,6 +8,7 @@
 //       heavenfall_options.json        the settings panel's Heavenfall page (heavenfall_options.h)
 //       installed.json                 what is installed, format 2 of Installed.java (the same keys, the same rules)
 //       xx_path.txt                    MH XX's .3ds the player gave (one UTF-8 line; none: the sets without MH XX)
+//       mh4g_path.txt                  Monster Hunter 4G 1.2's, the same way (none: the sets without its exclusives)
 //       downloads/                     the release's files while an update runs (<name>.part goes on after a cut)
 //   <home>/user/load/mods/Heavenfall   the mod (content.h kLauncherMod), always on in load_order.txt
 //       .heavenfall-staging, .heavenfall-old beside it: the new mod made aside, the old one set aside while they swap
@@ -99,11 +100,12 @@ struct Edition {
     // (title and update_title are the American game's, for the apps released before the European one was played; titles has
     // each region's: region, {title, update_title})
     std::vector<std::pair<std::string, std::pair<std::string, std::string>>> titles;
-    std::vector<std::pair<std::string, std::string>> sets;  // key (usa, usa_xx.HUD80, eur, eur_xx.HUD80...), file
+    std::vector<std::pair<std::string, std::string>> sets;  // key (usa, usa_xx.HUD80, eur, eur_xx.HUD80, usa_4g, eur_xx_4g.HUD80...), file
     // The file of a set key ("" when the edition has none)
     std::string set(const std::string& key) const;
-    // The file of the region's set, with MH XX or not, of a variant ("" its default set)
-    std::string set_name(const std::string& region, bool xx, const std::string& variant = "") const;
+    // The file of the region's set, with MH XX or not, of a variant ("" its default set). With MH4G's exclusives it is a
+    // difference over the region's default set (with MH XX or not) that holds the variant too
+    std::string set_name(const std::string& region, bool xx, const std::string& variant = "", bool mh4g = false) const;
     // Every file a release of this edition may carry: the sets, then the shared file
     std::vector<std::string> wanted_names() const;
 };
@@ -118,7 +120,7 @@ bool editions_parse(const std::string& json, Editions* out, std::string* error);
 const Editions& editions();
 
 // ---- variants (Variants.java): "" the default set, HUD90..HUD50, TwoScreens
-std::string variant_set_key(const std::string& region, bool xx, const std::string& variant);
+std::string variant_set_key(const std::string& region, bool xx, const std::string& variant, bool mh4g = false);
 bool variant_known(const std::string& variant);
 // The variant applied: the one wanted when the release carries its set, else the default
 std::string variant_effective(const std::string& wanted, bool carried);
@@ -134,6 +136,7 @@ struct LibraryFile {
 struct Installed {
     std::string edition, mod_version, set_name, set_sha256;
     bool xx = false;
+    bool mh4g = false;  // made with MH4G's exclusives (a record without the key: no)
     std::string code_sha256, mod_code_sha256;
     std::string library_id, library_code_sha256;  // "" while no library was built
     bool has_library = false;                      // library_file is the built one's
@@ -189,6 +192,7 @@ struct PlanInput {
     const pcrel::Asset* variant_asset = nullptr;
     const pcrel::Asset* shared_asset = nullptr;
     bool xx = false;               // the sets with MH XX (the player gave MH XX and the release has them)
+    bool mh4g = false;             // variant_asset is the one with MH4G's exclusives (the same, of MH4G)
     bool set_names_shared = false; // the edition names a shared file
     std::string variant;           // the variant the options ask for
     bool force_mod = false;        // made again whatever the record says (--mount, a mod not the one recorded)
@@ -203,7 +207,7 @@ struct Plan {
     Refusal refusal = Refusal::none;
     std::vector<PlanStep> list;
     std::string mod_target;  // the release's tag
-    bool xx = false;
+    bool xx = false, mh4g = false;
     std::string variant;     // the variant applied
     bool has(Step kind) const;
     // How far the update is, 0..1000, in step `index` at `fraction` of it (by the steps' weights)
@@ -279,6 +283,7 @@ struct Places {
     std::string installed_file() const { return dir + "/installed.json"; }
     std::string options_file() const { return dir + "/" + hfopt::kFile; }
     std::string xx_file() const { return dir + "/xx_path.txt"; }
+    std::string mh4g_file() const { return dir + "/mh4g_path.txt"; }
     std::string downloads() const { return dir + "/downloads"; }
     // The save's move for a change of region, kept for the window's next start to tell (--mount has no window): one line,
     // "<moved|both_kept|failed> <region>"
@@ -296,6 +301,9 @@ bool set_xx_path(const Places& p, const std::string& path);  // "" forgets it
 // The same for the Heavenfall folder `dir` alone (the settings panel's, which has no Places)
 std::string xx_path_in(const std::string& dir);
 bool set_xx_path_in(const std::string& dir, const std::string& path);
+// The same of Monster Hunter 4G (mh4g_path.txt)
+std::string mh4g_path_in(const std::string& dir);
+bool set_mh4g_path_in(const std::string& dir, const std::string& path);
 // The mod on in load_order.txt ("# off: Heavenfall" taken out; a mod the file does not name is on)
 bool keep_mod_on(const std::string& mods_dir);
 bool read_installed(const Places& p, Installed* out);
@@ -323,12 +331,13 @@ struct LibraryOnDisk {
 struct Request {
     Places places;
     const Edition* edition = nullptr;  // null: the bundled table's first
-    std::string base, update, xx;      // the game, its update and MH XX ("" none)
+    std::string base, update, xx, mh4g;  // the game, its update, MH XX and MH4G ("" none)
     std::string region;                // the game's (kUsa, kEur; "" the American): its sets. Another region than the one
                                        // installed.json names makes the mod again and moves the save (save_move_for_region)
     std::string variant;               // the variant the options ask for
     bool force_mod = false;
     bool xx_required = false;          // MH XX was asked for (--mount --xx): a release without sets with it is a failure
+    bool mh4g_required = false;        // the same of MH4G (--mount --mh4g)
     bool es = false;
     std::string app_version;           // (the save copy's name)
 };
@@ -358,10 +367,10 @@ bool record_library(const Places& p, const LibraryOnDisk& lib, std::string* erro
 // ---- the applier's codes in words (ApplyError.java)
 std::string apply_failure(int code, int stage, bool es);
 
-// ---- --mount (no window): `--mount --game-folder <dir> [--variant <v>] [--xx <MH XX .3ds>]`
+// ---- --mount (no window): `--mount --game-folder <dir> [--variant <v>] [--xx <MH XX .3ds>] [--mh4g <MH4G .3ds>]`
 struct MountArgs {
-    std::string game_folder, xx;
-    bool has_variant = false, has_xx = false;
+    std::string game_folder, xx, mh4g;
+    bool has_variant = false, has_xx = false, has_mh4g = false;
     std::string variant;
 };
 // The arguments after the program's name; false with the reason when they are wrong (exit code 2)

@@ -92,6 +92,7 @@ int main() {
     CHECK(!hfopt::installed_xx(""));
     CHECK(!hfopt::installed_xx("{\"xx\":"));
     CHECK(!hfopt::installed_xx("{\"xx\":tr"));
+    CHECK(hfopt::installed_mh4g("{\"xx\":false,\"mh4g\":true}") && !hfopt::installed_mh4g("{\"xx\":true}"));
 
     // the variant the options need: H4's names; no HUD size without Single Screen; the run-time options choose none
     CHECK(hfopt::variant(make(true, 100)) == "");

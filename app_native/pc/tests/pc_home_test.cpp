@@ -209,7 +209,11 @@ static void editions_and_variants() {
                     const std::string name = beta.set_name(region, xx, v), up = region == std::string(kEur) ? "EUR" : "USA";
                     CHECK(name == "HeavenfallBeta-android-" + up + (xx ? "-XX" : "") + (*v ? std::string("-") + v : "") + ".hfpatch");
                 }
-        // and as many with Monster Hunter 4G's exclusives, which only the Android app asks for: never one of the names above
+        // and as many with Monster Hunter 4G's exclusives: never one of the names above
+        for (const char* v : {"", "HUD90", "HUD80", "HUD70", "HUD60", "HUD50", "TwoScreens"})
+            for (bool xx : {false, true})
+                CHECK(beta.set_name(kEur, xx, v, true) == std::string("HeavenfallBeta-android-EUR") + (xx ? "-XX" : "") + "-4G" +
+                                                              (*v ? std::string("-") + v : "") + ".hfpatch");
         const auto with_4g = std::count_if(beta.sets.begin(), beta.sets.end(), [](const auto& kv) {
             return kv.first.find("_4g") != std::string::npos && kv.second.find("-4G") != std::string::npos;
         });
@@ -321,6 +325,26 @@ static void plans() {
         in.xx = true;
         const Plan p = plan_make(in);
         CHECK(p.status == Plan::steps && p.xx);
+    }
+    {  // MH4G's exclusives added, kept and gone: a difference over the default set, with the default options too
+        PlanInput in = input(&old, "v0.3.0");
+        in.mh4g = true;
+        CHECK(plan_make(in).refusal == Refusal::no_set);
+        in.variant_asset = &variant;
+        const Plan p = plan_make(in);
+        CHECK(p.status == Plan::steps && p.mh4g && kinds(p) == "set variant shared apply" && p.variant.empty());
+        Installed with = old;
+        with.mh4g = true;
+        Installed back;
+        CHECK(installed_parse(with.to_json(), &back) && back.mh4g && installed_parse(old.to_json(), &back) && !back.mh4g);
+        CHECK(!installed_parse(Replace(with.to_json(), "\"mh4g\":true", "\"mh4g\":\"yes\""), &back));
+        in.installed = &with;
+        CHECK(plan_make(in).status == Plan::up_to_date);
+        const Plan gone = plan_make(input(&with, "v0.3.0"));
+        CHECK(gone.status == Plan::steps && !gone.mh4g && kinds(gone) == "set shared apply");
+        in = input(&with, nullptr);
+        in.mh4g = true;
+        CHECK(plan_make(in).status == Plan::up_to_date);  // (offline: what is installed plays)
     }
     {  // another variant: its set after the default's, when the release carries it; else the default
         PlanInput in = input(&old, "v0.3.0");
@@ -657,6 +681,8 @@ static void arguments() {
     CHECK(!mount_args({"--mount", "--game-folder"}, &m, &why));
     CHECK(!mount_args({"--mount", "--game-folder", "G", "--variant", "HUD40"}, &m, &why));
     CHECK(!mount_args({"--mount", "--game-folder", "G", "--xx"}, &m, &why));
+    CHECK(mount_args({"--mount", "--game-folder", "G", "--mh4g", "4G.3ds"}, &m, &why) && m.has_mh4g && m.mh4g == "4G.3ds" && !m.has_xx);
+    CHECK(!mount_args({"--mount", "--game-folder", "G", "--mh4g"}, &m, &why));
     CHECK(!mount_args({"--mount", "--game-folder", "G", "--other"}, &m, &why));
 }
 
@@ -916,6 +942,14 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
     CHECK(library_now(p, lib) == Library::good);  // (the same code as the library was built from)
 
     // MH XX given: the sets with MH XX; its path kept
+    {  // MH4G asked for and this release has no set with it: --mount says so and changes nothing
+        const std::string mh4g = (fixtures / "made_up_mh4g.cxi.bin").string();
+        CHECK(run_mount({"--mount", "--game-folder", "G", "--mh4g", mh4g}, "") == 1);
+        CHECK(run_mount({"--mount", "--game-folder", "G", "--mh4g", mh4g + ".gone"}, "") == 1);
+        CHECK(read_installed(p, &inst) && !inst.mh4g && mh4g_path_in(p.dir).empty());
+        CHECK(set_mh4g_path_in(p.dir, mh4g) && mh4g_path_in(p.dir) == mh4g && xx_path(p).empty());
+        CHECK(set_mh4g_path_in(p.dir, "") && mh4g_path_in(p.dir).empty());
+    }
     const std::string xx = (fixtures / "made_up_xx.cxi.bin").string();
     CHECK(run_mount({"--mount", "--game-folder", "G", "--xx", xx}, game) == 0);
     CHECK(read_installed(p, &inst) && inst.xx && inst.set_name == "HeavenfallBeta-android-USA-XX.hfpatch");
