@@ -10,6 +10,7 @@
 // Raw GL here leaves SDL's state as it found it: SDL's queue is flushed first (SDL_FlushRenderer), and the texture
 // binding put back.
 #include "shared_screens.h"
+#include "android_screen.h"
 
 #include "colour_filter.h"
 
@@ -1100,7 +1101,6 @@ bool Show(SharedScreenView& view, const std::shared_ptr<const SharedPicture>& pi
             return done != nullptr && Show(view, done, done_region, false);
         }
     }
-    if (newest) ClosePending(view);  // (this one or an older one: either way it waits no more)
     const bool target = picture->Target() != nullptr;
     Import* import = target && !EnsureTargetPrograms() ? nullptr : ImportOf(*picture);
     if (import == nullptr || (!target && import->texture == nullptr)) {
@@ -1114,16 +1114,21 @@ bool Show(SharedScreenView& view, const std::shared_ptr<const SharedPicture>& pi
         g_waiting_fd = dup(fd);
         const EGLint attrs[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fd, EGL_NONE};
         EGLSyncKHR sync = p_eglCreateSyncKHR(Display(), EGL_SYNC_NATIVE_FENCE_ANDROID, attrs);  // (it owns `fd` now)
+        using android_screen::Fence;
+        Fence result = Fence::ImportFailed;
         if (sync != EGL_NO_SYNC_KHR) {
             const std::uint64_t start = NowUs();
-            p_eglWaitSyncKHR(Display(), sync, 0);  // the GL commands after this wait on the GPU for the renderer
+            result = p_eglWaitSyncKHR(Display(), sync, 0) == EGL_TRUE ? Fence::Queued : Fence::WaitFailed;
             g_stats.wait_us += NowUs() - start;
             p_eglDestroySyncKHR(Display(), sync);
-        } else {
-            close(fd);
-            picture->WaitReady(100'000'000);  // (the sync file was refused: once, on the CPU)
+        }
+        if (result != Fence::Queued) CloseWaiting();  // only our duplicate, EGL owns fd
+        if (!android_screen::CanShow(result, *picture)) {
+            NotePending(view, picture, region);
+            return false;
         }
     }
+    if (newest) ClosePending(view);
     ++(fd >= 0 ? g_stats.shown_waiting : g_stats.shown_ready);
     Retire(std::move(view.picture));
     import->shown = picture;
