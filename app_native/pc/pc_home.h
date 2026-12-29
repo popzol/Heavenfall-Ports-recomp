@@ -53,7 +53,7 @@ public:
     RunLock& operator=(const RunLock&) = delete;
     ~RunLock() { release(); }
     // Takes the lock of the folder `dir` (<home>/heavenfall), waiting up to `wait_ms` for the one who has it. False: someone
-    // else holds it. A folder that cannot be written has no lock to take: true, held() false
+    // else holds it or the folder is inaccessible.
     bool take(const std::string& dir, int wait_ms);
     bool held() const { return handle_ != nullptr; }
     void release();

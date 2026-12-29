@@ -105,6 +105,13 @@ static_assert(kResultInvalidArchiveHandle == 0xC8804465);
 inline constexpr Result kResultHostFailure =
     MakeResult(1000, kModuleFs, kSummaryInternal, kLevelPermanent);
 
+// MH4U handles media loss at save mount (C19264) separately from a
+// file operation (64BD80). Never signal corrupt/unformatted media for
+// host I/O errors: the write machine can answer by formatting the save.
+inline constexpr Result kSaveMediaUnavailable = MakeResult(130, kModuleFs, kSummaryInvalidState, kLevelStatus);
+inline constexpr Result kSaveAccessFailed = MakeResult(200, kModuleFs, kSummaryInvalidState, kLevelStatus);
+inline constexpr Result kSaveWriteFailed = MakeResult(390, kModuleFs, kSummaryInvalidState, kLevelStatus);
+
 // ---- archive ids (Azahar ArchiveIdCode) ------------------------------------------------------------------
 
 namespace archive_id {
@@ -234,6 +241,7 @@ public:
         return kResultSuccess;
     }
     virtual u64 GetSize() = 0;
+    virtual bool SizeFailed() const { return false; }
     virtual bool SetSessionSize(u64) { return true; }
     virtual bool Close() { return true; }
     virtual bool Flush() { return true; }
@@ -318,8 +326,8 @@ public:
     // optional: with none no icon file is made (the play coin archive of the ptm step); a game's
     // CreateExtSaveData passes the icon it sent (possibly empty, which makes an empty file).
     virtual Result FormatAsExtData(const Path& path, const ArchiveFormatInfo& info,
-                                   std::optional<std::span<const u8>> icon) {
-        (void)path, (void)info, (void)icon;
+                                   std::optional<std::span<const u8>> icon, std::span<const u8> coin = {}) {
+        (void)path, (void)info, (void)icon, (void)coin;
         return kResultUnimplementedFs;
     }
     virtual Result DeleteExtData(u32 media_type, u32 high, u32 low) {

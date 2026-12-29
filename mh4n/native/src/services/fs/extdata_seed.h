@@ -29,7 +29,7 @@ inline int ApplyExtDataSeed(const std::filesystem::path& extdata) {
     for (stdfs::directory_iterator it(seed, ec), end; !ec && it != end; it.increment(ec)) {
         if (!it->is_regular_file(ec)) return -1;
         const stdfs::path to = extdata / "user" / it->path().filename();
-        if (stdfs::exists(to, ec)) {
+        if (to.filename().string().starts_with(".") || stdfs::exists(to, ec)) {
             stdfs::remove(it->path(), ec);
         } else if (!ec) {
             stdfs::rename(it->path(), to, ec);

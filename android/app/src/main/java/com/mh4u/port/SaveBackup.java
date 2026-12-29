@@ -1,5 +1,6 @@
 package com.mh4u.port;
 
+import io.github.popzol.heavenfall.Records;
 import io.github.popzol.heavenfall.SaveIO;
 
 import android.content.Context;
@@ -38,10 +39,21 @@ final class SaveBackup {
         return p.startsWith(c.getFilesDir().getParentFile().getAbsolutePath() + File.separator);
     }
 
+    private static boolean available(Context c, File root, File sdmc) throws IOException {
+        SaveFolder.prepare(c, root);
+        if (sdmc.isDirectory()) return true;
+        if (SaveIO.present(sdmc) || root.equals(SaveFolder.chosen(c))) throw new IOException("Cannot read " + sdmc);
+        return false;
+    }
+
     /** At each start, before the game reads the save: a backup when one is due (above). Returns what it did, for the log. */
     static String run(Context c) {
         File root = SaveFolder.active(c), sdmc = new File(root, "sdmc");
-        if (!sdmc.isDirectory()) return "no save";
+        try {
+            if (!available(c, root, sdmc)) return "no save";
+        } catch (IOException e) {
+            return "failed: " + e.getMessage();
+        }
         long installed = 0;
         String version = "?";
         try {
@@ -72,12 +84,14 @@ final class SaveBackup {
             File base = PublicFolder.backups(c);
             if (base == null) base = SaveFolder.backups(c);
             String name = new SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.ROOT).format(new Date(now)) + "_" + kind;
-            File dest = SaveIO.unique(new File(base, name)), tmp = new File(base, name + ".part");
+            File dest = SaveIO.unique(new File(base, name)), tmp = SaveIO.unique(new File(base, name + ".part"));
             try {
                 base.mkdirs();
                 deleteTree(tmp);
                 if (tmp.exists()) throw new IOException("stale backup " + tmp);
                 copyTree(sdmc, new File(tmp, "sdmc"));
+                SaveIO.same(sdmc, new File(tmp, "sdmc"));
+                SaveIO.write(new File(tmp, ".mh4u-backup"), dest.getName().getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 SaveIO.move(tmp, dest);
                 prune(base, update ? "_update-" : "_daily");
                 done = "the save backed up to " + dest + " (" + (size >> 10) + " KB" + (inside ? ", the save is in the app's own folder" : "") + ")";
@@ -103,19 +117,25 @@ final class SaveBackup {
      */
     static String beforeUpdate(Context c, String to) throws Failed {
         File root = SaveFolder.active(c), sdmc = new File(root, "sdmc");
-        if (!sdmc.isDirectory()) return "no save";
+        try {
+            if (!available(c, root, sdmc)) return "no save";
+        } catch (IOException e) {
+            throw new Failed(e.toString());
+        }
         long size = sizeOf(sdmc);
         if (size > MAX_BYTES) return "skipped: the save folder holds " + (size >> 20) + " MB";
         File base = PublicFolder.backups(c);
         if (base == null) base = SaveFolder.backups(c);
         String name = new SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.ROOT).format(new Date()) + "_before-update-"
                       + to.replaceAll("[^0-9A-Za-z.]", "");
-        File dest = SaveIO.unique(new File(base, name)), tmp = new File(base, name + ".part");
+        File dest = SaveIO.unique(new File(base, name)), tmp = SaveIO.unique(new File(base, name + ".part"));
         try {
             base.mkdirs();
             deleteTree(tmp);
             if (tmp.exists()) throw new IOException("stale backup " + tmp);
             copyTree(sdmc, new File(tmp, "sdmc"));
+            SaveIO.same(sdmc, new File(tmp, "sdmc"));
+            SaveIO.write(new File(tmp, ".mh4u-backup"), dest.getName().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             SaveIO.move(tmp, dest);
             prune(base, "_before-update-");
             return "the save backed up to " + dest + " (" + (size >> 10) + " KB)";
@@ -128,10 +148,14 @@ final class SaveBackup {
 
     /** The last KEEP backups of a kind (their names end with it, after the date) kept; the older ones deleted. */
     static void prune(File base, String kind) {
-        File[] all = base.listFiles((d, n) -> n.matches("\\d{4}-\\d{2}-\\d{2}_\\d{4}" + kind + ".*") && !n.endsWith(".part"));
+        File[] all = base.listFiles((d, n) -> n.matches("\\d{4}-\\d{2}-\\d{2}_\\d{4}" + kind + ".*") && !n.endsWith(".part")
+                && !java.nio.file.Files.isSymbolicLink(new File(d, n).toPath())
+                && n.equals(Records.read(new File(new File(d, n), ".mh4u-backup"))));
         if (all == null || all.length <= KEEP) return;
         Arrays.sort(all, (a, b) -> a.getName().compareTo(b.getName()));
-        for (int i = 0; i < all.length - KEEP; i++) deleteTree(all[i]);
+        for (int i = 0; i < all.length - KEEP; i++) {
+            if (SaveIO.covers(all[i], all[all.length - 1])) deleteTree(all[i]);
+        }
     }
 
     static long sizeOf(File f) {

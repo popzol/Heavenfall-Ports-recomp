@@ -69,14 +69,6 @@ static_assert(sizeof(GameCoin) == 20);
 // default_game_coin (ptm.cpp).
 constexpr GameCoin kDefaultGameCoin = {0x4F00, 42, 0, 0, 0, 2014, 12, 29};
 
-fs::Path CharPath(const std::string& text) {
-    fs::Path path;
-    path.raw_type = static_cast<u32>(fs::LowPathType::Char);
-    path.data.assign(text.begin(), text.end());
-    path.data.push_back(0);
-    return path;
-}
-
 // The bytes of the file on a little-endian host, as Azahar writes the structure.
 std::array<u8, sizeof(GameCoin)> DefaultBytes() {
     std::array<u8, sizeof(GameCoin)> bytes{};
@@ -88,43 +80,13 @@ std::array<u8, sizeof(GameCoin)> DefaultBytes() {
 void MakeGameCoinArchive(fs::ArchiveFactory& factory, const fs::Path& archive_path) {
     const fs::ArchiveFormatInfo format_info;  // all zero, as ArchiveFormatInfo() in Azahar
     // no icon, as Azahar
-    const Result formatted = factory.FormatAsExtData(archive_path, format_info, std::nullopt);
+    const Result formatted = factory.FormatAsExtData(archive_path, format_info, std::nullopt, DefaultBytes());
     if (formatted != kResultSuccess) {
         MH4N_LOG(Error, kLog, "the play coin archive could not be formatted: 0x{:08X}", formatted);
         return;
     }
-    std::unique_ptr<fs::ArchiveBackend> archive;
-    const Result opened = factory.Open(archive_path, 0, &archive);
-    if (opened != kResultSuccess || archive == nullptr) {
-        MH4N_LOG(Error, kLog, "the play coin archive does not open after its format: 0x{:08X}", opened);
-        return;
-    }
-    const fs::Path file_path = CharPath("/gamecoin.dat");
-    const Result created = archive->FileCreate(file_path, sizeof(GameCoin), 0);
-    if (created != kResultSuccess) {
-        MH4N_LOG(Error, kLog, "gamecoin.dat could not be created: 0x{:08X}", created);
-        return;
-    }
-    std::shared_ptr<fs::FileBackend> file;
-    constexpr u32 kWriteFlag = 2;  // Mode::write_flag
-    const Result file_opened = archive->OpenFile(file_path, kWriteFlag, 0, &file);
-    if (file_opened != kResultSuccess || file == nullptr) {
-        MH4N_LOG(Error, kLog, "gamecoin.dat could not be opened: 0x{:08X}", file_opened);
-        return;
-    }
-    const std::array<u8, sizeof(GameCoin)> bytes = DefaultBytes();
-    std::size_t written = 0;
-    // flush: the bytes are made durable when the write returns (D42).
-    const Result result = file->Write(0, bytes.size(), true, false, bytes.data(), &written);
-    const bool closed = file->Close();
-    // The names of the new file are made durable too (the archive's tree).
-    const Result committed = archive->Control(0, nullptr, 0, nullptr, 0);
-    if (result != kResultSuccess || !closed || committed != kResultSuccess || written != bytes.size()) {
-        MH4N_LOG(Error, kLog, "gamecoin.dat was written for 0x{:X} of 0x{:X} bytes", written, bytes.size());
-        return;
-    }
     MH4N_LOG(Info, kLog, "play coin file made: SharedExtSaveData 0x{:08X}, /gamecoin.dat ({} bytes)",
-             kPtmSharedExtDataLow, bytes.size());
+             kPtmSharedExtDataLow, sizeof(GameCoin));
 }
 
 // Module::Module of Azahar's PTM: the archive is opened, and only if it is not formatted is it made.

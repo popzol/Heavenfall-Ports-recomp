@@ -31,6 +31,7 @@
 #include "fs_state.h"
 #include "mh4n/ipc.h"
 #include "mh4n/log.h"
+#include "mh4n/save_error.h"
 #include "mh4n/registry.h"
 #include "mh4n/service.h"
 #include "save_archives.h"
@@ -143,6 +144,7 @@ private:
         if (path.ok) {
             result = state_->archives.Open(archive_id, path.path, ProgramId(), &handle);
         }
+        if (result == kSaveMediaUnavailable || result == kResultHostFailure) ReportSaveError();
         MH4N_LOG(Debug, kLog, "OpenArchive archive_id=0x{:08X} -> 0x{:08X}", archive_id, result);
         Reply& reply = request.MakeReply(3, 0);
         reply.Push(result);
@@ -177,6 +179,7 @@ private:
         const u64 delay = archive->GetOpenDelayNs();
         std::shared_ptr<FileBackend> file;
         const Result result = archive->OpenFile(path.path, mode, attributes, &file);
+        if (result == kSaveAccessFailed) ReportSaveError();
         return ReplyOpen(request, result, std::move(file), delay);
     }
 
@@ -237,7 +240,10 @@ private:
         return archive;
     }
 
-    void ReplyResult(Request& request, Result result) { request.MakeReply(1, 0).Push(result); }
+    void ReplyResult(Request& request, Result result) {
+        if (result == kSaveWriteFailed || result == kSaveAccessFailed || result == kResultHostFailure) ReportSaveError();
+        request.MakeReply(1, 0).Push(result);
+    }
 
     // Inputs:  0: 0x08040142, 1: the transaction, 2-3: the archive handle, 4: the path type, 5: its size,
     //          6: the static buffer descriptor, 7: its address
@@ -341,6 +347,7 @@ private:
         }
         std::unique_ptr<DirectoryBackend> directory;
         const Result result = archive->DirectoryOpen(path.path, &directory);
+        if (result == kSaveAccessFailed) ReportSaveError();
         std::shared_ptr<ClientSession> session;
         if (!IsError(result) && directory != nullptr) {
             session = CreateDirectorySession(Context(), std::move(directory));

@@ -77,20 +77,15 @@ public final class UpdateBackups implements SaveBackup {
         for (int n = 2; new File(dir, name).exists(); n++) name = base + "-" + n;
         File made = new File(dir, name);
         try {
-            Records.write(new File(partial, MARKER), MAGIC + "\nfolder=" + name + "\nmod=" + modVersion + "\napp="
-                    + appVersion + "\ntime=" + timeMs + "\n");
-            if (!partial.renameTo(made)) throw new IOException("couldn't name " + made);
-            try {
-                Records.write(new File(dir, POINTER), name);
-            } catch (IOException e) {
-                deleteTree(made);
-                throw e;
-            }
+            String marker = MAGIC + "\nfolder=" + name + "\nmod=" + modVersion + "\napp=" + appVersion + "\ntime=" + timeMs + "\n";
+            SaveIO.write(new File(partial, MARKER), marker.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            SaveIO.move(partial, made);
+            SaveIO.write(new File(dir, POINTER), name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {
             deleteTree(partial);
             throw e;
         }
-        if (previous != null && !previous.equals(made)) deleteTree(previous);
+        if (previous != null && !previous.equals(made) && SaveIO.covers(previous, made)) deleteTree(previous);
         return made;
     }
 

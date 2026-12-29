@@ -6,7 +6,8 @@
 #include "disk_file.h"
 
 #include <algorithm>
-#include <new>
+#include <array>
+#include <map>
 
 #include "mh4n/log.h"
 
@@ -15,37 +16,82 @@ namespace mh4n::fs {
 namespace {
 constexpr const char* kLog = "Service.FS";
 
-// Save writes run on the scheduler thread. Preserve only the bytes this request
-// can overwrite, so a failed write cannot leave a new prefix on an old save.
-struct PreviousBytes {
-    u64 size = 0;
-    std::size_t count = 0;
-    std::unique_ptr<u8[]> bytes;
+// Only the FS scheduler changes files. The live name always holds the last
+// closed generation, including when the process dies during a resize or sync.
+namespace disk = std::filesystem;
+std::map<disk::path, DiskFile*> writers;
+}
 
-    bool Capture(WritableFile& file, u64 offset, u64 length) {
-        bool failed = false;
-        size = file.Size(&failed);
-        if (failed) return false;
-        if (offset >= size || length == 0) return true;
-        const u64 overlap = std::min(length, size - offset);
-        if (overlap > SIZE_MAX) return false;
-        count = static_cast<std::size_t>(overlap);
-        bytes.reset(new (std::nothrow) u8[count]);
-        return bytes && file.ReadAt(offset, bytes.get(), count, &failed) == count && !failed;
+bool DiskFile::Recover(const std::string& folder) {
+    std::error_code ec;
+    for (disk::recursive_directory_iterator it(host::ToPath(folder), ec), end; !ec && it != end; it.increment(ec)) {
+        if (!host::ToUtf8(it->path().filename()).starts_with(".mh4n-write-")) continue;
+        const auto key = disk::absolute(it->path(), ec).lexically_normal();
+        if (ec || (!writers.contains(key) && !disk::remove(it->path(), ec))) return false;
     }
+    return !ec;
+}
 
-    void Restore(WritableFile& file, u64 offset) const {
-        bool failed = false;
-        const bool restored = file.WriteAt(offset, bytes.get(), count, &failed) == count && !failed;
-        if (!restored || (file.Size() != size && !file.Resize(size)) || !file.Sync()) {
-            MH4N_LOG(Error, kLog, "the host could not restore the previous save bytes");
-        }
+bool DiskFile::SyncOpen(const std::string& folder) {
+    std::error_code ec;
+    const auto root = disk::absolute(host::ToPath(folder), ec).lexically_normal();
+    if (ec) return false;
+    bool ok = true;
+    for (const auto& [path, file] : writers) {
+        const auto relative = path.lexically_relative(root);
+        if (!relative.empty() && *relative.begin() != ".." && !file->Flush()) ok = false;
     }
-};
+    return ok;
+}
+
+bool DiskFile::Begin() {
+    if (failed_ || size_failed_ || !CanWrite()) return false;
+    if (original_) return true;
+    if (!file_->StillCurrent()) return false;
+    const auto path = host::ToPath(file_->Name());
+    const auto tmp = path.parent_path() / host::ToPath(".mh4n-write-" + host::ToUtf8(path.filename()));
+    std::error_code ec;
+    const auto key = disk::absolute(tmp, ec).lexically_normal();
+    const auto name = host::ToUtf8(tmp);
+    if (ec || writers.contains(key) || !host::CreateEmptyFile(name)) return false;
+    auto shadow = WritableFile::Open(name, true, nullptr);
+    if (!shadow) {
+        disk::remove(tmp, ec);
+        return false;
+    }
+    writers.emplace(key, this);
+    original_ = std::move(file_);
+    file_ = std::move(shadow);
+    bool error = false;
+    const auto size = original_->Size(&error);
+    if (error) return false;
+    std::array<u8, 32768> buf;
+    for (u64 pos = 0; pos < size;) {
+        const auto n = static_cast<std::size_t>(std::min<u64>(size - pos, buf.size()));
+        if (original_->ReadAt(pos, buf.data(), n, &error) != n || error ||
+            file_->WriteAt(pos, buf.data(), n, &error) != n || error) return false;
+        pos += n;
+    }
+    return true;
+}
+
+void DiskFile::Discard() {
+    if (!original_) return;
+    std::error_code ec;
+    const auto tmp = host::ToPath(file_->Name());
+    file_->Close();
+    writers.erase(disk::absolute(tmp, ec).lexically_normal());
+    disk::remove(tmp, ec);
+    file_ = std::move(original_);
+}
+
+DiskFile::~DiskFile() {
+    Discard();
 }
 
 Result DiskFile::Read(u64 offset, std::size_t length, u8* buffer, std::size_t* read) {
     *read = 0;
+    if (size_failed_ || failed_) return kSaveAccessFailed;
     if (!CanRead()) {
         return kResultInvalidOpenFlags;
     }
@@ -53,7 +99,7 @@ Result DiskFile::Read(u64 offset, std::size_t length, u8* buffer, std::size_t* r
     *read = file_->ReadAt(offset, buffer, length, &failed);
     if (failed) {
         MH4N_LOG(Error, kLog, "a read of 0x{:X} bytes at 0x{:X} failed on the host", length, offset);
-        return kResultHostFailure;
+        return kSaveAccessFailed;
     }
     return kResultSuccess;
 }
@@ -65,53 +111,41 @@ Result DiskFile::Write(u64 offset, std::size_t length, bool flush, bool update_t
     if (!CanWrite() || !file_->IsOpen()) {
         return kResultInvalidOpenFlags;
     }
-    bool failed = false;
-    PreviousBytes previous;
-    if (!previous.Capture(*file_, offset, length)) return kResultHostFailure;
-    *written = file_->WriteAt(offset, buffer, length, &failed);
-    if (failed || *written != length) {
-        MH4N_LOG(Error, kLog, "a write of 0x{:X} bytes at 0x{:X} stopped after 0x{:X} on the host", length, offset,
-                 *written);
-        if (*written) previous.Restore(*file_, offset);
-        return kResultHostFailure;
+    if (length == 0) return (!failed_ && (!flush || Flush())) ? kResultSuccess : kResultHostFailure;
+    if (Begin()) {
+        bool error = false;
+        const auto n = file_->WriteAt(offset, buffer, length, &error);
+        if (!error && n == length && (!flush || Flush())) {
+            *written = n;
+            return kResultSuccess;
+        }
     }
-    if (flush && !file_->Sync()) {
-        MH4N_LOG(Error, kLog, "the host could not make a flushed write durable");
-        previous.Restore(*file_, offset);
-        return kResultHostFailure;
-    }
-    return kResultSuccess;
+    failed_ = true;
+    return kResultHostFailure;
 }
 
 bool DiskFile::SetSize(u64 size) {
-    PreviousBytes previous;
-    if (!previous.Capture(*file_, size, UINT64_MAX)) return false;
-    if (!file_->Resize(size)) {
-        MH4N_LOG(Error, kLog, "the host could not resize a file to 0x{:X} bytes", size);
-        return false;
-    }
-    if (!file_->Sync()) {
-        MH4N_LOG(Error, kLog, "the host could not make a resized file durable");
-        previous.Restore(*file_, size);
-        return false;
-    }
-    return true;
+    if (Begin() && file_->Resize(size) && Flush()) return true;
+    failed_ = true;
+    return false;
 }
 
 bool DiskFile::Close() {
-    if (!file_->Close()) {
-        MH4N_LOG(Error, kLog, "the host could not make a file durable when it was closed");
-        return false;
+    if (!original_) return file_->Close() && !failed_;
+    const bool current = original_->StillCurrent() && file_->StillCurrent();
+    const bool closed = file_->Close();
+    if (!original_->Close() || !closed || !current || failed_ || size_failed_ ||
+        !host::Publish(file_->Name(), original_->Name())) {
+        failed_ = true;
+        MH4N_LOG(Error, kLog, "could not commit the save file");
     }
-    return true;
+    Discard();
+    return !failed_;
 }
 
 bool DiskFile::Flush() {
-    if (!file_->Sync()) {
-        MH4N_LOG(Error, kLog, "the host could not flush a file");
-        return false;
-    }
-    return true;
+    if (!file_->Sync()) failed_ = true;
+    return !failed_;
 }
 
 Result FixSizeDiskFile::Write(u64 offset, std::size_t length, bool flush, bool update_timestamp, const u8* buffer,

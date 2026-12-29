@@ -236,7 +236,8 @@ bool RemoveFile(const std::string& path) {
     std::error_code ec;
     const std::filesystem::path native = ToPath(path);
     const auto status = std::filesystem::symlink_status(native, ec);
-    if (ec || status.type() == std::filesystem::file_type::not_found) {
+    if (ec) return ec == std::errc::no_such_file_or_directory;
+    if (status.type() == std::filesystem::file_type::not_found) {
         return true;  // "we care about the file not being there, not the actual delete"
     }
     if (status.type() == std::filesystem::file_type::directory) {
@@ -250,9 +251,12 @@ bool RemoveFile(const std::string& path) {
     const std::wstring wide = native.wstring();
     const std::wstring deleted =
         wide + L".deleted." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(counter++);
-    if (MoveFileExW(wide.c_str(), deleted.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        DeleteFileW(deleted.c_str());
-        return true;
+    if (GetFileAttributesW(wide.c_str()) & FILE_ATTRIBUTE_READONLY) return false;
+    if (MoveFileExW(wide.c_str(), deleted.c_str(), MOVEFILE_WRITE_THROUGH)) {
+        if (DeleteFileW(deleted.c_str())) return true;
+        if (!MoveFileExW(deleted.c_str(), wide.c_str(), MOVEFILE_WRITE_THROUGH))
+            MH4N_LOG(Error, kLog, "could not restore the undeleted file {}", path);
+        return false;
     }
     return false;
 #else
@@ -260,7 +264,7 @@ bool RemoveFile(const std::string& path) {
         MH4N_LOG(Error, kLog, "cannot delete {}: {}", path, std::strerror(errno));
         return false;
     }
-    return true;
+    return SyncDirectory(ToUtf8(native.parent_path()));
 #endif
 }
 
@@ -352,7 +356,7 @@ bool DirectoryNameLess(std::u16string_view a, std::u16string_view b) {
     return a < b;  // only the case of ASCII letters differs: bytewise on the code units
 }
 
-std::optional<std::vector<Child>> ListDirectory(const std::string& path) {
+std::optional<std::vector<Child>> ListDirectory(const std::string& path, bool internal) {
     std::error_code ec;
     std::filesystem::directory_iterator it(ToPath(path), ec);
     if (ec) {
@@ -365,9 +369,11 @@ std::optional<std::vector<Child>> ListDirectory(const std::string& path) {
         }
         Child child;
         child.name = ToUtf8(it->path().filename());
-        const std::string full = ToUtf8(it->path());
-        child.is_directory = IsDirectory(full);
-        child.size = child.is_directory ? 0 : FileSize(full);
+        if (!internal && child.name.starts_with(".mh4n-")) continue;
+        child.is_directory = it->is_directory(ec);
+        if (ec) return std::nullopt;
+        child.size = child.is_directory ? 0 : it->file_size(ec);
+        if (ec) return std::nullopt;
         children.push_back(std::move(child));
     }
     if (ec) return std::nullopt;
@@ -388,7 +394,7 @@ std::optional<std::vector<Child>> ListDirectory(const std::string& path) {
 
 namespace {
 bool DeleteTree(const std::string& directory, unsigned depth) {
-    const auto children = ListDirectory(directory);
+    const auto children = ListDirectory(directory, true);
     if (!children) {
         return false;
     }
@@ -404,8 +410,7 @@ bool DeleteTree(const std::string& directory, unsigned depth) {
             return false;
         }
     }
-    RemoveEmptyDirectory(directory);
-    return true;
+    return RemoveEmptyDirectory(directory);
 }
 }  // namespace
 
@@ -413,21 +418,26 @@ bool DeleteDirectoryRecursively(const std::string& path) {
     return DeleteTree(path, 256);
 }
 
+bool Publish(const std::string& from, const std::string& to) {
+#if defined(_WIN32)
+    return MoveFileExW(ToPath(from).c_str(), ToPath(to).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+#else
+    auto parent = ToPath(to).parent_path();
+    return ::rename(from.c_str(), to.c_str()) == 0 && SyncDirectory(parent.empty() ? "." : ToUtf8(parent));
+#endif
+}
+
 bool WriteFileDurably(const std::string& path, const void* data, std::size_t size) {
     static std::atomic<u64> serial{0};
-    const auto temp = path + ".tmp." + std::to_string(serial++);
+    std::string temp;
+    do {
+        temp = path + ".tmp." + std::to_string(serial++);
+    } while (Exists(temp));
     if (!CreateEmptyFile(temp)) return false;
     const auto file = WritableFile::Open(temp, true, nullptr);
     bool failed = false;
     const bool wrote = file && file->WriteAt(0, data, size, &failed) == size && !failed;
-    if (file && file->Close() && wrote) {
-#if defined(_WIN32)
-        if (MoveFileExW(ToPath(temp).c_str(), ToPath(path).c_str(),
-                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
-#else
-        if (::rename(temp.c_str(), path.c_str()) == 0) return true;
-#endif
-    }
+    if (file && file->Close() && wrote && Publish(temp, path)) return true;
     RemoveFile(temp);
     return false;
 }
@@ -436,7 +446,7 @@ bool SyncDirectory(const std::string& path) {
 #if !defined(_WIN32)
     const int fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (fd < 0) return false;
-    const bool synced = ::fsync(fd) == 0 || errno == EINVAL || errno == EOPNOTSUPP;
+    const bool synced = ::fsync(fd) == 0;
     return ::close(fd) == 0 && synced;
 #else
     (void)path;
@@ -524,6 +534,7 @@ std::shared_ptr<WritableFile> WritableFile::Open(const std::string& path, bool w
     std::shared_ptr<WritableFile> file(new WritableFile());
     file->impl_ = std::make_unique<Impl>();
     file->impl_->handle = handle;
+    file->path_ = path;
     file->writable_ = writable;
     return file;
 }
@@ -649,6 +660,7 @@ std::shared_ptr<WritableFile> WritableFile::Open(const std::string& path, bool w
     std::shared_ptr<WritableFile> file(new WritableFile());
     file->impl_ = std::make_unique<Impl>();
     file->impl_->fd = fd;
+    file->path_ = path;
     file->writable_ = writable;
     return file;
 }
@@ -750,6 +762,25 @@ bool WritableFile::SyncLocked() const {
 
 #endif
 
+bool WritableFile::StillCurrent() const {
+    std::shared_lock use(impl_->sync.lifetime);
+    if (!IsOpen()) return false;
+#if defined(_WIN32)
+    HANDLE current = CreateFileW(host::ToPath(path_).c_str(), FILE_READ_ATTRIBUTES,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (current == INVALID_HANDLE_VALUE) return false;
+    BY_HANDLE_FILE_INFORMATION a{}, b{};
+    const bool ok = GetFileInformationByHandle(impl_->handle, &a) && GetFileInformationByHandle(current, &b);
+    return CloseHandle(current) && ok && a.dwVolumeSerialNumber == b.dwVolumeSerialNumber &&
+           a.nFileIndexHigh == b.nFileIndexHigh && a.nFileIndexLow == b.nFileIndexLow;
+#else
+    struct stat a{}, b{};
+    return ::fstat(impl_->fd, &a) == 0 && ::stat(path_.c_str(), &b) == 0 &&
+           a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+#endif
+}
+
 bool WritableFile::Dirty() const {
     return writable_ && impl_->sync.dirty.load();
 }
@@ -848,6 +879,7 @@ PathParser::PathParser(const Path& path) {
         const std::size_t slash = text.find('/', start);
         std::string part = text.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
         if (!part.empty() && part != ".") {
+            if (part.starts_with(".mh4n-")) return;
             parts.push_back(std::move(part));
         }
         if (slash == std::string::npos) {
@@ -872,8 +904,10 @@ PathParser::PathParser(const Path& path) {
 
 PathParser::HostStatus PathParser::GetHostStatus(const std::string& mount_point) const {
     std::string path = mount_point;
+    std::error_code ec;
     if (!host::IsDirectory(path)) {
-        return InvalidMountPoint;
+        if (!std::filesystem::exists(host::ToPath(path), ec) && !ec) return InvalidMountPoint;
+        return Inaccessible;
     }
     if (parts_.empty()) {
         return DirectoryFound;
@@ -883,8 +917,8 @@ PathParser::HostStatus PathParser::GetHostStatus(const std::string& mount_point)
             path += '/';
         }
         path += *it;
-        if (!host::Exists(path)) {
-            return PathNotFound;
+        if (!std::filesystem::exists(host::ToPath(path), ec)) {
+            return ec ? Inaccessible : PathNotFound;
         }
         if (host::IsDirectory(path)) {
             continue;
@@ -892,8 +926,8 @@ PathParser::HostStatus PathParser::GetHostStatus(const std::string& mount_point)
         return FileInPath;
     }
     path += "/" + parts_.back();
-    if (!host::Exists(path)) {
-        return NotFound;
+    if (!std::filesystem::exists(host::ToPath(path), ec)) {
+        return ec ? Inaccessible : NotFound;
     }
     if (host::IsDirectory(path)) {
         return DirectoryFound;
