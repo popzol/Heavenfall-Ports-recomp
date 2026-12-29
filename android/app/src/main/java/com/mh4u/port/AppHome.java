@@ -197,8 +197,15 @@ final class AppHome {
 
     /** What another app made in the folder becomes the app's again (see above); a few levels, a few thousand files. */
     private static void repair(File dir, int depth, int[] seen) {
+        if (depth > 5) return;
+        try {
+            SaveIO.recover(dir);
+        } catch (IOException e) {
+            Log.e(TAG, "save recovery pending", e);
+            return;
+        }
         File[] kids = dir.listFiles();
-        if (kids == null || depth > 5) return;
+        if (kids == null) return;
         String stamp = null;
         for (File k : kids) {
             if (++seen[0] > 4000) return;
@@ -212,7 +219,7 @@ final class AppHome {
                 if (!was.exists() && theirs.isFile() && back.renameTo(was)) Log.w(TAG, "home: " + was + " put back from " + back.getName());
                 continue;
             }
-            if (name.contains(".other-app-") || name.endsWith(".tmp")) continue;
+            if (name.startsWith(".mh4n-") || name.contains(".other-app-") || name.endsWith(".tmp")) continue;
             if (depth == 0 && k.isDirectory() && !owned(k.getName())) continue;
             if (k.isDirectory()) {
                 int err = probe(k);
@@ -223,7 +230,7 @@ final class AppHome {
                     try {
                         int[] n = {0};
                         copyTree(k, staged, n);
-                        SaveIO.Transfer transfer = new SaveIO.Transfer();
+                        SaveIO.Transfer transfer = new SaveIO.Transfer(dir);
                         transfer.add(staged, k, aside);
                         transfer.install(() -> {});
                         Log.w(TAG, "home: " + k + " made again (" + n[0] + " files), original in " + aside);
@@ -235,37 +242,12 @@ final class AppHome {
                     repair(k, depth + 1, seen);
                 }
             } else if (!k.canWrite() && k.canRead()) {
-                // (the copy made, the original moved aside, the copy put in its place, and only then the original deleted:
-                // whatever fails, a whole file keeps the name, or the copy and the original both stay beside it for the next
-                // start. Never the only copy deleted: such a file can be the save)
-                File tmp = new File(dir, name + ".mine.tmp"), aside = new File(dir, name + ".other-app.tmp");
-                boolean whole = true;  // (the name holds a whole file: the original, or the app's copy)
                 try {
-                    copy(k, tmp);
-                    if (!k.renameTo(aside)) throw new IOException("can't move it aside");
-                    whole = tmp.renameTo(k);
-                    if (!whole) {
-                        whole = aside.renameTo(k);
-                        if (whole) throw new IOException("can't put the copy in its place (the original stays)");
-                        // (neither takes the name back: the copy is copied under it, or this start's game finds no file there
-                        // and may make a new one, which the next start would not replace)
-                        String both = "the original is " + aside.getName() + ", the copy " + tmp.getName();
-                        if (k.exists()) throw new IOException("can't put the copy in its place, something else took the name: " + both);
-                        try {
-                            copy(tmp, k);
-                        } catch (IOException e) {
-                            k.delete();  // (never a copy cut short under the name: the next start puts a whole one back)
-                            throw new IOException("can't put the copy in its place (" + e.getMessage() + "): " + both);
-                        }
-                        whole = true;
-                        Log.w(TAG, "home: " + k + ": the copy couldn't be renamed, so it was copied under the name");
-                        if (!tmp.delete()) Log.w(TAG, "home: " + tmp + " couldn't be deleted");
-                    }
-                    if (!aside.delete()) Log.w(TAG, "home: " + aside + " (the other app's original) couldn't be deleted");
-                    Log.w(TAG, "home: " + k + " belonged to another app: replaced by the app's own copy");
+                    // The parent can allow replacement even when the file
+                    // belongs to the old installation. Keep its name live.
+                    SaveIO.copy(k, k);
                 } catch (IOException e) {
-                    if (whole) tmp.delete();  // (only with a whole file under the name: never the only copy left)
-                    Log.w(TAG, "home: " + k + " belongs to another app: " + e.getMessage());
+                    Log.w(TAG, "home: could not replace " + k, e);
                 }
             }
         }
@@ -275,14 +257,18 @@ final class AppHome {
         if (from.isDirectory()) {
             if (from.getName().equals("cache")) return;
             // Do not expose a half-copied SD card under the name the game opens.
-            boolean stage = from.getName().equals("sdmc") && !SaveIO.present(to);
+            boolean stage = from.getName().equals("sdmc");
+            if (stage && SaveIO.present(to)) return; // the private save is a single generation
             File dest = stage ? SaveIO.unique(new File(to.getPath() + ".copy.tmp")) : to;
             try {
                 if (!dest.isDirectory() && !dest.mkdirs()) throw new IOException("can't make " + dest);
                 File[] list = from.listFiles();
                 if (list == null) throw new IOException("can't read " + from);
                 for (File f : list) copyTree(f, new File(dest, f.getName()), count);
-                if (stage) SaveIO.move(dest, to);
+                if (stage) {
+                    SaveIO.same(from, dest);
+                    SaveIO.move(dest, to);
+                }
             } catch (IOException e) {
                 if (stage) SaveFolder.deleteTree(dest);
                 throw e;
@@ -291,15 +277,6 @@ final class AppHome {
             SaveIO.copy(from, to);
             count[0]++;
         }
-    }
-
-    static void copy(File from, File to) throws IOException {
-        try (FileInputStream in = new FileInputStream(from); FileOutputStream out = new FileOutputStream(to)) {
-            byte[] buf = new byte[1 << 16];
-            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-            out.getFD().sync();
-        }
-        if (to.length() != from.length()) throw new IOException("short copy");
     }
 
     static void write(File f, String text) throws IOException {
