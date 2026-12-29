@@ -47,7 +47,6 @@ TEST_CASE("fs_save_test needs recomp.h (the repository around native/)" * doctes
 #include <vector>
 
 #include "../src/services/fs/disk_file.h"
-#include "mh4n/save_error.h"
 #include "../src/services/fs/fs_state.h"
 #include "../src/services/fs/host_files.h"
 #include "../src/services/fs/save_archives.h"
@@ -979,7 +978,7 @@ TEST_CASE("FormatSaveData deletes what the save held (Azahar), and answers its e
 
 // ---- file semantics ------------------------------------------------------------------------------------------------
 
-TEST_CASE("a flush keeps the previous generation visible until Close") {
+TEST_CASE("writes are on the disk when the reply comes; Flush and Close; a closed file") {
     Fixture f;
     TempDir dir;
     std::vector<u8> after_write, after_flush_write, after_set_size;
@@ -1012,17 +1011,18 @@ TEST_CASE("a flush keeps the previous generation visible until Close") {
     });
     CHECK(status == 0);
     REQUIRE(after_write.size() == 0x40);
-    CHECK(after_write == std::vector<u8>(0x40, 0));
-    CHECK(after_flush_write == after_write);
+    CHECK(std::vector<u8>(after_write.begin(), after_write.begin() + 0x10) == Pattern(0x10, 1));  // visible at once
+    CHECK(std::vector<u8>(after_flush_write.begin() + 0x10, after_flush_write.begin() + 0x20) == Pattern(0x10, 2));
     CHECK(flush == kResultSuccess);
     CHECK(set_size == kResultSuccess);
     CHECK(size_after_set == 0x80);
-    CHECK(after_set_size == after_write);
+    CHECK(after_set_size.size() == 0x80);
+    CHECK(std::all_of(after_set_size.begin() + 0x40, after_set_size.end(), [](u8 b) { return b == 0; }));
     CHECK(size_beyond == 0x104);
     CHECK(close == kResultSuccess);
     CHECK(write_after_close.result == kInvalidOpenFlags);
     CHECK(write_after_close.count == 0);
-    CHECK(read_after_close.result == fs::kSaveAccessFailed);
+    CHECK(read_after_close.result == kResultSuccess);
     CHECK(read_after_close.count == 0);
     CHECK(close_again == kResultSuccess);
     const std::vector<u8> final_content = ReadBytesFrom(dir.SaveFolder() / "s.bin");
@@ -1030,7 +1030,7 @@ TEST_CASE("a flush keeps the previous generation visible until Close") {
     CHECK(std::vector<u8>(final_content.begin(), final_content.begin() + 0x10) == Pattern(0x10, 1));  // the write after Close did nothing
 }
 
-TEST_CASE("a game that exits without closing its file keeps the previous generation") {
+TEST_CASE("a game that exits without closing its file keeps what it wrote") {
     Fixture f;
     TempDir dir;
     const int status = BootWith(f, dir, {"--ms", "1000", "--io-latency", "none"}, [&] {
@@ -1043,7 +1043,7 @@ TEST_CASE("a game that exits without closing its file keeps the previous generat
         ExitProcess(*f.runtime);
     });
     CHECK(status == 0);
-    CHECK(ReadBytesFrom(dir.SaveFolder() / "s.bin") == std::vector<u8>(8, 0));
+    CHECK(ReadBytesFrom(dir.SaveFolder() / "s.bin") == Pattern(8, 7));
 }
 
 // ---- extdata --------------------------------------------------------------------------------------------------------------
@@ -1474,7 +1474,6 @@ TEST_CASE("BossExtSaveData opens the boss/ folder of the extdata, apart from use
         r["open"] = o.result;
         g.Write(o.session, 0, Pattern(0x10, 9));
         read = g.Read(o.session, 0, 0x10);
-        g.CloseFile(o.session);
         const u64 u = g.MustOpen(6, kBinary, ExtPath(1, 0x77, 0));
         r["not in user"] = g.OpenFile(u, "/boss.bin", 1).result;
         ExitProcess(*f.runtime);
@@ -1719,123 +1718,6 @@ TEST_CASE("WritableFile: a reader and a writer use one file at the same time") {
     std::vector<u8> final_contents(kSize);
     CHECK(file->ReadAt(0, final_contents.data(), kSize) == kSize);
     CHECK(final_contents == std::vector<u8>(kSize, static_cast<u8>(kRounds)));
-}
-
-TEST_CASE("A failed extdata creation never publishes its user folder") {
-    Fixture f;
-    TempDir dir;
-    Result create = 0, after = 0, shared = 0, opened = 0;
-    const int status = BootWith(f, dir, {"--ms", "1000", "--io-latency", "none"}, [&] {
-        Guest g(f, dir);
-        fs::host::FailNextFileOperation(fs::host::FileFault::Flush);
-        create = g.CreateExtSaveData(1, 0, 0x1234, Pattern(4, 1));
-        after = g.OpenArchive(6, kBinary, ExtPath(1, 0x1234, 0))[1];
-        fs::host::FailNextFileOperation(fs::host::FileFault::Close);
-        shared = g.CreateExtSaveData(0, 0x48000, 0x1235, Pattern(4, 1));
-        opened = g.OpenArchive(7, kBinary, ExtPath(0, 0x1235, 0x48000))[1];
-        ExitProcess(*f.runtime);
-    });
-    CHECK(status == 0);
-    CHECK(create == fs::kResultHostFailure);
-    CHECK(after == kNotFoundInvalidState);
-    CHECK(shared == fs::kResultHostFailure);
-    CHECK(opened == fs::kResultNotFormatted);
-}
-
-TEST_CASE("SaveData reports short writes, failed flushes and close to the guest") {
-    using fs::host::FailNextFileOperation;
-    using fs::host::FileFault;
-    Fixture f;
-    TempDir dir;
-    static int warnings;
-    warnings = 0;
-    mh4n::save_error_notice = [] { ++warnings; };
-    Guest::WriteResult short_write, flush_write;
-    Result format = 0, flush = 0, retry = 1, resize = 0, close = 0;
-    const int status = BootWith(f, dir, {"--ms", "1000", "--io-latency", "none"}, [&] {
-        Guest g(f, dir);
-        g.Format();
-        const u64 archive = g.MustOpen(4, kEmpty, kEmptyPath);
-        g.CreateFile(archive, "/user1", 16);
-        auto file = g.OpenFile(archive, "/user1", 3).session;
-        FailNextFileOperation(FileFault::ShortWrite);
-        short_write = g.Write(file, 14, Pattern(4, 1));
-        g.CloseFile(file);
-        file = g.OpenFile(archive, "/user1", 3).session;
-        FailNextFileOperation(FileFault::Flush);
-        flush_write = g.Write(file, 0, Pattern(4, 2), 1);
-        g.CloseFile(file);
-        file = g.OpenFile(archive, "/user1", 3).session;
-        g.Write(file, 8, Pattern(4, 3));
-        FailNextFileOperation(FileFault::Flush);
-        flush = g.Flush(file);
-        retry = g.Flush(file);
-        g.CloseFile(file);
-        file = g.OpenFile(archive, "/user1", 3).session;
-        FailNextFileOperation(FileFault::Flush);
-        resize = g.SetSize(file, 4);
-        g.CloseFile(file);
-        file = g.OpenFile(archive, "/user1", 3).session;
-        g.Write(file, 4, Pattern(4, 5), 1);
-        FailNextFileOperation(FileFault::Close);
-        close = g.CloseFile(file);
-        FailNextFileOperation(FileFault::Flush);
-        format = g.Format(16, 1, 2, false);
-        ExitProcess(*f.runtime);
-    });
-    REQUIRE(status == 0);
-    mh4n::save_error_notice = nullptr;
-    CHECK(warnings >= 5);
-    CHECK((fs::kSaveWriteFailed & 1023) == 390);
-    CHECK((fs::kSaveAccessFailed & 1023) == 200);
-    CHECK((fs::kSaveMediaUnavailable & 1023) == 130);
-    CHECK(short_write.result == fs::kSaveWriteFailed);
-    CHECK(short_write.count == 0);
-    CHECK(flush_write.result == fs::kSaveWriteFailed);
-    CHECK(flush_write.count == 0);
-    CHECK(flush == fs::kSaveWriteFailed);
-    CHECK(retry == fs::kSaveWriteFailed);
-    CHECK(resize == fs::kSaveWriteFailed);
-    CHECK(close == fs::kSaveWriteFailed);
-    CHECK(format == fs::kResultHostFailure);
-    auto expected = std::vector<u8>(16, 0);
-    CHECK(ReadBytesFrom(dir.SaveFolder() / "user1") == expected);
-    CHECK(ReadBytesFrom(dir.SaveFolder().parent_path() / "00000001.metadata").at(1) == 0x10);
-}
-
-TEST_CASE("Only a successful close publishes a generation, including after a flush or truncate") {
-    TempDir dir;
-    const auto path = dir.Path() / "user1";
-    const auto old = Pattern(24, 1), next = Pattern(24, 2);
-    WriteBytesTo(path, old);
-    for (bool fail : {true, false}) {
-        fs::DiskFile file(fs::WritableFile::Open(path.string(), true, nullptr), 3);
-        std::size_t n = 0;
-        REQUIRE(file.SetSize(0));
-        REQUIRE(file.Write(0, 12, true, false, next.data(), &n) == kResultSuccess);
-        CHECK(ReadBytesFrom(path) == old);
-        REQUIRE(fs::DiskFile::Recover(dir.Path().string()));
-        if (fail) fs::host::FailNextFileOperation(fs::host::FileFault::ShortWrite);
-        auto result = file.Write(12, 12, true, false, next.data() + 12, &n);
-        CHECK((result == kResultSuccess) == !fail);
-        CHECK(file.Close() == !fail);
-        CHECK(ReadBytesFrom(path) == (fail ? old : next));
-    }
-    fs::DiskFile pending(fs::WritableFile::Open(path.string(), true, nullptr), 3);
-    std::size_t written = 0;
-    REQUIRE(pending.Write(0, 4, false, false, old.data(), &written) == kResultSuccess);
-    fs::host::FailNextFileOperation(fs::host::FileFault::Flush);
-    CHECK_FALSE(fs::DiskFile::SyncOpen(dir.Path().string()));
-    CHECK_FALSE(pending.Close());
-    const auto partial = dir.Path() / ".mh4n-write-user1";
-    WriteBytesTo(partial, old);
-    const auto listed = fs::host::ListDirectory(dir.Path().string());
-    REQUIRE(listed.has_value());
-    for (const auto& entry : *listed)
-        CHECK(entry.name != ".mh4n-write-user1");
-    CHECK(fs::DiskFile::Recover(dir.Path().string()));
-    CHECK_FALSE(std::filesystem::exists(partial));
-    CHECK(ReadBytesFrom(path) == next);
 }
 
 TEST_CASE("DiskFile and FixSizeDiskFile: the modes and the fixed size") {

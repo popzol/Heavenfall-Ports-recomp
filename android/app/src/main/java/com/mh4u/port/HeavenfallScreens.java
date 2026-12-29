@@ -396,7 +396,6 @@ public final class HeavenfallScreens {
 
     /** Copies the save the game uses (the chosen save folder's, or the app's own) into {@code keep}; false when there is none. */
     public static boolean copySaveForUpdate(Context c, File keep) throws java.io.IOException {
-        SaveFolder.prepareStart(c);
         return SaveFolder.copySaveInto(SaveFolder.active(c), keep);
     }
 

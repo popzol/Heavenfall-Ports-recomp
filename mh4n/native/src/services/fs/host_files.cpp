@@ -14,7 +14,6 @@
 #include <set>
 #include <system_error>
 
-#include <shared_mutex>
 #include <fmt/format.h>
 
 #include "../../common/utf8.h"
@@ -85,18 +84,6 @@ void SplitFilename83(const std::string& filename, char short_name[9], char exten
 // ---- host paths ------------------------------------------------------------------------------------------------------
 
 namespace host {
-
-#ifdef MH4N_FS_TESTS
-static thread_local FileFault next_failure{};
-void FailNextFileOperation(FileFault fault) { next_failure = fault; }
-static bool Fail(FileFault fault) {
-    if (next_failure != fault) return false;
-    next_failure = FileFault::None;
-    return true;
-}
-#else
-static constexpr bool Fail(FileFault) { return false; }
-#endif
 
 std::filesystem::path ToPath(const std::string& utf8_text) {
 #if defined(_WIN32)
@@ -215,29 +202,28 @@ bool CreateFullPath(const std::string& path) {
 bool CreateEmptyFile(const std::string& path) {
 #if defined(_WIN32)
     HANDLE handle = CreateFileW(ToPath(path).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+                                nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
         return false;
     }
-    if (CloseHandle(handle)) return true;
+    CloseHandle(handle);
+    return true;
 #else
-    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) {
         MH4N_LOG(Error, kLog, "cannot create {}: {}", path, std::strerror(errno));
         return false;
     }
-    if (::close(fd) == 0) return true;
+    ::close(fd);
+    return true;
 #endif
-    RemoveFile(path);
-    return false;
 }
 
 bool RemoveFile(const std::string& path) {
     std::error_code ec;
     const std::filesystem::path native = ToPath(path);
     const auto status = std::filesystem::symlink_status(native, ec);
-    if (ec) return ec == std::errc::no_such_file_or_directory;
-    if (status.type() == std::filesystem::file_type::not_found) {
+    if (ec || status.type() == std::filesystem::file_type::not_found) {
         return true;  // "we care about the file not being there, not the actual delete"
     }
     if (status.type() == std::filesystem::file_type::directory) {
@@ -251,12 +237,9 @@ bool RemoveFile(const std::string& path) {
     const std::wstring wide = native.wstring();
     const std::wstring deleted =
         wide + L".deleted." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(counter++);
-    if (GetFileAttributesW(wide.c_str()) & FILE_ATTRIBUTE_READONLY) return false;
-    if (MoveFileExW(wide.c_str(), deleted.c_str(), MOVEFILE_WRITE_THROUGH)) {
-        if (DeleteFileW(deleted.c_str())) return true;
-        if (!MoveFileExW(deleted.c_str(), wide.c_str(), MOVEFILE_WRITE_THROUGH))
-            MH4N_LOG(Error, kLog, "could not restore the undeleted file {}", path);
-        return false;
+    if (MoveFileExW(wide.c_str(), deleted.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        DeleteFileW(deleted.c_str());
+        return true;
     }
     return false;
 #else
@@ -264,7 +247,7 @@ bool RemoveFile(const std::string& path) {
         MH4N_LOG(Error, kLog, "cannot delete {}: {}", path, std::strerror(errno));
         return false;
     }
-    return SyncDirectory(ToUtf8(native.parent_path()));
+    return true;
 #endif
 }
 
@@ -356,7 +339,7 @@ bool DirectoryNameLess(std::u16string_view a, std::u16string_view b) {
     return a < b;  // only the case of ASCII letters differs: bytewise on the code units
 }
 
-std::optional<std::vector<Child>> ListDirectory(const std::string& path, bool internal) {
+std::optional<std::vector<Child>> ListDirectory(const std::string& path) {
     std::error_code ec;
     std::filesystem::directory_iterator it(ToPath(path), ec);
     if (ec) {
@@ -369,14 +352,11 @@ std::optional<std::vector<Child>> ListDirectory(const std::string& path, bool in
         }
         Child child;
         child.name = ToUtf8(it->path().filename());
-        if (!internal && child.name.starts_with(".mh4n-")) continue;
-        child.is_directory = it->is_directory(ec);
-        if (ec) return std::nullopt;
-        child.size = child.is_directory ? 0 : it->file_size(ec);
-        if (ec) return std::nullopt;
+        const std::string full = ToUtf8(it->path());
+        child.is_directory = IsDirectory(full);
+        child.size = child.is_directory ? 0 : FileSize(full);
         children.push_back(std::move(child));
     }
-    if (ec) return std::nullopt;
     // D54: one order on every host (see DirectoryNameLess)
     std::vector<std::pair<std::u16string, Child>> keyed;
     keyed.reserve(children.size());
@@ -394,7 +374,7 @@ std::optional<std::vector<Child>> ListDirectory(const std::string& path, bool in
 
 namespace {
 bool DeleteTree(const std::string& directory, unsigned depth) {
-    const auto children = ListDirectory(directory, true);
+    const auto children = ListDirectory(directory);
     if (!children) {
         return false;
     }
@@ -410,7 +390,8 @@ bool DeleteTree(const std::string& directory, unsigned depth) {
             return false;
         }
     }
-    return RemoveEmptyDirectory(directory);
+    RemoveEmptyDirectory(directory);
+    return true;
 }
 }  // namespace
 
@@ -418,53 +399,79 @@ bool DeleteDirectoryRecursively(const std::string& path) {
     return DeleteTree(path, 256);
 }
 
-bool Publish(const std::string& from, const std::string& to) {
-#if defined(_WIN32)
-    return MoveFileExW(ToPath(from).c_str(), ToPath(to).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-#else
-    auto parent = ToPath(to).parent_path();
-    return ::rename(from.c_str(), to.c_str()) == 0 && SyncDirectory(parent.empty() ? "." : ToUtf8(parent));
-#endif
-}
-
 bool WriteFileDurably(const std::string& path, const void* data, std::size_t size) {
-    static std::atomic<u64> serial{0};
-    std::string temp;
-    do {
-        temp = path + ".tmp." + std::to_string(serial++);
-    } while (Exists(temp));
-    if (!CreateEmptyFile(temp)) return false;
-    const auto file = WritableFile::Open(temp, true, nullptr);
-    bool failed = false;
-    const bool wrote = file && file->WriteAt(0, data, size, &failed) == size && !failed;
-    if (file && file->Close() && wrote && Publish(temp, path)) return true;
-    RemoveFile(temp);
-    return false;
-}
-
-bool SyncDirectory(const std::string& path) {
-#if !defined(_WIN32)
-    const int fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (fd < 0) return false;
-    const bool synced = ::fsync(fd) == 0;
-    return ::close(fd) == 0 && synced;
+#if defined(_WIN32)
+    HANDLE handle = CreateFileW(ToPath(path).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    bool good = true;
+    const auto* in = static_cast<const u8*>(data);
+    std::size_t done = 0;
+    while (good && done < size) {
+        DWORD put = 0;
+        good = WriteFile(handle, in + done, static_cast<DWORD>(std::min<std::size_t>(size - done, 1u << 30)), &put, nullptr) &&
+               put != 0;
+        done += put;
+    }
+    good = good && FlushFileBuffers(handle);
+    CloseHandle(handle);
+    return good;
 #else
-    (void)path;
-    return true;
-#endif
-}
-
-bool SyncDirectoryTree(const std::string& path) {
-    const auto children = ListDirectory(path);
-    if (!children) return false;
-    for (const Child& child : *children) {
-        std::error_code ec;
-        const auto status = std::filesystem::symlink_status(ToPath(path + "/" + child.name), ec);
-        if (ec || (std::filesystem::is_directory(status) && !SyncDirectoryTree(path + "/" + child.name))) {
-            return false;
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) {
+        MH4N_LOG(Error, kLog, "cannot create {}: {}", path, std::strerror(errno));
+        return false;
+    }
+    bool good = true;
+    const auto* in = static_cast<const u8*>(data);
+    std::size_t done = 0;
+    while (good && done < size) {
+        const ssize_t put = ::write(fd, in + done, size - done);
+        if (put < 0 && errno == EINTR) {
+            continue;
+        }
+        good = put > 0;
+        if (good) {
+            done += static_cast<std::size_t>(put);
         }
     }
-    return SyncDirectory(path);
+    good = good && ::fsync(fd) == 0;
+    if (!good) {
+        MH4N_LOG(Error, kLog, "cannot write {}: {}", path, std::strerror(errno));
+    }
+    ::close(fd);
+    return good;
+#endif
+}
+
+void SyncDirectory(const std::string& path) {
+#if !defined(_WIN32)
+    const int fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd >= 0) {
+        ::fsync(fd);
+        ::close(fd);
+    }
+#else
+    (void)path;
+#endif
+}
+
+void SyncDirectoryTree(const std::string& path) {
+    const auto children = ListDirectory(path);
+    if (!children) {
+        return;
+    }
+    for (const Child& child : *children) {
+        // A link is not followed (a cycle inside a save folder would never end).
+        std::error_code ec;
+        const auto status = std::filesystem::symlink_status(ToPath(path + "/" + child.name), ec);
+        if (!ec && status.type() == std::filesystem::file_type::directory) {
+            SyncDirectoryTree(path + "/" + child.name);
+        }
+    }
+    SyncDirectory(path);
 }
 
 }  // namespace host
@@ -483,8 +490,6 @@ std::atomic<u64> g_total_host_syncs{0};
 // instead of answering "clean" while the data is still on its way to the disk. A failed host sync puts the
 // flag back, so the next Sync() tries again.
 struct SyncState {
-    mutable std::shared_mutex lifetime;
-    bool close_ok = true;
     std::mutex mutex;
     std::atomic<bool> dirty{false};
     std::atomic<u64> host_syncs{0};
@@ -499,7 +504,7 @@ bool SyncIfDirty(SyncState& state, HostSync&& host_sync) {
     state.dirty.store(false);
     ++state.host_syncs;
     ++g_total_host_syncs;
-    if (!host::Fail(host::FileFault::Flush) && host_sync()) {
+    if (host_sync()) {
         return true;
     }
     state.dirty.store(true);
@@ -534,7 +539,6 @@ std::shared_ptr<WritableFile> WritableFile::Open(const std::string& path, bool w
     std::shared_ptr<WritableFile> file(new WritableFile());
     file->impl_ = std::make_unique<Impl>();
     file->impl_->handle = handle;
-    file->path_ = path;
     file->writable_ = writable;
     return file;
 }
@@ -543,16 +547,12 @@ bool WritableFile::IsOpen() const {
     return !impl_->closed.load();
 }
 
-u64 WritableFile::Size(bool* failed) const {
-    std::shared_lock use(impl_->sync.lifetime);
+u64 WritableFile::Size() const {
     LARGE_INTEGER size{};
-    const bool ok = IsOpen() && GetFileSizeEx(impl_->handle, &size);
-    if (failed) *failed = !ok;
-    return ok ? static_cast<u64>(size.QuadPart) : 0;
+    return GetFileSizeEx(impl_->handle, &size) ? static_cast<u64>(size.QuadPart) : 0;
 }
 
 std::size_t WritableFile::ReadAt(u64 offset, void* buffer, std::size_t length, bool* failed) const {
-    std::shared_lock use(impl_->sync.lifetime);
     if (failed != nullptr) {
         *failed = false;
     }
@@ -580,8 +580,6 @@ std::size_t WritableFile::ReadAt(u64 offset, void* buffer, std::size_t length, b
 }
 
 std::size_t WritableFile::WriteAt(u64 offset, const void* buffer, std::size_t length, bool* failed) const {
-    std::shared_lock use(impl_->sync.lifetime);
-    if (length && host::Fail(host::FileFault::ShortWrite)) --length;
     if (failed != nullptr) {
         *failed = false;
     }
@@ -608,7 +606,6 @@ std::size_t WritableFile::WriteAt(u64 offset, const void* buffer, std::size_t le
 }
 
 bool WritableFile::Resize(u64 size) const {
-    std::shared_lock use(impl_->sync.lifetime);
     if (!writable_ || impl_->closed.load()) {
         return false;
     }
@@ -621,7 +618,7 @@ bool WritableFile::Resize(u64 size) const {
     return true;
 }
 
-bool WritableFile::SyncLocked() const {
+bool WritableFile::Sync() const {
     if (!writable_) {
         return true;
     }
@@ -660,7 +657,6 @@ std::shared_ptr<WritableFile> WritableFile::Open(const std::string& path, bool w
     std::shared_ptr<WritableFile> file(new WritableFile());
     file->impl_ = std::make_unique<Impl>();
     file->impl_->fd = fd;
-    file->path_ = path;
     file->writable_ = writable;
     return file;
 }
@@ -669,16 +665,12 @@ bool WritableFile::IsOpen() const {
     return !impl_->closed.load();
 }
 
-u64 WritableFile::Size(bool* failed) const {
-    std::shared_lock use(impl_->sync.lifetime);
+u64 WritableFile::Size() const {
     struct stat info{};
-    const bool ok = IsOpen() && ::fstat(impl_->fd, &info) == 0;
-    if (failed) *failed = !ok;
-    return ok ? static_cast<u64>(info.st_size) : 0;
+    return ::fstat(impl_->fd, &info) == 0 ? static_cast<u64>(info.st_size) : 0;
 }
 
 std::size_t WritableFile::ReadAt(u64 offset, void* buffer, std::size_t length, bool* failed) const {
-    std::shared_lock use(impl_->sync.lifetime);
     if (failed != nullptr) {
         *failed = false;
     }
@@ -704,8 +696,6 @@ std::size_t WritableFile::ReadAt(u64 offset, void* buffer, std::size_t length, b
 }
 
 std::size_t WritableFile::WriteAt(u64 offset, const void* buffer, std::size_t length, bool* failed) const {
-    std::shared_lock use(impl_->sync.lifetime);
-    if (length && host::Fail(host::FileFault::ShortWrite)) --length;
     if (failed != nullptr) {
         *failed = false;
     }
@@ -729,7 +719,6 @@ std::size_t WritableFile::WriteAt(u64 offset, const void* buffer, std::size_t le
 }
 
 bool WritableFile::Resize(u64 size) const {
-    std::shared_lock use(impl_->sync.lifetime);
     if (!writable_ || impl_->closed.load() || ::ftruncate(impl_->fd, static_cast<off_t>(size)) != 0) {
         return false;
     }
@@ -737,7 +726,7 @@ bool WritableFile::Resize(u64 size) const {
     return true;
 }
 
-bool WritableFile::SyncLocked() const {
+bool WritableFile::Sync() const {
     if (!writable_) {
         return true;
     }
@@ -762,25 +751,6 @@ bool WritableFile::SyncLocked() const {
 
 #endif
 
-bool WritableFile::StillCurrent() const {
-    std::shared_lock use(impl_->sync.lifetime);
-    if (!IsOpen()) return false;
-#if defined(_WIN32)
-    HANDLE current = CreateFileW(host::ToPath(path_).c_str(), FILE_READ_ATTRIBUTES,
-                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (current == INVALID_HANDLE_VALUE) return false;
-    BY_HANDLE_FILE_INFORMATION a{}, b{};
-    const bool ok = GetFileInformationByHandle(impl_->handle, &a) && GetFileInformationByHandle(current, &b);
-    return CloseHandle(current) && ok && a.dwVolumeSerialNumber == b.dwVolumeSerialNumber &&
-           a.nFileIndexHigh == b.nFileIndexHigh && a.nFileIndexLow == b.nFileIndexLow;
-#else
-    struct stat a{}, b{};
-    return ::fstat(impl_->fd, &a) == 0 && ::stat(path_.c_str(), &b) == 0 &&
-           a.st_dev == b.st_dev && a.st_ino == b.st_ino;
-#endif
-}
-
 bool WritableFile::Dirty() const {
     return writable_ && impl_->sync.dirty.load();
 }
@@ -794,30 +764,21 @@ u64 WritableFile::TotalHostSyncs() {
 }
 
 // A file that was never closed (the game ended with it open) still gets its data to the disk; one that is
-// clean costs nothing here.
+// clean costs nothing here (and a write that was still running when Close() returned is synced too).
 WritableFile::~WritableFile() {
-    if (impl_ != nullptr) Close();
-}
-
-bool WritableFile::Sync() const {
-    std::shared_lock use(impl_->sync.lifetime);
-    return IsOpen() ? SyncLocked() : impl_->sync.close_ok;
+    if (impl_ != nullptr && writable_) {
+        Sync();
+    }
 }
 
 bool WritableFile::Close() {
-    std::unique_lock use(impl_->sync.lifetime);
-    if (impl_->closed.exchange(true)) return impl_->sync.close_ok;
-    const bool flushed = SyncLocked();
-#if defined(_WIN32)
-    const bool closed = CloseHandle(impl_->handle) != 0;
-    impl_->handle = INVALID_HANDLE_VALUE;
-#else
-    const bool closed = ::close(impl_->fd) == 0;
-    impl_->fd = -1;
-#endif
-    impl_->sync.close_ok = flushed && closed && !host::Fail(host::FileFault::Close);
-    return impl_->sync.close_ok;
+    if (impl_->closed.exchange(true)) {
+        return true;
+    }
+    return Sync();
 }
+
+// ---- paths -------------------------------------------------------------------------------------------------------
 
 std::optional<std::string> PathAsString(const Path& path) {
     switch (path.Type()) {
@@ -879,7 +840,6 @@ PathParser::PathParser(const Path& path) {
         const std::size_t slash = text.find('/', start);
         std::string part = text.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
         if (!part.empty() && part != ".") {
-            if (part.starts_with(".mh4n-")) return;
             parts.push_back(std::move(part));
         }
         if (slash == std::string::npos) {
@@ -904,10 +864,8 @@ PathParser::PathParser(const Path& path) {
 
 PathParser::HostStatus PathParser::GetHostStatus(const std::string& mount_point) const {
     std::string path = mount_point;
-    std::error_code ec;
     if (!host::IsDirectory(path)) {
-        if (!std::filesystem::exists(host::ToPath(path), ec) && !ec) return InvalidMountPoint;
-        return Inaccessible;
+        return InvalidMountPoint;
     }
     if (parts_.empty()) {
         return DirectoryFound;
@@ -917,8 +875,8 @@ PathParser::HostStatus PathParser::GetHostStatus(const std::string& mount_point)
             path += '/';
         }
         path += *it;
-        if (!std::filesystem::exists(host::ToPath(path), ec)) {
-            return ec ? Inaccessible : PathNotFound;
+        if (!host::Exists(path)) {
+            return PathNotFound;
         }
         if (host::IsDirectory(path)) {
             continue;
@@ -926,8 +884,8 @@ PathParser::HostStatus PathParser::GetHostStatus(const std::string& mount_point)
         return FileInPath;
     }
     path += "/" + parts_.back();
-    if (!std::filesystem::exists(host::ToPath(path), ec)) {
-        return ec ? Inaccessible : NotFound;
+    if (!host::Exists(path)) {
+        return NotFound;
     }
     if (host::IsDirectory(path)) {
         return DirectoryFound;

@@ -32,7 +32,6 @@
 #include "disk_file.h"
 #include "mh4n/log.h"
 #include "mh4n/registry.h"
-#include "archive_transaction.h"
 
 namespace mh4n::fs {
 
@@ -111,11 +110,9 @@ Result SaveDataArchive::OpenFile(const Path& path, u32 mode, u32 attributes, std
     }
     const std::string full_path = parser.BuildHostPath(mount_point_);
     switch (parser.GetHostStatus(mount_point_)) {
-    case PathParser::Inaccessible:
-        return kSaveAccessFailed;
     case PathParser::InvalidMountPoint:
         MH4N_LOG(Critical, kLog, "(unreachable) invalid mount point {}", mount_point_);
-        return kSaveAccessFailed;
+        return kResultFileNotFound;
     case PathParser::PathNotFound:
         MH4N_LOG(Error, kLog, "OpenFile: path not found {}", full_path);
         return kResultPathNotFound;
@@ -128,7 +125,7 @@ Result SaveDataArchive::OpenFile(const Path& path, u32 mode, u32 attributes, std
             MH4N_LOG(Error, kLog, "OpenFile: {} does not exist and the create flag is not set", full_path);
             return kResultFileNotFound;
         }
-        if (!host::CreateEmptyFile(full_path)) return kSaveAccessFailed;
+        host::CreateEmptyFile(full_path);
         break;
     case PathParser::FileFound:
         break;
@@ -137,11 +134,8 @@ Result SaveDataArchive::OpenFile(const Path& path, u32 mode, u32 attributes, std
     std::shared_ptr<WritableFile> opened = WritableFile::Open(full_path, write, &error);
     if (opened == nullptr) {
         MH4N_LOG(Critical, kLog, "(unreachable) {}", error);
-        return kSaveAccessFailed;
+        return kResultFileNotFound;
     }
-    bool failed = false;
-    opened->Size(&failed);
-    if (failed) return kSaveAccessFailed;
     *file = std::make_shared<DiskFile>(std::move(opened), mode);
     return kResultSuccess;
 }
@@ -153,11 +147,9 @@ Result SaveDataArchive::FileDelete(const Path& path) {
     }
     const std::string full_path = parser.BuildHostPath(mount_point_);
     switch (parser.GetHostStatus(mount_point_)) {
-    case PathParser::Inaccessible:
-        return kSaveAccessFailed;
     case PathParser::InvalidMountPoint:
         MH4N_LOG(Critical, kLog, "(unreachable) invalid mount point {}", mount_point_);
-        return kSaveAccessFailed;
+        return kResultFileNotFound;
     case PathParser::PathNotFound:
         MH4N_LOG(Error, kLog, "DeleteFile: path not found {}", full_path);
         return kResultPathNotFound;
@@ -188,11 +180,9 @@ Result DeleteDirectoryHelper(const Path& path, const std::string& mount_point, D
     }
     const std::string full_path = parser.BuildHostPath(mount_point);
     switch (parser.GetHostStatus(mount_point)) {
-    case PathParser::Inaccessible:
-        return kSaveAccessFailed;
     case PathParser::InvalidMountPoint:
         MH4N_LOG(Critical, kLog, "(unreachable) invalid mount point {}", mount_point);
-        return kSaveAccessFailed;
+        return kResultPathNotFound;
     case PathParser::PathNotFound:
     case PathParser::NotFound:
         MH4N_LOG(Error, kLog, "DeleteDirectory: path not found {}", full_path);
@@ -229,11 +219,9 @@ Result SaveDataArchive::FileCreate(const Path& path, u64 size, u32 attributes) {
     }
     const std::string full_path = parser.BuildHostPath(mount_point_);
     switch (parser.GetHostStatus(mount_point_)) {
-    case PathParser::Inaccessible:
-        return kSaveAccessFailed;
     case PathParser::InvalidMountPoint:
         MH4N_LOG(Critical, kLog, "(unreachable) invalid mount point {}", mount_point_);
-        return kSaveAccessFailed;
+        return kResultFileNotFound;
     case PathParser::PathNotFound:
         MH4N_LOG(Error, kLog, "CreateFile: path not found {}", full_path);
         return kResultPathNotFound;
@@ -249,28 +237,26 @@ Result SaveDataArchive::FileCreate(const Path& path, u64 size, u32 attributes) {
     }
     if (size == 0) {
         if (allow_zero_size_create_) {
-            return host::CreateEmptyFile(full_path) ? kResultSuccess : kSaveAccessFailed;
+            host::CreateEmptyFile(full_path);
+            return kResultSuccess;
         }
         MH4N_LOG(Debug, kLog, "CreateFile: a zero-size file is not supported");
         return kResultUnsupportedOpenFlags;
     }
     // A sparse file (or a normal one where the host has no such thing): seek to the size, write one null byte.
-    const auto live = host::ToPath(full_path);
-    const auto stage = live.parent_path() / host::ToPath(".mh4n-write-" + host::ToUtf8(live.filename()));
-    const auto temp = host::ToUtf8(stage);
-    if (host::CreateEmptyFile(temp)) {
+    if (host::CreateEmptyFile(full_path)) {
         std::string error;
-        if (const std::shared_ptr<WritableFile> file = WritableFile::Open(temp, true, &error)) {
+        if (const std::shared_ptr<WritableFile> file = WritableFile::Open(full_path, true, &error)) {
             const u8 zero = 0;
             bool failed = false;
-            if (file->WriteAt(size - 1, &zero, 1, &failed) == 1 && !failed && file->Close() && save_journal::Move(stage, live)) {
+            if (file->WriteAt(size - 1, &zero, 1, &failed) == 1 && file->Close()) {
                 return kResultSuccess;
             }
         }
-        host::RemoveFile(temp);
+        host::RemoveFile(full_path);  // not a half-made file
     }
     MH4N_LOG(Error, kLog, "CreateFile: too large a file ({} bytes)", size);
-    return kSaveWriteFailed;
+    return kResultTooLarge;
 }
 
 Result SaveDataArchive::DirectoryCreate(const Path& path, u32 attributes) {
@@ -281,11 +267,9 @@ Result SaveDataArchive::DirectoryCreate(const Path& path, u32 attributes) {
     }
     const std::string full_path = parser.BuildHostPath(mount_point_);
     switch (parser.GetHostStatus(mount_point_)) {
-    case PathParser::Inaccessible:
-        return kSaveAccessFailed;
     case PathParser::InvalidMountPoint:
         MH4N_LOG(Critical, kLog, "(unreachable) invalid mount point {}", mount_point_);
-        return kSaveAccessFailed;
+        return kResultFileNotFound;
     case PathParser::PathNotFound:
         MH4N_LOG(Error, kLog, "CreateDirectory: path not found {}", full_path);
         return kResultPathNotFound;
@@ -313,11 +297,9 @@ Result SaveDataArchive::DirectoryOpen(const Path& path, std::unique_ptr<Director
     }
     const std::string full_path = parser.BuildHostPath(mount_point_);
     switch (parser.GetHostStatus(mount_point_)) {
-    case PathParser::Inaccessible:
-        return kSaveAccessFailed;
     case PathParser::InvalidMountPoint:
         MH4N_LOG(Critical, kLog, "(unreachable) invalid mount point {}", mount_point_);
-        return kSaveAccessFailed;
+        return kResultFileNotFound;
     case PathParser::PathNotFound:
     case PathParser::NotFound:
         MH4N_LOG(Error, kLog, "OpenDirectory: path not found {}", full_path);
@@ -330,7 +312,7 @@ Result SaveDataArchive::DirectoryOpen(const Path& path, std::unique_ptr<Director
         break;
     }
     *directory = OpenDiskDirectory(full_path);
-    return *directory ? kResultSuccess : kSaveAccessFailed;
+    return kResultSuccess;
 }
 
 Result SaveDataArchive::Control(u32 action, const u8* input, std::size_t input_size, u8* output,
@@ -338,8 +320,8 @@ Result SaveDataArchive::Control(u32 action, const u8* input, std::size_t input_s
     (void)input, (void)output;
     MH4N_LOG(Debug, kLog, "ControlArchive {}: action={:08X} input_size={:08X} output_size={:08X}", GetName(), action,
              input_size, output_size);
-    return DiskFile::SyncOpen(mount_point_) && host::SyncDirectoryTree(mount_point_)
-               ? kResultSuccess : kResultHostFailure;
+    host::SyncDirectoryTree(mount_point_);
+    return kResultSuccess;
 }
 
 // ---- directories ------------------------------------------------------------------------------------------------
@@ -348,10 +330,13 @@ namespace {
 
 class DiskDirectory final : public DirectoryBackend {
 public:
-    explicit DiskDirectory(std::vector<host::Child> children) : children_(std::move(children)) {
+    explicit DiskDirectory(const std::string& host_path) {
         // Taken once, when the directory is opened (Azahar scans the tree then too), and in the order of D54
         // (host::ListDirectory sorts): Azahar's entries come in the host's own order, which is not the same
         // on every host; the entries and their fields are Azahar's, only the order is fixed.
+        if (auto children = host::ListDirectory(host_path)) {
+            children_ = std::move(*children);
+        }
     }
 
     u32 Read(u32 count, DirEntry* entries) override {
@@ -385,8 +370,7 @@ private:
 }  // namespace
 
 std::unique_ptr<DirectoryBackend> OpenDiskDirectory(const std::string& host_path) {
-    auto children = host::ListDirectory(host_path);
-    return children ? std::make_unique<DiskDirectory>(std::move(*children)) : nullptr;
+    return std::make_unique<DiskDirectory>(host_path);
 }
 
 // ---- SaveData, OtherSaveData -----------------------------------------------------------------------------------
@@ -396,27 +380,21 @@ namespace {
 // Opens a title's save: NotFormatted until it has been formatted (Azahar's ArchiveSource_SDSaveData::Open).
 Result OpenSdSave(const FsState& state, u64 program_id, std::unique_ptr<ArchiveBackend>* archive) {
     if (SdmcUnreachable(state)) {
-        return kSaveMediaUnavailable;  // (not NotFormatted: the game would answer by formatting an empty save there)
+        return kResultHostFailure;  // (not NotFormatted: the game would answer by formatting an empty save there)
     }
     const std::string sdmc = SdmcDirectory(state);
     const std::string concrete = sdmc.empty() ? std::string() : SaveDataPath(sdmc, program_id);
-    std::error_code ec;
-    if (!sdmc.empty() && !save_journal::Recover(host::ToPath(sdmc))) return kSaveMediaUnavailable;
-    if (!concrete.empty() && (std::filesystem::exists(host::ToPath(concrete.substr(0, concrete.size() - 1) + ".format-old"), ec) || ec)) {
-        return kSaveMediaUnavailable;
-    }
-    if (concrete.empty() || !std::filesystem::exists(host::ToPath(concrete), ec)) {
-        if (ec) return kSaveMediaUnavailable;
+    if (concrete.empty() || !host::Exists(concrete)) {
         // Not formatted yet: the game answers by formatting it.
         return kResultNotFormatted;
     }
-    if (!DiskFile::Recover(concrete)) return kSaveMediaUnavailable;
     RemoveStaleFiles(concrete);
     *archive = std::make_unique<SaveDataArchive>(concrete);
     return kResultSuccess;
 }
 
-// Format replaces the save and writes the format info next to it.
+// ArchiveSource_SDSaveData::Format: the save's folder is deleted and made again, and the format info is
+// written next to it. A metadata file that cannot be written is not an error (Azahar's answer).
 Result FormatSdSave(const FsState& state, u64 program_id, const ArchiveFormatInfo& info) {
     const std::string sdmc = SdmcDirectory(state);
     if (sdmc.empty()) {
@@ -427,23 +405,15 @@ Result FormatSdSave(const FsState& state, u64 program_id, const ArchiveFormatInf
         return kResultHostFailure;
     }
     const std::string concrete = SaveDataPath(sdmc, program_id);
-    // Keep the previous save until both the new directory and its metadata are ready.
-    const auto live = host::ToPath(concrete).parent_path();
-    std::error_code ec;
-    ArchiveTransaction tx(sdmc);
-    if (!tx.Prepare() || std::filesystem::exists(host::ToPath(concrete.substr(0, concrete.size() - 1) + ".format-old"), ec) || ec)
-        return kResultHostFailure;
-    if (std::filesystem::exists(live, ec)) {
-        // A protected child would strand the displaced generation on Windows.
-        for (std::filesystem::recursive_directory_iterator it(live, ec), end; !ec && it != end; it.increment(ec)) {
-            const auto perms = it->status(ec).permissions();
-            if (ec || (perms & std::filesystem::perms::owner_write) == std::filesystem::perms::none)
-                return kResultHostFailure;
-        }
+    host::DeleteDirectoryRecursively(concrete);
+    if (!host::CreateFullPath(concrete)) {
+        MH4N_LOG(Error, kLog, "FormatSaveData: cannot make {}", concrete);
     }
-    const auto bytes = EncodeFormatInfo(info);
-    if (ec || !tx.Directory(live) || !tx.File(host::ToPath(SaveDataMetadataPath(sdmc, program_id)), bytes) ||
-        !tx.Commit()) return kResultHostFailure;
+    const std::array<u8, 16> bytes = EncodeFormatInfo(info);
+    if (!host::WriteFileDurably(SaveDataMetadataPath(sdmc, program_id), bytes.data(), bytes.size())) {
+        MH4N_LOG(Warning, kLog, "FormatSaveData: cannot write the metadata of {}", concrete);
+    }
+    host::SyncDirectory(concrete);
     return kResultSuccess;
 }
 

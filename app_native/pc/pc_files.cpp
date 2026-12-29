@@ -45,7 +45,6 @@
 #include "verify_files.h"
 
 #include <windows.h>  // (last: its macros)
-#include "pc_save_io.h"
 #include <commctrl.h>
 #include <shellapi.h>
 #include <wincodec.h>
@@ -89,18 +88,13 @@ fs::file_time_type TimeOf(const fs::path& p) {
 void DeleteTree(const fs::path& p) {
     pcfs::remove_tree(p.wstring());  // (not remove_all: under libc++ on Windows it descends into a junction and deletes its target)
 }
-struct Fail {
-    std::string code, detail;
-};
-std::vector<fs::path> Kids(const fs::path& dir, bool dirs, bool required = false) {
+std::vector<fs::path> Kids(const fs::path& dir, bool dirs) {
     std::vector<fs::path> out;
     std::error_code ec;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code e2;
         if (dirs ? it->is_directory(e2) : it->is_regular_file(e2)) out.push_back(it->path());
-        if (required && e2) throw Fail{"", "couldn't inspect " + U(it->path())};
     }
-    if (required && ec) throw Fail{"", "couldn't read " + U(dir)};
     std::sort(out.begin(), out.end());
     return out;
 }
@@ -111,31 +105,37 @@ fs::path Child(const fs::path& d, const std::string& name, bool folder) {
         if (Lower(Name(k)) == Lower(name)) return k;
     return {};
 }
+struct Fail {
+    std::string code, detail;
+};
 // A file copied whole (beside its place first, then renamed; its date kept): throws Fail
 void CopyChecked(const fs::path& src, const fs::path& dst) {
-    if (!save_io::Copy(src, dst)) throw Fail{"unwritable", "couldn't copy " + U(src) + " to " + U(dst)};
+    std::error_code ec;
+    fs::create_directories(dst.parent_path(), ec);
+    fs::path tmp = dst;
+    tmp += ".mh4u-copy";
+    fs::remove(tmp, ec);
+    if (!fs::copy_file(src, tmp, fs::copy_options::overwrite_existing, ec) || SizeOf(tmp) != SizeOf(src)) {
+        fs::remove(tmp, ec);
+        throw Fail{"unwritable", "couldn't copy " + U(src) + (ec ? ": " + ec.message() : "")};
+    }
+    fs::rename(tmp, dst, ec);  // (std::filesystem's rename replaces a file on Windows)
+    if (ec) {
+        fs::remove(tmp, ec);
+        throw Fail{"unwritable", "couldn't replace " + U(dst)};
+    }
+    fs::last_write_time(dst, TimeOf(src), ec);
 }
 void CopyTree(const fs::path& from, const fs::path& to) {
-    std::error_code ec;
-    if (!fs::is_directory(from, ec)) return CopyChecked(from, to);
-    fs::create_directories(to, ec);
-    if (ec) throw Fail{"unwritable", "couldn't make " + U(to)};
-    for (fs::directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec))
-        if (!Name(it->path()).starts_with(".mh4n-")) CopyTree(it->path(), to / it->path().filename());
-    if (ec) throw Fail{"unwritable", "couldn't read " + U(from)};
-}
-void SaveText(const fs::path& p, const std::string& text) {
-    if (!save_io::Text(p, text)) throw Fail{"unwritable", "couldn't write " + U(p)};
-}
-bool Present(const fs::path& path) {
-    std::error_code ec;
-    const bool present = fs::exists(path, ec);
-    if (ec) throw Fail{"unwritable", "couldn't inspect " + U(path)};
-    return present;
-}
-void ClearStage(const fs::path& path) {
-    DeleteTree(path);
-    if (Present(path)) throw Fail{"unwritable", "couldn't clear " + U(path)};
+    if (IsDir(from)) {
+        std::error_code ec;
+        fs::create_directories(to, ec);
+        if (ec) throw Fail{"unwritable", "couldn't make " + U(to)};
+        for (const fs::path& f : Kids(from, false)) CopyChecked(f, to / f.filename());
+        for (const fs::path& d : Kids(from, true)) CopyTree(d, to / d.filename());
+        return;
+    }
+    CopyChecked(from, to);
 }
 void WriteText(const fs::path& p, const std::string& text) {
     std::error_code ec;
@@ -729,103 +729,84 @@ uint32_t Crc32(const fs::path& p) {
         in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
         for (std::streamsize i = 0; i < in.gcount(); i++) c = table[(c ^ static_cast<unsigned char>(buf[i])) & 0xFF] ^ (c >> 8);
     }
-    if (!in.eof() || in.bad()) throw Fail{"unwritable", "couldn't read " + U(p)};
     return c ^ 0xFFFFFFFFu;
 }
-fs::path UniqueFolder(const fs::path& base) {
-    fs::path path = base;
-    for (int n = 2; Present(path); ++n) path = fs::path(base) += "-" + std::to_string(n);
-    return path;
+// Every file of `from`'s tree is in `to`, the same bytes; throws Fail
+void SameTree(const fs::path& from, const fs::path& to) {
+    if (IsDir(from)) {
+        for (const fs::path& f : Kids(from, false))
+            if (Name(f)[0] != '.') SameTree(f, to / f.filename());
+        for (const fs::path& d : Kids(from, true)) SameTree(d, to / d.filename());
+        return;
+    }
+    if (!IsFile(to) || SizeOf(from) != SizeOf(to) || Crc32(from) != Crc32(to)) throw Fail{"unwritable", "the copy of " + U(from) + " differs"};
 }
-void CheckTarget(const fs::path& staged, const fs::path& root) {
-    const auto ready = staged / "ready";
-    std::ifstream input(ready, std::ios::binary);
-    std::string target;
-    std::getline(input, target);
-    if (!input.eof() || input.bad() || (!target.empty() && target != U(root)))
-        throw Fail{"", "cannot confirm the target save folder"};
-}
-
-void PrepareSave(const fs::path& root) {
-    if (!save_io::Prepare(root)) throw Fail{"unwritable", "save in use or recovery pending at " + U(root)};
-}
-
-void PrepareSelectedSave() {
-    const bool selected = Present(Home() / "save_folder.txt");
-    if (selected && ReadText(Home() / "save_folder.txt").empty())
-        throw Fail{"", "cannot read the chosen save folder"};
-    PrepareSave(User());
-    if (!save_io::Prepare(SaveRoot(), selected))
-        throw Fail{"", "save unavailable, busy or recovery pending at " + U(SaveRoot())};
-}
-
-void Verify(const fs::path& from, const fs::path& copy) {
-    if (!save_io::Same(from, copy)) throw Fail{"unwritable", "save changed while copying " + U(from)};
-}
-
+// A copy of the save of root in save_backups/<date>-<what>/<title>/{data, extdata, 00000001.metadata}
 fs::path Backup(const fs::path& root, const std::string& what) {
-    PrepareSave(root);
-    const auto keep = UniqueFolder(Backups() / (Stamp() + "-" + what));
-    const auto partial = UniqueFolder(fs::path(keep) += ".partial");
-    try {
-        for (const char* t : TITLES) {
-            if (Present(DataDir(root, t))) CopyTree(DataDir(root, t), partial / t / "data");
-            if (Present(MetaFile(root, t))) CopyChecked(MetaFile(root, t), partial / t / "00000001.metadata");
-            if (Present(ExtDir(root, t))) CopyTree(ExtDir(root, t), partial / t / "extdata");
-        }
-        if (!Present(partial)) return {};
-        for (const char* t : TITLES) {
-            Verify(DataDir(root, t), partial / t / "data");
-            Verify(MetaFile(root, t), partial / t / "00000001.metadata");
-            Verify(ExtDir(root, t), partial / t / "extdata");
-        }
-        if (!save_io::Move(partial, keep)) throw Fail{"unwritable", "couldn't publish " + U(keep)};
-    } catch (const Fail&) {
-        DeleteTree(partial);
-        throw;
+    fs::path keep = Backups() / (Stamp() + "-" + what);
+    for (int n = 2; IsDir(keep); n++) keep = Backups() / (Stamp() + "-" + what + "-" + std::to_string(n));
+    for (const char* t : TITLES) {
+        if (!IsDir(DataDir(root, t))) continue;
+        CopyTree(DataDir(root, t), keep / t / "data");
+        if (IsFile(MetaFile(root, t))) CopyChecked(MetaFile(root, t), keep / t / "00000001.metadata");
+        if (IsDir(ExtDir(root, t))) CopyTree(ExtDir(root, t), keep / t / "extdata");
     }
     Log("the save of " + U(root) + " kept in " + U(keep));
     return keep;
 }
-
-void CopySave(const fs::path& from, const fs::path& to, const std::function<bool()>& finish) {
-    PrepareSave(from);
-    PrepareSave(to);
-    const fs::path incoming = to / ".mh4u-incoming", old = to / ".mh4n-prior";
-    ClearStage(incoming);
-    std::vector<save_io::Part> parts;
-    auto stage = [&](const fs::path& source, const fs::path& live, const fs::path& name) {
-        CopyTree(source, incoming / name);
-        parts.push_back({incoming / name, live, old / name});
-    };
-    for (const char* t : TITLES) {
-        if (!Present(DataDir(from, t) / "system")) continue;
-        const fs::path title(t);
-        if (Present(MetaFile(from, t))) stage(MetaFile(from, t), MetaFile(to, t), title / "meta");
-        else parts.push_back({{}, MetaFile(to, t), old / title / "meta"});
-        if (Present(ExtDir(from, t))) stage(ExtDir(from, t), ExtDir(to, t), title / "extdata");
-        else parts.push_back({{}, ExtDir(to, t), old / title / "extdata"});
-        stage(DataDir(from, t), DataDir(to, t), title / "data");
+void Swap(const fs::path& staged, const fs::path& place, const fs::path& aside) {
+    std::error_code ec;
+    fs::create_directories(place.parent_path(), ec);
+    if (fs::exists(place, ec)) {
+        fs::create_directories(aside.parent_path(), ec);
+        fs::rename(place, aside, ec);
+        if (ec) throw Fail{"unwritable", "couldn't move " + U(place) + " aside"};
     }
-    for (const char* t : TITLES) {
-        if (!Present(DataDir(from, t) / "system")) continue;
-        Verify(DataDir(from, t), incoming / t / "data");
-        Verify(ExtDir(from, t), incoming / t / "extdata");
-        Verify(MetaFile(from, t), incoming / t / "meta");
+    fs::rename(staged, place, ec);
+    if (ec) {
+        std::error_code e2;
+        if (fs::exists(aside, e2)) fs::rename(aside, place, e2);  // (the old one back)
+        throw Fail{"unwritable", "couldn't put " + U(place) + " in place"};
     }
-    if (parts.empty() || !save_io::Install(parts, finish, to)) throw Fail{"unwritable", "couldn't install the save in " + U(to)};
-    for (const auto& part : parts) if (part.saved) DeleteTree(part.old);
+}
+// The save of one root (the folder that holds sdmc/) into another, for each title it has: copied first into
+// <to>/.mh4u-incoming (each file checked), then each part takes the old one's place by renames
+void CopySave(const fs::path& from, const fs::path& to) {
+    const fs::path incoming = to / ".mh4u-incoming", old = to / ".mh4u-old";
     DeleteTree(incoming);
+    DeleteTree(old);
+    std::vector<std::string> titles;
+    for (const char* t : TITLES) {
+        if (!IsFile(DataDir(from, t) / "system")) continue;
+        titles.push_back(t);
+        CopyTree(DataDir(from, t), incoming / t / "data");
+        if (IsFile(MetaFile(from, t))) CopyChecked(MetaFile(from, t), incoming / t / "meta");
+        if (IsDir(ExtDir(from, t))) CopyTree(ExtDir(from, t), incoming / t / "extdata");
+    }
+    for (const std::string& t : titles) {
+        Swap(incoming / t / "data", DataDir(to, t), old / t / "data");
+        if (IsFile(incoming / t / "meta")) Swap(incoming / t / "meta", MetaFile(to, t), old / t / "meta");
+        if (IsDir(incoming / t / "extdata")) Swap(incoming / t / "extdata", ExtDir(to, t), old / t / "extdata");
+    }
+    DeleteTree(incoming);
+    DeleteTree(old);
+    // (1.2) checked: every file of the save is there with the same bytes
+    for (const std::string& t : titles) {
+        SameTree(DataDir(from, t), DataDir(to, t));
+        if (IsFile(MetaFile(from, t))) SameTree(MetaFile(from, t), MetaFile(to, t));
+        if (IsDir(ExtDir(from, t))) SameTree(ExtDir(from, t), ExtDir(to, t));
+    }
 }
 
+// ---- Import save: what a folder holds
 struct Source {
     fs::path data, ext;
     std::string title, label, problem;  // title: the game its place names ("" none); problem: why not ("" it can)
     fs::file_time_type time = fs::file_time_type::min();
 };
-std::map<std::string, fs::path> SaveFiles(const fs::path& dir, bool required = false) {
+std::map<std::string, fs::path> SaveFiles(const fs::path& dir) {
     std::map<std::string, fs::path> m;
-    for (const fs::path& f : Kids(dir, false, required)) {
+    for (const fs::path& f : Kids(dir, false)) {
         const std::string n = Lower(Name(f));
         for (const char* s : {"system", "user1", "user2", "user3"})
             if (n == s && !m.count(n)) m[n] = f;
@@ -915,7 +896,7 @@ std::string Problem(const Source& s, const std::map<std::string, fs::path>& file
                   : "The system file in that folder is " + n + " bytes and MH4U's is 512: it isn't an MH4U save, or the copy is "
                     "damaged. Nothing was changed.";
     }
-    if (system == files.end())
+    if (system == files.end() && !IsFile(DataDir(SaveRoot(), game) / "system"))
         return es ? "En esa carpeta está el archivo del cazador pero no el archivo system que va con él. Cópialo también (está junto a "
                     "user1 en la carpeta de la partida) y vuelve a importar."
                   : "That folder has the hunter's file but not the system file that goes with it. Copy that one too (it's next to "
@@ -978,7 +959,7 @@ void Collect(const fs::path& dir, int depth, std::vector<Source>& out, int& budg
     }
     for (const fs::path& k : Kids(dir, true)) {
         const std::string n = Name(k);
-        if (n.empty() || n[0] == '.' || n == "content" || n == "cache" || n == "shaders" || n.find(".partial") != std::string::npos) continue;
+        if (n.empty() || n[0] == '.' || n == "content" || n == "cache" || n == "shaders") continue;
         Collect(k, depth + 1, out, budget, game, es);
     }
 }
@@ -1050,29 +1031,24 @@ Refusal StageSave(const std::string& picked, std::string* label, const std::func
         if (declined != nullptr) *declined = true;
         return {};
     }
+    DeleteTree(staged);
     const fs::path to = staged / game, data = to / "data";
     std::string names;
     try {
-        ClearStage(staged);
-        for (const auto& [name, f] : SaveFiles(best->data, true)) {
+        for (const auto& [name, f] : SaveFiles(best->data)) {
             if (name != "system" && SizeOf(f) == 0) continue;  // (an empty slot)
             CopyChecked(f, data / name);
             names += " " + name + "=" + std::to_string(SizeOf(f));
         }
-        if (!best->ext.empty()) {
-            CopyTree(best->ext, to / "extdata");
-            Verify(best->ext, to / "extdata");
-        }
-        for (const auto& [name, f] : SaveFiles(best->data, true))
-            if (name == "system" || SizeOf(f) != 0) Verify(f, data / name);
-        SaveText(staged / "from.txt", best->label.substr(0, best->label.find(" · ")));
-        SaveText(staged / "ready", U(SaveRoot()));
+        if (!best->ext.empty()) CopyTree(best->ext, to / "extdata");
     } catch (const Fail& f) {
         DeleteTree(staged);
         WriteText(Home() / "save_import.txt", record + "\nnot copied: " + f.detail + "\n");
         return {es ? "NO SE IMPORTÓ LA PARTIDA" : "THE SAVE WASN'T IMPORTED",
                 es ? "No se pudo copiar esa partida (" + f.detail + "). No se cambió nada." : "That save could not be copied (" + f.detail + "). Nothing was changed."};
     }
+    WriteText(staged / "from.txt", best->label.substr(0, best->label.find(" · ")));
+    WriteText(staged / "ready", "");
     WriteText(Home() / "save_import.txt", record + "\nstaged:" + names + (best->ext.empty() ? "" : " + extdata") + "\n");
     return {};
 }
@@ -1144,8 +1120,8 @@ std::string CopyLine(const fs::path& copy, bool es) {
 std::string StageUndo(const fs::path& copy) {
     const bool es = Spanish();
     const fs::path staged = Home() / "save_import";
+    DeleteTree(staged);
     try {
-        ClearStage(staged);
         // (a copy with no save of the game played now was made before the game changed region, which moved the save: it
         // goes into the game played now, or the player would not see it come back; SaveTransfer.undoPlace)
         const std::string now = GameTitle();
@@ -1154,17 +1130,15 @@ std::string StageUndo(const fs::path& copy) {
             if (!IsFile(copy / t / "data" / "system")) continue;
             const fs::path to = staged / (has_now ? std::string(t) : now);
             CopyTree(copy / t / "data", to / "data");
-            if (Present(copy / t / "00000001.metadata")) CopyChecked(copy / t / "00000001.metadata", to / "meta");
-            if (Present(copy / t / "extdata")) CopyTree(copy / t / "extdata", to / "extdata");
+            if (IsDir(copy / t / "extdata")) CopyTree(copy / t / "extdata", to / "extdata");
         }
-        if (!Present(staged)) throw Fail{"", "no save in " + U(copy)};
-        SaveText(staged / "from.txt", CopyLine(copy, es).substr(0, CopyLine(copy, es).find(" · ")));
-        SaveText(staged / "undo", Name(copy));
-        SaveText(staged / "ready", U(SaveRoot()));
     } catch (const Fail& f) {
         DeleteTree(staged);
         return es ? "No se pudo copiar esa partida (" + f.detail + "). No se cambió nada." : "That save could not be copied (" + f.detail + "). Nothing was changed.";
     }
+    WriteText(staged / "from.txt", CopyLine(copy, es).substr(0, CopyLine(copy, es).find(" · ")));
+    WriteText(staged / "undo", Name(copy));
+    WriteText(staged / "ready", "");
     return {};
 }
 void UndoImport() {
@@ -1200,53 +1174,39 @@ std::pair<std::string, std::string> ApplySaveImport(bool es, bool* applied = nul
     fs::path backup;
     std::string error;
     try {
-        std::error_code ec;
-        CheckTarget(staged, root);
-        PrepareSave(root);
-        if (Present(staged / "undo") && !IsImportCopyName(undo)) throw Fail{"", "unreadable Undo instruction"};
-        ClearStage(from);
+        DeleteTree(from);
         int titles = 0;
         for (const char* t : TITLES) {
             const fs::path src = staged / t, data = src / "data";
             if (!IsDir(data)) continue;
-            if (!IsFile(data / "system")) throw Fail{"", es ? "falta su archivo system" : "its system file is missing"};
+            if (!IsFile(data / "system")) {
+                if (!IsFile(DataDir(root, t) / "system")) throw Fail{"", es ? "falta su archivo system" : "its system file is missing"};
+                CopyChecked(DataDir(root, t) / "system", data / "system");
+            }
             titles++;
             for (int u = 1; u <= 3; u++)
                 if (SizeOf(data / ("user" + std::to_string(u))) > 0) hunters++;
             CopyTree(data, DataDir(from, t));
-            if (Present(src / "meta")) CopyChecked(src / "meta", MetaFile(from, t));
-            else SaveText(MetaFile(from, t), std::string(reinterpret_cast<const char*>(kMetadata), sizeof kMetadata));
-            if (Present(src / "extdata")) CopyTree(src / "extdata", ExtDir(from, t));
+            if (IsFile(MetaFile(root, t))) CopyChecked(MetaFile(root, t), MetaFile(from, t));
+            else WriteText(MetaFile(from, t), std::string(reinterpret_cast<const char*>(kMetadata), sizeof kMetadata));
+            if (IsDir(src / "extdata")) CopyTree(src / "extdata", ExtDir(from, t));
         }
         if (titles == 0) throw Fail{"", es ? "no había nada preparado" : "nothing was staged"};
-        // Retrying a committed import must keep Undo pointing at the
-        // original backup, even after a cut just before consuming ready.
-        const auto receipt = staged / "previous";
-        if (!Present(receipt)) {
-            backup = Backup(root, undo.empty() ? "import" : "undo");
-            SaveText(receipt, backup.empty() ? "-" : Name(backup));
-        } else {
-            const auto prior = ReadText(receipt);
-            if (prior.empty() || P(prior).filename() != P(prior)) throw Fail{"", "invalid backup receipt"};
-            if (prior != "-") {
-                backup = Backups() / P(prior);
-                if (!IsDir(backup)) throw Fail{"", "backup unavailable"};
-            }
-        }
-        CopySave(from, root, [] { return true; });
-        if (!undo.empty() && !save_io::Text(Backups() / undo / kRestored, ""))
-            throw Fail{"", "could not mark Undo complete"};
-        if (!fs::remove(staged / "ready", ec)) throw Fail{"", "couldn't consume save import"};
+        if (DescribeSave(root).valid) backup = Backup(root, undo.empty() ? "import" : "undo");
+        CopySave(from, root);
+        if (!undo.empty()) WriteText(Backups() / undo / kRestored, "");  // (not offered again)
         Log("save import applied in " + U(root) + (backup.empty() ? " (there was no save before)" : ", the old save kept in " + U(backup)));
     } catch (const Fail& f) {
         error = f.detail;
-        Log("save import pending: " + error);
+        Log("save import NOT applied, the save stays as it was: " + error);
     }
-    if (error.empty()) DeleteTree(staged);
+    DeleteTree(staged);
     if (applied != nullptr) *applied = error.empty();
     if (!error.empty())
-        return {es ? "IMPORTACIÓN PENDIENTE" : "SAVE IMPORT PENDING",
-                error + (es ? "\nConserva las copias y vuelve a intentarlo." : "\nKeep the backups and retry before playing.")};
+        return {es ? "NO SE IMPORTÓ LA PARTIDA" : "THE SAVE WASN'T IMPORTED",
+                (es ? "No se pudo traer la partida: " : "The save couldn't be brought in: ") + error + ".\n\n" +
+                    (es ? "Tu partida quedó como estaba. Puedes intentarlo otra vez en los ajustes (Esc o F1), Sistema, Tu partida, Importar partida."
+                        : "Your save is as it was. You can try again in the settings (Esc or F1), System, Your game, Import save.")};
     const std::string who = es ? (hunters == 1 ? "1 cazador" : std::to_string(hunters) + " cazadores")
                                : (hunters == 1 ? "1 hunter" : std::to_string(hunters) + " hunters");
     const std::string kept = backup.empty() ? ""
@@ -1264,30 +1224,19 @@ std::pair<std::string, std::string> ApplySaveImport(bool es, bool* applied = nul
 // Export save: a new folder "MH4U save <date>" in the one chosen, the save in Azahar's layout
 void ExportSave(const std::string& picked) {
     const bool es = Spanish();
-    fs::path out, partial;
+    const fs::path out = P(picked) / ("MH4U save " + Stamp());
     int copied = 0;
     try {
-        PrepareSave(SaveRoot());
-        out = UniqueFolder(P(picked) / ("MH4U save " + Stamp()));
-        partial = UniqueFolder(fs::path(out) += ".partial");
         for (const char* t : TITLES) {
             const fs::path save = DataDir(SaveRoot(), t);
             if (!IsFile(save / "system")) continue;
-            CopyTree(save, DataDir(partial, t));
-            if (Present(MetaFile(SaveRoot(), t))) CopyChecked(MetaFile(SaveRoot(), t), MetaFile(partial, t));
-            if (Present(ExtDir(SaveRoot(), t))) CopyTree(ExtDir(SaveRoot(), t), ExtDir(partial, t));
+            CopyTree(save, DataDir(out, t));
+            if (IsFile(MetaFile(SaveRoot(), t))) CopyChecked(MetaFile(SaveRoot(), t), MetaFile(out, t));
+            if (IsDir(ExtDir(SaveRoot(), t))) CopyTree(ExtDir(SaveRoot(), t), ExtDir(out, t));
             copied++;
         }
         if (copied == 0) throw Fail{"", es ? "todavía no hay una partida" : "there is no save yet"};
-        for (const char* t : TITLES) {
-            if (!Present(DataDir(SaveRoot(), t) / "system") && !Present(DataDir(partial, t))) continue;
-            Verify(DataDir(SaveRoot(), t), DataDir(partial, t));
-            Verify(MetaFile(SaveRoot(), t), MetaFile(partial, t));
-            Verify(ExtDir(SaveRoot(), t), ExtDir(partial, t));
-        }
-        if (!save_io::Move(partial, out)) throw Fail{"unwritable", "couldn't publish " + U(out)};
     } catch (const Fail& f) {
-        if (!partial.empty()) DeleteTree(partial);
         Ask(es ? "EXPORTAR PARTIDA" : "EXPORT SAVE", (es ? "No se pudo copiar: " : "Could not copy it: ") + f.detail, {es ? "Entendido" : "OK"});
         return;
     }
@@ -1309,7 +1258,8 @@ void SaveFolderChosen(const std::string& picked) {
         return;
     }
     const fs::path probe = to / ".mh4u_write_test";
-    if (!save_io::Text(probe, "0")) {
+    WriteText(probe, "0");
+    if (!IsFile(probe)) {
         Ask(title, es ? "El juego no puede escribir en esa carpeta. Elige otra." : "The game can't write in that folder. Choose another one.", {ok});
         return;
     }
@@ -1334,8 +1284,8 @@ void SaveFolderChosen(const std::string& picked) {
                    {es ? "Cambiar y reiniciar" : "Change and restart", es ? "Cancelar" : "Cancel"}) != 0) {
         return;
     }
-    if (save_io::Text(Home() / "save_folder_pending.txt", "folder=" + U(to) + "\nkeep=" + (keep_folder ? "folder" : "device") + "\nexpected=" + (here.valid ? "1" : "0") + "\n")) Restart();
-    else Notice("Could not save the folder change.", "No se pudo guardar el cambio de carpeta.");
+    WriteText(Home() / "save_folder_pending.txt", "folder=" + U(to) + "\nkeep=" + (keep_folder ? "folder" : "device") + "\n");
+    Restart();
 }
 void SaveFolderAction() {
     const bool es = Spanish();
@@ -1365,8 +1315,8 @@ void SaveFolderAction() {
             if (b != 0 && b != 1) return;
             keep_folder = b == 0;
         }
-        if (save_io::Text(Home() / "save_folder_pending.txt", std::string("folder=\nkeep=") + (keep_folder ? "folder" : "device") + "\nexpected=" + (here.valid ? "1" : "0") + "\n")) Restart();
-        else Notice("Could not save the folder change.", "No se pudo guardar el cambio de carpeta.");
+        WriteText(Home() / "save_folder_pending.txt", std::string("folder=\nkeep=") + (keep_folder ? "folder" : "device") + "\n");
+        Restart();
     }
 }
 // Before the game starts (SaveFolder.applyPending): "" or why not
@@ -1376,59 +1326,45 @@ std::string ApplySaveFolder() {
     std::map<std::string, std::string> k;
     for (const std::string& l : Lines(pend))
         if (const size_t eq = l.find('='); eq != std::string::npos) k[l.substr(0, eq)] = l.substr(eq + 1);
-    if (!k.count("folder") || (k["keep"] != "folder" && k["keep"] != "device")) return "incomplete folder change";
-    std::error_code consumed;
     const bool keep_folder = k["keep"] == "folder";
     const fs::path from = SaveRoot(), own = P(pc_paths().own_saves);
     std::string error;
     try {
-        PrepareSave(from);
         if (!k["folder"].empty()) {
             const fs::path to = P(k["folder"]);
-            PrepareSave(to);
-            if (keep_folder && !DescribeSave(to).valid) throw Fail{"", "selected save unavailable in " + U(to)};
             std::error_code ec;
             fs::create_directories(to / "sdmc", ec);
             if (ec) throw Fail{"", "couldn't make " + U(to / "sdmc")};
             const SaveInfo there = DescribeSave(to), here = DescribeSave(from);
-            const auto select = [&] { return save_io::Text(Home() / "save_folder.txt", U(to) + "\n"); };
-            if (!keep_folder && !here.valid && (there.valid || k["expected"] == "1"))
-                throw Fail{"", "selected save unavailable in " + U(from)};
             if (Lower(U(to)) != Lower(U(from))) {
                 if (!keep_folder || !there.valid) {
-                    Backup(to, "folder");
+                    if (there.valid) Backup(to, "folder");
                     if (here.valid) {
-                        Backup(from, "moved");
-                        CopySave(from, to, [] { return true; });
+                        CopySave(from, to);     // (copied and checked: CopySave)
+                        Backup(from, "moved");  // (1.2: a copy of it kept too; only then the folder is used)
                     }
                 } else if (here.valid) {
                     Backup(from, "device");
                 }
             }
-            if (!select()) throw Fail{"", "couldn't save the folder change"};
+            WriteText(Home() / "save_folder.txt", U(to) + "\n");
             Log("save folder: " + U(to) + (keep_folder ? " (its save kept)" : " (this PC's save copied there)"));
         } else {
-            const auto use_own = [] {
-                std::error_code ec;
-                fs::remove(Home() / "save_folder.txt", ec);
-                return !ec;
-            };
-            PrepareSave(own);
-            if (!keep_folder && k["expected"] == "1" && !DescribeSave(own).valid)
-                throw Fail{"", "selected save unavailable in " + U(own)};
-            if (keep_folder && !DescribeSave(from).valid) throw Fail{"", "selected save unavailable in " + U(from)};
-            if (keep_folder && Lower(U(from)) != Lower(U(own))) {
-                Backup(own, "device");
-                CopySave(from, own, [] { return true; });
+            const SaveInfo there = DescribeSave(from), here = DescribeSave(own);
+            if (keep_folder && there.valid) {
+                if (here.valid) Backup(own, "device");
+                CopySave(from, own);
             }
-            if (!use_own()) throw Fail{"", "couldn't clear the save folder setting"};
+            std::error_code ec;
+            fs::remove(Home() / "save_folder.txt", ec);
             Log(std::string("save folder: back to the game's own") + (keep_folder ? " (the folder's save copied)" : ""));
         }
     } catch (const Fail& f) {
         error = f.detail;
-        Log("save folder pending: " + error);
+        Log("save folder: " + error);
     }
-    if (error.empty() && !fs::remove(pend, consumed)) return "could not consume folder change";
+    std::error_code ec;
+    fs::remove(pend, ec);
     return error;
 }
 
@@ -1637,22 +1573,24 @@ void CheckDlc(Title& t, const std::string& game, bool es) {
 }
 fs::path DlcTarget(const Title& t) { return Sdmc(User()) / "title" / "0004008c" / t.Low(); }
 void WritePart(std::ifstream& f, uint64_t at, uint64_t size, const fs::path& to) {
-    if (!save_io::Replace(to, [&](HANDLE out) {
-        std::vector<char> buf(1 << 16);
-        f.clear();
-        f.seekg(static_cast<std::streamoff>(at));
-        for (uint64_t left = size; left > 0;) {
-            const DWORD n = static_cast<DWORD>(std::min<uint64_t>(buf.size(), left));
-            if (!f.read(buf.data(), n) || !save_io::Write(out, buf.data(), n)) return false;
-            left -= n;
-        }
-        return true;
-    })) throw Fail{"", "couldn't write " + U(to)};
+    std::error_code ec;
+    fs::create_directories(to.parent_path(), ec);
+    std::ofstream out(to, std::ios::binary | std::ios::trunc);
+    std::vector<char> buf(1 << 16);
+    f.clear();
+    f.seekg(static_cast<std::streamoff>(at));
+    for (uint64_t left = size; left > 0;) {
+        const size_t n = static_cast<size_t>(std::min<uint64_t>(buf.size(), left));
+        if (!f.read(buf.data(), static_cast<std::streamsize>(n))) throw Fail{"", "short read in " + Name(to)};
+        out.write(buf.data(), static_cast<std::streamsize>(n));
+        left -= n;
+    }
+    out.close();
+    if (!out) throw Fail{"", "couldn't write " + U(to)};
 }
 void InstallDlc(const Title& t) {
-    PrepareSave(User());
     const fs::path place = DlcTarget(t), work = place.parent_path() / (t.Low() + ".importing"), content = work / "content";
-    ClearStage(work);
+    DeleteTree(work);
     std::error_code ec;
     fs::create_directories(content, ec);
     if (ec) throw Fail{"", "couldn't make " + U(content)};
@@ -1671,13 +1609,8 @@ void InstallDlc(const Title& t) {
                 WritePart(f, static_cast<uint64_t>(k.offset), k.size, sub ? content / "00000000" / name : content / name);
             }
         } else {
-            bool metadata = false;
-            for (const fs::path& tmd : Kids(t.folder / "content", false, true)) {
-                if (!Lower(Name(tmd)).ends_with(".tmd")) continue;
-                CopyChecked(tmd, content / Lower(Name(tmd)));
-                metadata = true;
-            }
-            if (!metadata) throw Fail{"", "missing DLC metadata in " + U(t.folder)};
+            for (const fs::path& tmd : Kids(t.folder / "content", false))
+                if (Lower(Name(tmd)).ends_with(".tmd")) CopyChecked(tmd, content / Lower(Name(tmd)));
             for (const Content& k : t.contents) {
                 if (!k.state.empty()) continue;
                 char name[16];
@@ -1685,8 +1618,19 @@ void InstallDlc(const Title& t) {
                 CopyChecked(k.app, sub ? content / "00000000" / name : content / name);
             }
         }
-        std::vector<save_io::Part> parts{{work, place, User() / ".mh4n-prior" / "dlc"}};
-        if (!save_io::Install(parts, [] { return true; }, User())) throw Fail{"", "DLC recovery required at " + U(place)};
+        const fs::path old = place.parent_path() / (t.Low() + ".old");
+        DeleteTree(old);
+        if (fs::exists(place, ec)) {
+            fs::rename(place, old, ec);
+            if (ec) throw Fail{"", "couldn't move " + U(place) + " aside"};
+        }
+        fs::rename(work, place, ec);
+        if (ec) {
+            std::error_code e2;
+            fs::rename(old, place, e2);
+            throw Fail{"", "couldn't put " + U(work) + " in place"};
+        }
+        DeleteTree(old);
     } catch (...) {
         DeleteTree(work);
         throw;
@@ -1824,16 +1768,15 @@ void ImportExtra(const std::string& picked) {
     try {
         for (const Title& t : dlc) InstallDlc(t);
     } catch (const Fail& f) {
-        Ask(title, es ? "No se pudo completar la instalación del DLC (" + f.detail + "). Reinicia antes de volver a intentarlo." : "DLC installation did not finish (" + f.detail + "). Restart before retrying.", {ok});
+        Ask(title, es ? "No se pudo copiar el DLC (" + f.detail + "). No se cambió nada." : "The DLC could not be copied (" + f.detail + "). Nothing was changed.", {ok});
         return;
     }
     const fs::path staged = Home() / "save_import_extra";
     DeleteTree(staged);
     if (quests) {
         try {
-            ClearStage(staged);
             for (const fs::path& f : q.files) CopyChecked(f, staged / game / Lower(Name(f)));
-            SaveText(staged / "ready", U(SaveRoot()));
+            WriteText(staged / "ready", "");
             Log("dlc import: " + std::to_string(q.files.size()) + " quest files from " + U(q.from) + " staged");
         } catch (const Fail& f) {
             DeleteTree(staged);
@@ -1847,35 +1790,25 @@ void ApplyExtra() {
     const fs::path staged = Home() / "save_import_extra";
     if (!IsFile(staged / "ready")) return;
     try {
-        std::error_code consumed;
-        const auto root = SaveRoot();
-        CheckTarget(staged, root);
-        const auto keep = UniqueFolder(Backups() / (Stamp() + "-dlc"));
-        PrepareSave(root);
-        const auto incoming = root / ".mh4u-quests", old = root / ".mh4n-prior";
-        ClearStage(incoming);
-        std::vector<save_io::Part> parts;
+        int copied = 0;
         for (const char* t : TITLES) {
-            if (!Present(staged / t)) continue;
-            const fs::path user = ExtDir(root, t) / "user";
+            std::vector<fs::path> files;
+            for (const fs::path& f : Kids(staged / t, false))
+                if (IsQuest(Name(f))) files.push_back(f);
+            if (files.empty()) continue;
+            const fs::path user = ExtDir(SaveRoot(), t) / "user";
             if (!IsDir(user)) throw Fail{"", "no extra data at " + U(user)};
-            std::error_code ec;
-            for (fs::directory_iterator it(staged / t, ec), end; !ec && it != end; it.increment(ec)) {
-                const auto f = it->path();
-                if (!IsQuest(Name(f))) continue;
-                const auto live = user / f.filename();
-                if (Present(live)) CopyChecked(live, keep / t / "extdata" / "user" / f.filename());
-                const auto tmp = incoming / t / f.filename();
-                CopyChecked(f, tmp);
-                parts.push_back({tmp, live, old / t / f.filename()});
+            fs::path keep;
+            for (const fs::path& f : files) {
+                const fs::path old = user / f.filename();
+                if (!IsFile(old)) continue;
+                if (keep.empty()) keep = Backups() / (Stamp() + "-dlc") / t / "extdata" / "user";
+                CopyChecked(old, keep / f.filename());
             }
-            if (ec) throw Fail{"", "couldn't list staged quests"};
+            for (const fs::path& f : files) CopyChecked(f, user / f.filename()), copied++;
+            Log("dlc import: " + std::to_string(files.size()) + " quest files into " + U(user) + (keep.empty() ? "" : ", the old ones in " + U(keep)));
         }
-        if (parts.empty() || !save_io::Install(parts, [] { return true; }, root)) throw Fail{"", "couldn't install quests"};
-        for (const auto& part : parts) if (part.saved) DeleteTree(part.old);
-        DeleteTree(incoming);
-        if (!fs::remove(staged / "ready", consumed)) throw Fail{"", "could not consume quest import"};
-        Log("dlc import: " + std::to_string(parts.size()) + " quest files installed");
+        if (copied == 0) throw Fail{"", "nothing staged"};
         DeleteTree(staged);
     } catch (const Fail& f) {
         Log("dlc import: " + f.detail);
@@ -1946,7 +1879,7 @@ void SyncMods(const std::string& game_folder) {
     const std::string title = ModTitle();
     if (IsDir(from)) {
         if (fs::path t = TitleIn(from, title); !t.empty()) now[title] = t;
-        for (const fs::path& k : Kids(from, true, true)) {
+        for (const fs::path& k : Kids(from, true)) {
             const std::string name = Name(k);
             if (IsTitle(name) || !hfhome::sync_may_touch(name)) continue;  // (a folder named like Heavenfall's own mod is not copied over it)
             fs::path src = TitleIn(k, title);
@@ -2187,27 +2120,19 @@ void ImportProfile(const std::string& picked) {
 }
 }  // namespace
 
-std::vector<std::pair<std::string, std::string>> pc_files_before_game(const std::string& game_folder, bool& ready) {
+std::vector<std::pair<std::string, std::string>> pc_files_before_game(const std::string& game_folder) {
     const bool es = Spanish();
-    ready = false;
+    TestActions();
     std::vector<std::pair<std::string, std::string>> notices;
-    try {
-        PrepareSelectedSave();
-        TestActions();
-        if (Present(Home() / "save_folder_pending.txt")) {
-            if (const auto error = ApplySaveFolder(); !error.empty()) throw Fail{"", error};
-            pc_paths_reload_saves();
-            PrepareSave(SaveRoot());
-        }
-        if (auto n = ApplySaveImport(es); !n.first.empty()) notices.push_back(n);
-        if (Present(Home() / "save_import/ready")) return notices;
-        ApplyExtra();
-        if (Present(Home() / "save_import_extra/ready")) throw Fail{"", "quest import pending"};
-    } catch (const Fail& e) {
-        notices.emplace_back(es ? "PARTIDA NO DISPONIBLE" : "SAVE UNAVAILABLE", e.detail);
-        return notices;
+    if (IsFile(Home() / "save_folder_pending.txt")) {
+        if (const std::string error = ApplySaveFolder(); !error.empty())
+            notices.push_back({es ? "CARPETA DE PARTIDAS" : "SAVE FOLDER",
+                               (es ? "No se pudo cambiar la carpeta de partidas: " : "The save folder couldn't be changed: ") + error});
+        pc_paths_reload_saves();
+        Log("saves in " + pc_paths().save_folder);
     }
-    ready = true;
+    if (auto n = ApplySaveImport(es); !n.first.empty()) notices.push_back(n);
+    ApplyExtra();
     SyncMods(game_folder);
     return notices;
 }
@@ -2421,16 +2346,7 @@ int pc_cli(int argc, char** argv, void (*find_paths)()) {
             hfhome::RunLock lock;  // (one program at a time: not while the window plays or another mode works)
             if (!lock.take(pc_paths().home + "/heavenfall", kCliLockWaitMs))
                 return CliError(hfhome::running_text(Spanish()), hfhome::kExitRunning);
-            try {
-                PrepareSelectedSave();
-                if (Present(Home() / "save_folder_pending.txt") || Present(Home() / "save_import/ready") ||
-                    Present(Home() / "save_import_extra/ready"))
-                    return CliError(Spanish() ? "Abre el juego para terminar la importación pendiente."
-                                              : "Open the game to finish the pending save operation.", 1);
-                return import ? CliImportSave(argv[i + 1]) : CliUndoImport();
-            } catch (const Fail& f) {
-                return CliError(f.detail, 1);
-            }
+            return import ? CliImportSave(argv[i + 1]) : CliUndoImport();
         }
     }
     return -1;

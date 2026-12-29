@@ -69,7 +69,6 @@
 #include "quick_items.h"
 #include "services/fs/dump_source.h"
 #include "settings_panel.h"
-#include "save_error.h"
 #include "shared_screens.h"
 #include "town.h"
 #include "ui.h"
@@ -369,7 +368,6 @@ std::atomic<bool> g_game_done{false};
 std::atomic<int> g_game_status{0};
 
 void AttachWindow(mh4n::Runtime& rt) {
-    mh4n::save_error_notice = ShowSaveError;
     if (auto* display = mh4n::present::FindDisplay(rt.Interfaces().gpu)) {
         display->AddScreenSink(&g_sink);
     } else {
@@ -1472,14 +1470,9 @@ int main(int argc, char* argv[]) {
     WriteText(g_paths.home + "/game_folder.txt", game_folder.folder + "\n");
     g_game_folder = game_folder.folder;
     // a change of save folder, a save or event quests imported (each waits for this start), the game folder's mods/
-    bool save_ready = false;
-    for (const auto& [title, text] : pc_files_before_game(game_folder.folder, save_ready)) {
+    for (const auto& [title, text] : pc_files_before_game(game_folder.folder)) {
         Logf("%s: %s", title.c_str(), text.c_str());
         if (Env("MH4U_TEST_ANSWER").empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title.c_str(), text.c_str(), nullptr);
-    }
-    if (!save_ready) {
-        SDL_Quit();
-        return 1;
     }
     HeavenfallRegionNotice(es);  // heavenfall: the save moved to the game folder's region (or why not), once
     HeavenfallFlags();  // heavenfall: the options the game reads at its start, before every start (GameActivity's)

@@ -75,7 +75,7 @@ u64 FileSize(const std::string& path);
 bool CreateDir(const std::string& path);
 // Makes every directory of `path` up to its last slash (a path that ends in a slash is made whole).
 bool CreateFullPath(const std::string& path);
-// Creates a new file without truncating an existing one.
+// Makes (or empties) the file.
 bool CreateEmptyFile(const std::string& path);
 // Removes a file; a path that is not there counts as removed, a directory does not (Azahar's Delete).
 // On Windows a file that may still be open is renamed to "<name>.deleted.<pid>.<n>" first and marked for
@@ -111,26 +111,21 @@ struct Child {
 bool DirectoryNameLess(std::u16string_view a, std::u16string_view b);
 // The children of a directory sorted by DirectoryNameLess on the UTF-16 form of the name (directories and files
 // together, as one stream), without "." and ".."; nullopt if it cannot be listed.
-std::optional<std::vector<Child>> ListDirectory(const std::string& path, bool internal = false);
+std::optional<std::vector<Child>> ListDirectory(const std::string& path);
 
 // Writes a whole small file (metadata, an icon) and makes it durable before returning. False if it could
 // not be created or fully written.
-bool Publish(const std::string& from, const std::string& to);
 bool WriteFileDurably(const std::string& path, const void* data, std::size_t size);
 // Makes the entries of a directory (new and removed names) durable. Best effort; nothing on Windows.
-bool SyncDirectory(const std::string& path);
+void SyncDirectory(const std::string& path);
 // SyncDirectory on `path` and every directory under it.
-bool SyncDirectoryTree(const std::string& path);
-
-// Single-use failures in the native test build, on the calling thread only.
-enum class FileFault { None, ShortWrite, Flush, Close };
-void FailNextFileOperation(FileFault fault);
+void SyncDirectoryTree(const std::string& path);
 
 }  // namespace host
 
 // A file on the host that is read and written by position. Any thread may call any member at the same time.
-// Close() makes the data durable (when it was changed since the last sync) and stops all further use; it waits for outstanding
-// operations before closing the handle and reporting the host result.
+// Close() makes the data durable (when it was changed since the last sync) and stops all further use; the handle itself is released with the object,
+// so an I/O thread that is still reading never reads through a handle the host has reused.
 class WritableFile {
 public:
     // Opens an existing file for reading, or for reading and writing. Null, and a message in *error, if it
@@ -143,7 +138,7 @@ public:
     bool Writable() const { return writable_; }
     bool IsOpen() const;
     // The size now.
-    u64 Size(bool* failed = nullptr) const;
+    u64 Size() const;
     // Fewer than `length` bytes at the end of the file or when the host fails (*failed says which of the
     // two when it is not null). Nothing after Close().
     std::size_t ReadAt(u64 offset, void* buffer, std::size_t length, bool* failed = nullptr) const;
@@ -159,16 +154,12 @@ public:
 
     // Changed since the last successful sync (always false for a file opened read-only).
     bool Dirty() const;
-    const std::string& Name() const { return path_; }
-    bool StillCurrent() const;
     // How many times this file asked the host to sync (fdatasync, fsync, FlushFileBuffers), and how many all
     // files did in this process; for the tests of D42.
     u64 HostSyncCount() const;
     static u64 TotalHostSyncs();
 
 private:
-    std::string path_;
-    bool SyncLocked() const;
     WritableFile() = default;
     struct Impl;
     std::unique_ptr<Impl> impl_;
@@ -193,7 +184,6 @@ public:
     bool IsRootDirectory() const { return is_root_; }
 
     enum HostStatus {
-        Inaccessible,
         InvalidMountPoint,  // the archive's directory is not there
         PathNotFound,       // a directory on the way does not exist
         FileInPath,         // a file is where a directory on the way should be

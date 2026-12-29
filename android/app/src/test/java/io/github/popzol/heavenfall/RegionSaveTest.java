@@ -290,7 +290,7 @@ public class RegionSaveTest {
             rule.move(Regions.USA, Regions.EUR);
             fail("the move went through a folder held open");
         } catch (IOException expected) {
-            assertFalse(new File(root, ".mh4n-txn").exists());
+            assertTrue(expected.getMessage(), expected.getMessage().contains("put back"));
         }
         assertArrayEquals(user1, read(new File(data("00126300"), "user1")));
         assertTrue(new File(data("00126300"), "user2").isFile() && new File(data("00126300"), "system").isFile());
@@ -304,18 +304,27 @@ public class RegionSaveTest {
         assertArrayEquals(user1, read(new File(data("00126100"), "user1")));
     }
 
-    @Test public void anUnrelatedRegionsSidecarsStayOnlyInTheBackup() throws IOException {
+    /**
+     * B509: catches a move cut short (the app killed between two steps) never finished: the extdata and the .metadata went
+     * first, the save's folder last, so the old game still has its hunters and the next run moves the rest, keeping what
+     * already reached the new places.
+     */
+    @Test
+    public void aMoveCutShortIsFinishedByTheNextRun() throws IOException {
         save("00126300", "00001263", 1, "user1");
-        File old = ext("00001263");
-        File other = ext("00001261");
-        Files.move(old.toPath(), other.toPath());
+        File oldMeta = new File(sdmc(), "title/00040000/00126300/data/00000001.metadata");
         File newMeta = new File(sdmc(), "title/00040000/00126100/data/00000001.metadata");
-        write(newMeta, bytes(16, 9));
-        File sourceMeta = new File(sdmc(), "title/00040000/00126300/data/00000001.metadata");
-        byte[] source = read(sourceMeta);
+        byte[] meta = read(oldMeta), card = read(new File(ext("00001263"), "user/guild1"));
+        write(newMeta, meta);                                     // (what the cut run already moved)
+        write(new File(ext("00001261"), "user/guild1"), card);
+        Files.delete(oldMeta.toPath());
+        Files.delete(new File(ext("00001263"), "user/guild1").toPath());
+        Files.delete(new File(ext("00001263"), "user/hfoption").toPath());
+        Files.delete(new File(ext("00001263"), "user").toPath());
+        Files.delete(ext("00001263").toPath());
         assertEquals(RegionSave.Outcome.MOVED, rule.move(Regions.USA, Regions.EUR).outcome);
         assertTrue(rule.hasHunters(Regions.EUR) && !rule.hasHunters(Regions.USA));
-        assertArrayEquals(source, read(newMeta));
-        assertFalse(other.exists());
+        assertArrayEquals(meta, read(newMeta));
+        assertArrayEquals(card, read(new File(ext("00001261"), "user/guild1")));
     }
 }

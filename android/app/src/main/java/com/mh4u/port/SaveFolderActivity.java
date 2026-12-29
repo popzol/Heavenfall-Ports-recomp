@@ -362,26 +362,15 @@ public class SaveFolderActivity extends Activity {
         boolean es = Look.es();
         String failed = SaveFolder.applyPending(a);
         if (failed != null) {
-            Look.notice(a, es ? "CAMBIO DE CARPETA PENDIENTE" : "SAVE FOLDER CHANGE PENDING", failed,
-                    new Look.Choice(es ? "Reintentar" : "Retry", true, () -> gate(a, then)),
-                    new Look.Choice(es ? "Salir" : "Exit", false, a::finish));
+            Look.notice(a, es ? "NO SE CAMBIÓ LA CARPETA DE PARTIDAS" : "THE SAVE FOLDER WASN'T CHANGED",
+                    (es ? "No se pudo cambiar: " : "It couldn't be changed: ") + failed + "\n\n"
+                    + (es ? "No se cambió nada: tu partida sigue donde estaba." : "Nothing was changed: your save is where it was."),
+                    new Look.Choice(es ? "Continuar" : "Continue", true, () -> gate(a, then)));
             return;
         }
         String[] imported = SaveActivity.applyPending(a);  // (Import save: before the game reads the save, once; what came in, or why not)
         if (imported != null) {
-            Look.notice(a, imported[0], imported[1], new Look.Choice(es ? "Continuar" : "Continue", true, () -> gate(a, then)),
-                    new Look.Choice(es ? "Salir" : "Exit", false, a::finish));
-            return;
-        }
-        try {
-            SaveFolder.prepareStart(a);
-            ExtraImportActivity.applyPending(a);
-            if (new File(SaveFolder.home(a), "save_import_extra/ready").exists())
-                throw new java.io.IOException(es ? "Importación de misiones pendiente" : "Quest import pending");
-        } catch (java.io.IOException e) {
-            Look.notice(a, es ? "PARTIDA NO DISPONIBLE" : "SAVE UNAVAILABLE", e.toString(),
-                    new Look.Choice(es ? "Reintentar" : "Retry", true, () -> gate(a, then)),
-                    new Look.Choice(es ? "Salir" : "Exit", false, a::finish));
+            Look.notice(a, imported[0], imported[1], new Look.Choice(es ? "Continuar" : "Continue", true, () -> gate(a, then)));
             return;
         }
         check(a, then, false);
@@ -477,8 +466,7 @@ public class SaveFolderActivity extends Activity {
                 c.add(new Look.Choice(es ? "Poner ahí la partida de este dispositivo (" + SaveFolder.when(mine.time) + ")"
                                          : "Put this device's save there (" + SaveFolder.when(mine.time) + ")", false, () -> {
                     try {
-                        SaveFolder.backup(a, p.folder, "folder");
-                        SaveFolder.copySave(SaveFolder.local(a), p.folder, () -> {});
+                        SaveFolder.copySave(SaveFolder.local(a), p.folder);
                     } catch (IOException e) {
                         android.util.Log.e("MH4U", "save folder: " + e.getMessage());
                     }
