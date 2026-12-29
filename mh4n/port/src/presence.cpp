@@ -66,11 +66,6 @@ void Log(const std::string& line) {
 bool HeapPointer(u32 p) {
     return p >= 0x08000000 && p < 0x10000000 && (p & 3) == 0;
 }
-bool DataPointer(u32 p) {
-    return (p & 3) == 0 && ((p >= 0x00100000 && p < 0x01200000) || (p >= 0x08000000 && p < 0x10000000) ||
-                            (p >= 0x14000000 && p < 0x1c000000) || (p >= 0x30000000 && p < 0x38000000));
-}
-
 u32 LargeMonsterInfo(RCtx* ctx, u32 monster) {
     const u32 info = HeapPointer(monster) ? rd32(ctx, monster + EM_INFO) : 0;
     const u32 table = HeapPointer(info) ? rd32(ctx, MONSTER_TABLE) : 0;

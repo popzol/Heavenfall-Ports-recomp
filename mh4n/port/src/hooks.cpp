@@ -3993,13 +3993,6 @@ u32 lock_monster = 0;                      // the monster followed last
 double lock_time = 0;                      // emulated seconds of the last step
 u32 view_yaw = 0;                          // the quest camera's yaw as drawn (its rig's), at its last step
 
-/// A pointer the game keeps to its own data: the code's data and bss, the application heap, or the linear heap
-/// (the monster table's rows live there).
-bool DataPointer(u32 p) {
-    return (p & 3) == 0 && ((p >= 0x00100000 && p < 0x01200000) || (p >= 0x08000000 && p < 0x10000000) ||
-                            (p >= 0x14000000 && p < 0x1c000000) || (p >= 0x30000000 && p < 0x38000000));
-}
-
 /// Whether `monster` (any unit of sEnemy's) is a large monster, and its status block. The game's own test
 /// (0x0091dee8 and 0x0068882c): bit 0 of [[[[0x00f3a020] + 4*row]]].
 bool LargeMonster(RCtx* ctx, u32 monster, u32* info_out) {

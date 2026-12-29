@@ -23,6 +23,12 @@
 
 namespace Port {
 
+// A word in the game's data, application heap or linear heap (including monster table rows).
+inline bool DataPointer(std::uint32_t p) {
+    return (p & 3) == 0 && ((p >= 0x00100000 && p < 0x01200000) || (p >= 0x08000000 && p < 0x10000000) ||
+                            (p >= 0x14000000 && p < 0x1c000000) || (p >= 0x30000000 && p < 0x3b200000));
+}
+
 // (usa, here) pairs, sorted by usa; empty for USA v1.3.0
 inline std::vector<std::pair<std::uint32_t, std::uint32_t>>& GameAddressTable() {
     static std::vector<std::pair<std::uint32_t, std::uint32_t>> table;
