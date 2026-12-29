@@ -21,6 +21,7 @@
 #include "mh4n/log.h"
 #include "positioned_file.h"
 #include "save_archives.h"
+#include "save_journal.h"
 
 namespace mh4n::fs {
 
@@ -355,20 +356,32 @@ std::string SaveBackupsFolder(const FsState& state) {
 
 namespace {
 
-// A file or a folder tree copied whole (std::filesystem's own copy, through the host paths of host_files.h).
-bool CopyPart(const std::string& from, const std::string& to, std::string* error) {
+bool CopyPart(const std::filesystem::path& from, const std::filesystem::path& to) {
+    namespace disk = std::filesystem;
     std::error_code ec;
-    const std::filesystem::path source = host::ToPath(from), target = host::ToPath(to);
-    std::filesystem::create_directories(target.parent_path(), ec);
-    if (!ec) {
-        if (std::filesystem::is_directory(source, ec)) {
-            std::filesystem::copy(source, target, std::filesystem::copy_options::recursive, ec);
-        } else if (!ec) {
-            std::filesystem::copy_file(source, target, ec);
+    if (!disk::exists(from, ec)) return !ec;
+    if (!save_journal::Parents(to.parent_path()) || disk::is_symlink(from, ec) || ec) return false;
+    if (disk::is_directory(from, ec)) {
+        if (!save_journal::Parents(to)) return false;
+        for (disk::directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec)) {
+            if (host::ToUtf8(it->path().filename()).starts_with(".mh4n-")) continue;
+            if (!CopyPart(it->path(), to / it->path().filename())) return false;
         }
+        return !ec;
     }
-    if (ec) *error = fmt::format("{} could not be copied to {}: {}", from, to, ec.message());
-    return !ec;
+    if (ec || !host::CreateEmptyFile(host::ToUtf8(to))) return false;
+    auto output = WritableFile::Open(host::ToUtf8(to), true, nullptr);
+    std::ifstream input(from, std::ios::binary);
+    std::array<char, 32768> buffer;
+    u64 offset = 0;
+    while (input && output) {
+        input.read(buffer.data(), buffer.size());
+        const auto n = static_cast<std::size_t>(input.gcount());
+        bool failed = false;
+        if (n && (output->WriteAt(offset, buffer.data(), n, &failed) != n || failed)) return false;
+        offset += n;
+    }
+    return input.eof() && !input.bad() && output && output->Close();
 }
 
 std::string LocalStamp() {
@@ -412,18 +425,28 @@ std::string BackUpGameSave(const FsState& state, const std::string& what, std::s
     const std::string stamp = LocalStamp();
     std::string keep = fmt::format("{}{}-{}/", backups, stamp, what);
     for (int n = 2; host::Exists(keep); ++n) keep = fmt::format("{}{}-{}-{}/", backups, stamp, what, n);
-    const std::string title = fmt::format("{}{:08x}/", keep, low);
+    const auto dest = host::ToPath(keep).parent_path();
+    const auto partial = std::filesystem::path(dest) += ".partial";
+    const auto title = partial / fmt::format("{:08x}", low);
     const std::string metadata = SaveDataMetadataPath(sdmc, state.game.program_id);
     const std::string extdata = fmt::format("{}Nintendo 3DS/{}/{}/extdata/00000000/{:08x}/", sdmc, kSystemId, kSdCardId,
                                             (low >> 8) & 0xFFFF);
-    bool ok = CopyPart(data, title + "data", &why);
-    if (ok && host::Exists(metadata)) ok = CopyPart(metadata, title + "00000001.metadata", &why);
-    if (ok && host::IsDirectory(extdata)) ok = CopyPart(extdata, title + "extdata", &why);
-    if (!ok) {
-        host::DeleteDirectoryRecursively(keep);
+    const std::pair<std::filesystem::path, std::filesystem::path> parts[] = {
+        {host::ToPath(data), title / "data"}, {host::ToPath(metadata), title / "00000001.metadata"},
+        {host::ToPath(extdata), title / "extdata"}};
+    std::error_code ec;
+    if (!save_journal::Recover(host::ToPath(sdmc)) || !save_journal::Parents(partial.parent_path()) ||
+        !std::filesystem::create_directory(partial, ec)) {
+        why = "cannot prepare save backup";
         return {};
     }
-    host::SyncDirectoryTree(keep);
+    if (!std::all_of(std::begin(parts), std::end(parts), [](const auto& p) { return CopyPart(p.first, p.second); }) ||
+        !std::all_of(std::begin(parts), std::end(parts), [](const auto& p) { return save_journal::Same(p.first, p.second); }) ||
+        !host::SyncDirectoryTree(host::ToUtf8(partial)) || !save_journal::Move(partial, dest)) {
+        why = "could not verify or commit the save backup";
+        host::DeleteDirectoryRecursively(host::ToUtf8(partial));
+        return {};
+    }
     return keep;
 }
 

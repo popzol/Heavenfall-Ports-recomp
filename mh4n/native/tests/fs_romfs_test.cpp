@@ -44,6 +44,7 @@ TEST_CASE("fs_romfs_test needs recomp.h (the repository around native/)" * docte
 
 #include "../src/ipc_replay/tool.h"
 #include "../src/services/fs/dlc_titles.h"
+#include "../src/services/fs/host_files.h"
 #include "../src/services/fs/fs_state.h"
 #include "../src/services/fs/positioned_file.h"
 #include "../src/services/fs/system_archives.h"
@@ -1939,6 +1940,9 @@ TEST_CASE("DLC flags (1.0.1): the game's own readable DLC title is found, and th
     test_dlc::WriteBytes(data / "user1", Pattern(200, 4));
     test_dlc::WriteBytes(sd / "title" / "00040000" / "00126300" / "data" / "00000001.metadata", Pattern(16, 5));
     test_dlc::WriteBytes(sd / "extdata" / "00000000" / "00001263" / "user" / "quest1", Pattern(50, 6));
+    fs::host::FailNextFileOperation(fs::host::FileFault::Flush);
+    CHECK(fs::BackUpGameSave(state, "dlc-flags", &error).empty());
+    CHECK(std::filesystem::is_empty(dir.Path() / "save_backups"));
     const std::string keep = fs::BackUpGameSave(state, "dlc-flags", &error);
     REQUIRE_FALSE(keep.empty());
     CHECK(keep.rfind(fs::SaveBackupsFolder(state), 0) == 0);
