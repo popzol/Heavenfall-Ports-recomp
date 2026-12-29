@@ -133,6 +133,26 @@ int main() {
         zone[0] = 'X';                                                     // (a zone that is not the mod's: the default)
         CHECK(acting_place(r, "camera_speed", zone, all_on) == 1);
         CHECK(acting_place(r, "item_bar_hide", zone, all_on) == -1);
+        CHECK(acting_place(r, "enabled", zone, all_on) == -1);             // (wheel fields stay apart from options)
+    }
+
+    // what the game acts on for the Radial Menu's fields (the pad asks "enabled" so holding L keeps the port's camera
+    // when the wheel is off): the choice, else the default (0, Disabled); 0 while Quality of life is off; -1 without it
+    {
+        auto all_on = [](const std::string&) { return true; };
+        auto qol_off = [](const std::string& key) { return key != "quality_of_life"; };
+        zone_of(zone, 3, 0);
+        CHECK(wheel_place(r, "enabled", zone, all_on) == 0);               // (unset: default 0, Disabled)
+        zone[7] = 2 | (1 << 2) | (3 << 4);                                 // (Disabled with Auto-Combine and trigger set)
+        CHECK(wheel_place(r, "enabled", zone, all_on) == 0);
+        zone[7] = 1 | (2 << 2) | (4 << 4);                                 // (Enabled with Auto-Combine and ZR set)
+        CHECK(wheel_place(r, "enabled", zone, all_on) == 1);
+        CHECK(wheel_place(r, "enabled", zone, qol_off) == 0);              // (Quality of life switch off: wheel off)
+        zone[0] = 'X';                                                     // (not the mod's zone: default 0)
+        CHECK(wheel_place(r, "enabled", zone, all_on) == 0);
+        CHECK(wheel_place(r, "enabled", nullptr, all_on) == 0);
+        CHECK(wheel_place(r, "position", zone, all_on) == -1);             // (missing field)
+        CHECK(wheel_place(Rows(), "enabled", zone, all_on) == -1);         // (no wheel row)
     }
 
     // a request the zone has not seen shows over it; one it has (its mark) does not

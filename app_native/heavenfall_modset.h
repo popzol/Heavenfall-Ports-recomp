@@ -49,6 +49,7 @@ inline constexpr int kMaxWideValues = 254;  // a wide option's place + 1 takes t
 inline constexpr uint32_t kMailboxMagic = 0x424D4648u;  // "HFMB"
 inline constexpr int kMailboxVersion = 1, kMailboxZoneAt = 8, kMailboxAskedAt = 56;
 inline constexpr int kMailboxFrameAt = 6;  // the game's frame counter: another value at every read (B906)
+inline constexpr int kMailboxWheelAt = 7;  // 1 the mod has the item wheel (mod_mailbox.h)
 // its size: 176 in a version 1 set, 180 in a version 2 set (the game's `screens` byte at 176, after the app's part)
 inline constexpr int kMailboxSizeV1 = 176, kMailboxSize = 180, kMailboxScreensAt = 176;
 inline constexpr int kMailboxTable = kMailboxScreensAt - kMailboxAskedAt;  // the app's part: asked, serial, version, pad, codes, ats
@@ -751,6 +752,21 @@ inline int acting_place(const Rows& r, const std::string& id, const uint8_t* zon
     return -1;
 }
 
+// The place wheel field `id` (e.g. "enabled") has in the game for the character of `zone`: its choice, else its row's
+// default (a zone that is not the mod's: the default); 0 (off / first value) while a switch the wheel needs is off
+// (`on` answers by key); -1 when the rows have no such wheel field
+template <typename On>
+inline int wheel_place(const Rows& r, const std::string& id, const uint8_t* zone, On on) {
+    for (int s = kOptions; s < kSlots; s++) {
+        const Item* item = r.by_slot[s];
+        if (!item || item->id != id) continue;
+        if (!shows(item->needs, on)) return 0;
+        const int p = zone_place(r, *item, zone);
+        return p >= 0 ? p : item->def;
+    }
+    return -1;
+}
+
 // ---------------------------------------------------------------- the files
 inline bool read_bytes(const std::string& path, std::vector<uint8_t>* out, size_t most) {
     std::FILE* f = std::fopen(path.c_str(), "rb");
@@ -863,6 +879,8 @@ void live_set(const Requests& q);
 // The place option `id` has in the game for the character in play (acting_place, with the app's switches as the game
 // read them at its start); -1 with no character, no mailbox or no such option
 int live_acting_place(const std::string& id);
+// Whether Heavenfall's Radial Menu is on for the character in play (1 on, 0 off, -1 not read yet / no rows file)
+int live_wheel_enabled();
 // B235: Heavenfall's Hunters for Hire menu runs (the mailbox's `screens` byte, a version 2 set's; false without one)
 bool live_hire_menu();
 // heavenfall: the HUD editor's map piece. HUD Layout's minimap as the game said it is at its last frame (`on`: a set with

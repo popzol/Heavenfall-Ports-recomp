@@ -177,18 +177,23 @@ inline std::string Apply(const std::string& key, const std::string& value) {
 // Camera Speed, which read only the C-stick; a player's report on 1.1.1 found the port's turn snappier than Better Camera's
 // glide, and the user chose (2026-12-04) the port's turn back as the default of a Camera choice, Port's or Game's (the
 // stick's row, mh4u-app.ini's [Controls] RightStick: camera or cstick). With Heavenfall on and Port's chosen, the stick
-// reaches the game as the C-stick only while it must point at something there: L held (the Radial Menu opens under L) or
-// a menu of the game's open (Edit Slots, whose cursor is the C-stick; StickToGameNow). Stick: the right stick and the
-// camera keys; Drag: the mouse, the touch drag and the gyro, which without Heavenfall turn the port's camera whatever the
-// stick's row says (upstream's).
+// reaches the game as the C-stick only while it must point at something there: L held while the Radial Menu is on for
+// the character in play, or a menu of the game's open (Edit Slots, whose cursor is the C-stick; StickToGameNow). Stick:
+// the right stick and the camera keys; Drag: the mouse, the touch drag and the gyro, which without Heavenfall turn the
+// port's camera whatever the stick's row says (upstream's).
 enum class Source { Stick, Drag };
 inline bool TurnsPortCamera(Source source, bool hook_active, bool setting_cstick, bool yield_on, bool stick_to_game) {
     if (!hook_active) return false;
     if (yield_on && (setting_cstick || stick_to_game)) return false;
     return source == Source::Drag || !setting_cstick;
 }
-// Whether the stick reaches the game now (with Heavenfall on and the port's camera): L held or a menu of the game's open
-inline bool StickToGameNow(bool game_menu, bool l_held) { return game_menu || l_held; }
+// Whether the stick reaches the game now (with Heavenfall on and the port's camera): a menu of the game's open (Edit
+// Slots, whose cursor is the C-stick), or L held while Heavenfall's Radial Menu is on for the character in play
+// (`wheel_enabled`: 1 on, 0 off, -1 none read — an older set without a rows file: treated as on so the wheel stays
+// aimable)
+inline bool StickToGameNow(bool game_menu, bool l_held, int wheel_enabled) {
+    return game_menu || (l_held && wheel_enabled != 0);
+}
 // The last frame's answer (android_main.cpp sets it as it sends the game its input; the controls and the touch read it)
 inline std::atomic<bool>& StickToGameFlag() {
     static std::atomic<bool> now{false};

@@ -10,6 +10,7 @@
 - You can restore the original limit under System by turning off Expanded game memory.
 - After Continue, the loading screen stays visible briefly while missing village textures finish loading.
 - HD texture packs use less temporary memory when opening large PNG files.
+- With the Radial Menu off, holding L no longer takes the camera from the right stick.
 
 ### 1.3.0
 
@@ -61,6 +62,7 @@
 - You can restore the original limit under System by turning off Expanded game memory.
 - After Continue, the loading screen stays visible briefly while missing village textures finish loading.
 - HD texture packs use less temporary memory when opening large PNG files.
+- With the Radial Menu off, holding L no longer takes the camera from the right stick.
 
 ### 1.3.0
 
@@ -961,6 +963,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Puedes recuperar el límite original desactivando Memoria ampliada del juego en Sistema.
 - Tras Continuar, la pantalla de carga permanece unos instantes mientras terminan de cargarse las texturas del pueblo.
 - Los paquetes de texturas HD necesitan menos memoria temporal al abrir imágenes PNG grandes.
+- Con el menú radial desactivado, mantener L ya no quita la cámara a la palanca derecha.
 
 ### 1.3.0
 
@@ -1012,6 +1015,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Puedes recuperar el límite original desactivando Memoria ampliada del juego en Sistema.
 - Tras Continuar, la pantalla de carga permanece unos instantes mientras terminan de cargarse las texturas del pueblo.
 - Los paquetes de texturas HD necesitan menos memoria temporal al abrir imágenes PNG grandes.
+- Con el menú radial desactivado, mantener L ya no quita la cámara a la palanca derecha.
 
 ### 1.3.0
 

@@ -28,8 +28,15 @@ Live g_live;              // the panel's copy
 Requests g_asked;         // what the mailbox holds
 bool g_on = false;        // the mod and its rows: the frames read the mailbox
 std::atomic<bool> g_hire_menu{false};  // B235: Heavenfall's Hunters for Hire menu runs (the mailbox's `screens`)
+std::atomic<int> g_wheel_enabled{-1};  // Radial Menu on for the character in play (1 on, 0 off, -1 unknown / no rows)
 Rows g_rows;              // (its signature: a save made for other rows is not the mailbox's)
 hfopt::Options g_switches;  // the app's switches as the game read them at its start (live_acting_place)
+
+bool switch_on(const std::string& key) {
+    return key == "cheats" ? g_switches.cheats : key == "quality_of_life" ? g_switches.quality_of_life
+                                               : key == "layered_gear"   ? g_switches.layered_gear
+                                                                         : false;
+}
 // heavenfall: the HUD editor's map piece (HUD Layout's minimap, the set's hud_request): what the game said at its last
 // frame, and the request it has not seen yet with its serial
 bool g_hud_on = false;      // the set has hud_request
@@ -139,6 +146,7 @@ void Frame(mh4n::u32, mh4n::u64) {
     if (get32(box.data()) != kMailboxMagic || box[4] != kMailboxVersion) {
         f.last_read = false;  // (the mod's frame has not run yet, or the memory there is not the mailbox)
         g_hire_menu.store(false);
+        g_wheel_enabled.store(-1, std::memory_order_relaxed);
         return;
     }
     // B235: the mod's screens the town counts as a menu (one byte, the game's last frame: no second read needed)
@@ -153,10 +161,14 @@ void Frame(mh4n::u32, mh4n::u64) {
     live.running = true;
     live.character = box[5] == 1;
     std::memcpy(live.zone.data(), box.data() + kMailboxZoneAt, kZone);
+    int wheel_on = 0;
     {
         std::lock_guard lock(g_mutex);
         g_live = live;
+        if (live.character && box[kMailboxWheelAt] == 1)
+            wheel_on = wheel_place(g_rows, "enabled", live.zone.data(), switch_on) == 1 ? 1 : 0;
     }
+    g_wheel_enabled.store(wheel_on, std::memory_order_relaxed);
     // hfmodset: the character's choices once they play (a town or a quest; not the title or the creation), a zone not
     // the mod's too (a character who chose nothing: the page shows the mod's own values)
     if (!live.character || (f.have_written && f.written == live.zone)) return;
@@ -169,6 +181,7 @@ void Frame(mh4n::u32, mh4n::u64) {
 }
 
 void Start(mh4n::Runtime& rt) {
+    g_wheel_enabled.store(-1, std::memory_order_relaxed);
     if (!Port::Yield::On()) return;  // (Heavenfall's code mod is off: no mailbox in the game)
     const std::string path = rows_path();
     Rows rows = path.empty() ? Rows() : read_rows(path);
@@ -233,12 +246,9 @@ bool live_hud_ask(const HudAsk& want) {
 int live_acting_place(const std::string& id) {
     std::lock_guard lock(g_mutex);
     if (!g_on || !g_live.character) return -1;
-    const hfopt::Options& o = g_switches;
-    return acting_place(g_rows, id, g_live.zone.data(), [&o](const std::string& key) {
-        return key == "cheats" ? o.cheats : key == "quality_of_life" ? o.quality_of_life
-                                          : key == "layered_gear"   ? o.layered_gear
-                                                                    : false;
-    });
+    return acting_place(g_rows, id, g_live.zone.data(), switch_on);
 }
+
+int live_wheel_enabled() { return g_wheel_enabled.load(std::memory_order_relaxed); }
 
 }  // namespace hfms

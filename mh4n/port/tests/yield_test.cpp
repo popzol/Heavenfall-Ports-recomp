@@ -146,9 +146,16 @@ void routing_of_the_camera_turn() {
 }
 
 void the_stick_reaches_the_game_with_l_or_a_menu() {
-    report("L held (the Radial Menu): the stick reaches the game", Y::StickToGameNow(false, true));
-    report("a menu of the game's open (Edit Slots, the lists): too", Y::StickToGameNow(true, false));
-    report("neither: the port's turn", !Y::StickToGameNow(false, false));
+    report("L held with the Radial Menu on (or unknown, an older set): the stick reaches the game",
+           Y::StickToGameNow(false, true, 1) && Y::StickToGameNow(false, true, -1));
+    report("L held with the Radial Menu off: the stick stays on the port's camera (cycling items keeps camera control)",
+           !Y::StickToGameNow(false, true, 0));
+    report("a menu of the game's open (Edit Slots, the lists): the stick reaches the game even with the wheel off",
+           Y::StickToGameNow(true, false, 1) && Y::StickToGameNow(true, false, 0) &&
+               Y::StickToGameNow(true, false, -1) && Y::StickToGameNow(true, true, 0));
+    report("neither L nor a menu: the port's turn",
+           !Y::StickToGameNow(false, false, 1) && !Y::StickToGameNow(false, false, 0) &&
+               !Y::StickToGameNow(false, false, -1));
 }
 
 void followers_follow_a_listed_leader() {

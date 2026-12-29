@@ -243,12 +243,15 @@ public class YieldTest {
         // source that feeds the port's camera turn asks Port::Yield::TurnsPortCamera with the player's Camera choice and
         // whether the stick reaches the game now (L held, a menu), which heavenfall_pad.h sets as each program sends the input.
         String controls = read("app_native/controls.cpp"), touch = read("app_native/touch.cpp"),
-                pad = read("app_native/heavenfall_pad.h");
+                pad = read("app_native/heavenfall_pad.h"), live = read("app_native/heavenfall_modset_live.cpp");
         assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Stick, hook, g_set.cstick, Port::Yield::On(), to_game)"));
         assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, hook, g_set.cstick, Port::Yield::On(), to_game)"));
         assertTrue(touch.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, Port::Hooks::CameraTurnActive(), controls_camera_cstick(),\n"
                 + "                                         Port::Yield::On(), Port::Yield::StickToGame())"));
-        assertTrue(pad.contains("Port::Yield::SetStickToGame(Port::Yield::StickToGameNow(game_menu, (in.buttons & mh4n::kPadL) != 0));"));
+        assertTrue(pad.contains(
+                "Port::Yield::SetStickToGame(Port::Yield::StickToGameNow(game_menu, (in.buttons & mh4n::kPadL) != 0, hfms::live_wheel_enabled()));"));
+        assertTrue(live.contains("int live_wheel_enabled() {"));
+        assertTrue(live.contains("wheel_place(g_rows, \"enabled\", live.zone.data(),"));
         // no other place adds to the port's camera turn
         assertEquals(1, count(controls, "out.cam_yaw = "));
         assertEquals(1, count(touch, "out.cam_yaw += "));
