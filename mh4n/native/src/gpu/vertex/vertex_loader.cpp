@@ -381,7 +381,16 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
     u32 fixed_bytes = 16; // (0, 0, 0, 1) at offset 0, then the fixed values in register order
     for (Location& loc : locs) {
         if (loc.kind == LocKind::Loader) {
-            loader_used[attrs[loc.attr].loader] = true;
+            const Attr& a = attrs[loc.attr];
+            // Only the final source of an active register is read. Validate the real
+            // components against the guest stride before copying or borrowing it.
+            if (a.offset + a.elements * ElementSize(a.format) > loaders[a.loader].byte_count) {
+                out.status = LoadStatus::Unmapped;
+                ++counters_.draws_dropped;
+                finish();
+                return;
+            }
+            loader_used[a.loader] = true;
         } else if (loc.kind == LocKind::Fixed) {
             loc.fixed_offset = fixed_bytes;
             fixed_bytes += 16;
