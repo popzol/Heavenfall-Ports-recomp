@@ -71,6 +71,7 @@
 #include "present_pacing.h"
 #include "perfstats.h"
 #include "settings_panel.h"
+#include "save_error.h"
 #include "quick_items.h"
 #include "second_screen.h"
 #include "android_screen.h"
@@ -359,6 +360,7 @@ std::atomic<int> g_game_status{0};
 // The display GPU is made in the `devices` phase; this step, after it, hands it the window's sink and
 // keeps the runtime for the input.
 void AttachWindow(mh4n::Runtime& rt) {
+    mh4n::save_error_notice = ShowSaveError;
     if (auto* display = mh4n::present::FindDisplay(rt.Interfaces().gpu)) {
         display->AddScreenSink(&g_sink);
     } else {

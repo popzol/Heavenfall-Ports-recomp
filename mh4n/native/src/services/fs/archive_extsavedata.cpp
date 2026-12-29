@@ -23,6 +23,7 @@
 #include "mh4n/log.h"
 #include "mh4n/registry.h"
 #include "save_archives.h"
+#include "archive_transaction.h"
 
 namespace mh4n::fs {
 
@@ -89,9 +90,11 @@ public:
         }
         const std::string full_path = parser.BuildHostPath(mount_point_);
         switch (parser.GetHostStatus(mount_point_)) {
+        case PathParser::Inaccessible:
+            return kSaveAccessFailed;
         case PathParser::InvalidMountPoint:
             MH4N_LOG(Critical, kLog, "(unreachable) invalid mount point {}", mount_point_);
-            return kResultFileNotFound;
+            return kSaveAccessFailed;
         case PathParser::PathNotFound:
             MH4N_LOG(Debug, kLog, "OpenFile: path not found {}", full_path);
             return kResultPathNotFound;
@@ -109,8 +112,11 @@ public:
         std::shared_ptr<WritableFile> opened = WritableFile::Open(full_path, true, &error);
         if (opened == nullptr) {
             MH4N_LOG(Critical, kLog, "(unreachable) {}", error);
-            return kResultFileNotFound;
+            return kSaveAccessFailed;
         }
+        bool failed = false;
+        opened->Size(&failed);
+        if (failed) return kSaveAccessFailed;
         *file = std::make_shared<FixSizeDiskFile>(std::move(opened), 3u);
         return kResultSuccess;
     }
@@ -142,17 +148,22 @@ public:
         const std::string full = mount_point_.empty() ? std::string()
                                                       : ExtSaveDataFolder(mount_point_, id) +
                                                             (type_ == ExtType::Boss ? "boss/" : "user/");
-        if (full.empty() || !host::Exists(full)) {
+        const auto volume = type_ == ExtType::Shared ? NandDirectory(state_) : SdmcDirectory(state_);
+        if (!volume.empty() && !save_journal::Recover(host::ToPath(volume))) return kResultHostFailure;
+        std::error_code ec;
+        if (full.empty() || !std::filesystem::exists(host::ToPath(full), ec)) {
+            if (ec) return kResultHostFailure;
             // "ExtSaveData seems to return FS_NotFound (120) when the archive doesn't exist."
             return type_ != ExtType::Shared ? kResultNotFoundInvalidState : kResultNotFormatted;
         }
+        if (!DiskFile::Recover(full)) return kResultHostFailure;
         RemoveStaleFiles(full);
         *archive = std::make_unique<ExtSaveDataArchive>(full);
         return kResultSuccess;
     }
 
     Result FormatAsExtData(const Path& path, const ArchiveFormatInfo& info,
-                           std::optional<std::span<const u8>> icon) override {
+                           std::optional<std::span<const u8>> icon, std::span<const u8> coin = {}) override {
         ExtId id;
         if (!ParseExtId(path, &id)) {
             return kResultInvalidPath;
@@ -170,20 +181,40 @@ public:
         }
         // These folders are always made with an extdata.
         const std::string base = ExtSaveDataFolder(mount_point_, corrected);
-        if (!host::CreateFullPath(base + "user/") || !host::CreateFullPath(base + "boss/")) {
-            return kResultHostFailure;
+        ArchiveTransaction tx(type_ == ExtType::Shared ? NandDirectory(state_) : SdmcDirectory(state_));
+        const auto dir = host::ToPath(base);
+        if (!tx.Prepare() || !tx.File(dir / "metadata", EncodeFormatInfo(info)) ||
+            (icon && !tx.File(dir / "icon", *icon))) return kResultHostFailure;
+        std::error_code ec;
+        for (const char* name : {"boss", "user"}) {
+            const auto child = dir / name;
+            if (std::filesystem::exists(child, ec)) {
+                if (!std::filesystem::is_directory(child, ec)) return kResultHostFailure;
+            } else if (ec || !tx.Directory(child)) return kResultHostFailure;
         }
-        // heavenfall: what the program left in hf_seed/ (the flag files the game reads once a session) goes into user/ now
-        if (ApplyExtDataSeed(host::ToPath(base)) < 0) return kResultHostFailure;
-
-        const std::array<u8, 16> bytes = EncodeFormatInfo(info);
-        if (!host::WriteFileDurably(base + "metadata", bytes.data(), bytes.size())) {
+        // The user directory is itself staged on first creation. Populate it
+        // before publication, without consuming the only copy of a seed.
+        const auto user = tx.Staged(dir / "user");
+        if (!coin.empty() && !host::WriteFileDurably(host::ToUtf8(user / "gamecoin.dat"), coin.data(), coin.size()))
             return kResultHostFailure;
+        const auto seed = dir / kExtDataSeedFolder;
+        if (std::filesystem::exists(seed, ec)) {
+            for (std::filesystem::directory_iterator it(seed, ec), end; !ec && it != end; it.increment(ec)) {
+                const auto name = it->path().filename();
+                if (host::ToUtf8(name).starts_with(".")) continue;
+                if (std::filesystem::exists(user / name, ec)) continue;
+                if (ec || !it->is_regular_file(ec)) return kResultHostFailure;
+                const auto size = it->file_size(ec);
+                if (ec || size > 1024 * 1024) return kResultHostFailure;
+                std::vector<u8> bytes(size);
+                std::ifstream in(it->path(), std::ios::binary);
+                if (!in.read(reinterpret_cast<char*>(bytes.data()), size) ||
+                    !host::WriteFileDurably(host::ToUtf8(user / name), bytes.data(), bytes.size()))
+                    return kResultHostFailure;
+            }
         }
-        if (icon && !host::WriteFileDurably(base + "icon", icon->data(), icon->size())) {
-            return kResultHostFailure;
-        }
-        return host::SyncDirectoryTree(base) ? kResultSuccess : kResultHostFailure;
+        if (ec || !tx.Commit()) return kResultHostFailure;
+        return save_journal::Clear(seed) ? kResultSuccess : kResultHostFailure;
     }
 
     Result DeleteExtData(u32 media_type, u32 high, u32 low) override {
@@ -199,6 +230,7 @@ public:
         if (media_directory.empty()) {
             return kResultSuccess;  // no user folder: there is nothing to delete
         }
+        if (!save_journal::Recover(host::ToPath(media_directory))) return kResultHostFailure;
         const std::string base = ExtDataContainerPath(media_directory, media_type == kMediaNand);
         ExtId id;
         id.media_type = media_type, id.save_low = low, id.save_high = high;

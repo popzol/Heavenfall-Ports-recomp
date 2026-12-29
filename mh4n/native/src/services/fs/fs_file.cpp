@@ -38,6 +38,7 @@
 #include "mh4n/log.h"
 #include "mh4n/memory.h"
 #include "mh4n/service.h"
+#include "mh4n/save_error.h"
 
 namespace mh4n::fs {
 
@@ -123,6 +124,7 @@ private:
         const GuestMemory* const memory = gpu != nullptr ? &Context().Memory() : nullptr;
         const auto fill = [data, buffer, count, gpu, memory](Reply& reply) {
             if (IsError(data->result)) {
+                if (data->result == kSaveAccessFailed) ReportSaveError();
                 reply.Push(data->result);
                 reply.Push<u32>(0);
             } else {
@@ -193,7 +195,7 @@ private:
         const Result result = backend_->Write(offset, bytes.size(), flush, update_timestamp, bytes.data(), &written);
         size_ = backend_->GetSize();
         Reply& reply = request.MakeReply(2, 2);
-        reply.Push(result);
+        reply.Push(result == kResultHostFailure ? SaveResult(false) : result);
         reply.Push<u32>(IsError(result) ? 0 : static_cast<u32>(written));
         reply.PushMappedBuffer(*mapped);
         return Handled::Done;
@@ -202,7 +204,7 @@ private:
     // Outputs: 0: 0x08040140 (3 normal words), 1: result, 2-3: size
     void GetSize(Request& request) {
         Reply& reply = request.MakeReply(3, 0);
-        reply.Push(kResultSuccess);
+        reply.Push(backend_->SizeFailed() ? kSaveAccessFailed : kResultSuccess);
         reply.Push<u64>(size_);
     }
 
@@ -210,19 +212,25 @@ private:
     void SetSize(Request& request) {
         const u64 size = request.Pop<u64>();
         if (!backend_->SetSessionSize(size)) {
-            request.MakeReply(1, 0).Push(kResultHostFailure);
+            request.MakeReply(1, 0).Push(SaveResult(false));
             return;
         }
         size_ = size;
         request.MakeReply(1, 0).Push(kResultSuccess);
     }
 
+    static Result SaveResult(bool ok) {
+        if (ok) return kResultSuccess;
+        ReportSaveError();
+        return kSaveWriteFailed;
+    }
+
     void Close(Request& request) {
-        request.MakeReply(1, 0).Push(backend_->Close() ? kResultSuccess : kResultHostFailure);
+        request.MakeReply(1, 0).Push(SaveResult(backend_->Close()));
     }
 
     void Flush(Request& request) {
-        request.MakeReply(1, 0).Push(backend_->Flush() ? kResultSuccess : kResultHostFailure);
+        request.MakeReply(1, 0).Push(SaveResult(backend_->Flush()));
     }
 
     void SetPriority(Request& request) {

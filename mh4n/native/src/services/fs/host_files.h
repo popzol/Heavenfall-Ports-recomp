@@ -111,10 +111,11 @@ struct Child {
 bool DirectoryNameLess(std::u16string_view a, std::u16string_view b);
 // The children of a directory sorted by DirectoryNameLess on the UTF-16 form of the name (directories and files
 // together, as one stream), without "." and ".."; nullopt if it cannot be listed.
-std::optional<std::vector<Child>> ListDirectory(const std::string& path);
+std::optional<std::vector<Child>> ListDirectory(const std::string& path, bool internal = false);
 
 // Writes a whole small file (metadata, an icon) and makes it durable before returning. False if it could
 // not be created or fully written.
+bool Publish(const std::string& from, const std::string& to);
 bool WriteFileDurably(const std::string& path, const void* data, std::size_t size);
 // Makes the entries of a directory (new and removed names) durable. Best effort; nothing on Windows.
 bool SyncDirectory(const std::string& path);
@@ -158,12 +159,15 @@ public:
 
     // Changed since the last successful sync (always false for a file opened read-only).
     bool Dirty() const;
+    const std::string& Name() const { return path_; }
+    bool StillCurrent() const;
     // How many times this file asked the host to sync (fdatasync, fsync, FlushFileBuffers), and how many all
     // files did in this process; for the tests of D42.
     u64 HostSyncCount() const;
     static u64 TotalHostSyncs();
 
 private:
+    std::string path_;
     bool SyncLocked() const;
     WritableFile() = default;
     struct Impl;
@@ -189,6 +193,7 @@ public:
     bool IsRootDirectory() const { return is_root_; }
 
     enum HostStatus {
+        Inaccessible,
         InvalidMountPoint,  // the archive's directory is not there
         PathNotFound,       // a directory on the way does not exist
         FileInPath,         // a file is where a directory on the way should be
