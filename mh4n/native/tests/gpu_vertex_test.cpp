@@ -1326,11 +1326,12 @@ TEST_CASE("the default flag covers attributes 8 to 11 (mask bits 8-11) and ids 1
     CHECK(ld2.attributes[9].binding == 1);
 }
 
-TEST_CASE("a final attribute cannot run past the stride even when the host would pad it") {
+TEST_CASE("overlapping attributes read through the next row without dropping the draw") {
     Scene sc;
     sc.SetAttr(0, kPicaFloat, 4);
     sc.SetLoader(0, 0, {0}, 4);
-    sc.Put(0, Random(12, 60));
+    const auto bytes = Random(60, 60);
+    sc.Put(0, bytes);
     sc.Arrays(0, 3);
     VertexCaps caps;
     caps.stride_alignment = 16;
@@ -1338,15 +1339,34 @@ TEST_CASE("a final attribute cannot run past the stride even when the host would
     LoadedDraw ld;
     for (bool copy : {false, true}) {
         loader.LoadInto(sc.host, sc.draw, ld, copy);
-        CHECK(ld.status == LoadStatus::Unmapped);
-        CHECK(ld.buffers.empty());
+        REQUIRE(ld.status == LoadStatus::Ok);
+        REQUIRE(!ld.buffers.empty());
+        const auto& b = ld.buffers[0];
+        REQUIRE(b.source == nullptr);
+        REQUIRE(b.stride >= 16);
+        REQUIRE(b.data.size() >= b.stride * 3);
+        for (u32 v = 0; v < 3; ++v)
+            CHECK(std::memcmp(b.data.data() + b.stride * v, bytes.data() + v * 4, 16) == 0);
     }
+    // Only the three strides are mapped. Bytes past the last row cannot be borrowed.
+    sc.draw.vertex_base_address = gpu_capture::kFcramPaddr + gpu_capture::kFcramSize - 12;
+    REQUIRE(sc.host.WriteBoth(sc.draw.vertex_base_address, bytes.data(), 12));
+    loader.LoadInto(sc.host, sc.draw, ld, false);
+    REQUIRE(ld.status == LoadStatus::Ok);
+    REQUIRE(ld.buffers[0].data.size() >= 48);
+    const auto* last = ld.buffers[0].data.data() + 32;
+    CHECK(std::memcmp(last, bytes.data() + 8, 4) == 0);
+    for (int i = 4; i < 16; ++i) CHECK(last[i] == 0);
+    sc.draw.vertex_base_address = kBase;
     sc.SetLoader(0, 0, {12, 0}, 16);  // four bytes of padding before the float4
     loader.LoadInto(sc.host, sc.draw, ld, false);
-    CHECK(ld.status == LoadStatus::Unmapped);
-    sc.SetLoader(1, 0, {0}, 16);       // replaces the malformed source
+    REQUIRE(ld.status == LoadStatus::Ok);
+    REQUIRE(ld.buffers[0].stride >= 20);
+    CHECK(std::memcmp(ld.buffers[0].data.data() + 2 * ld.buffers[0].stride + 4, bytes.data() + 36, 16) == 0);
+    sc.SetLoader(1, 0, {0}, 16);       // replaces the overlapping source
     loader.LoadInto(sc.host, sc.draw, ld, false);
-    CHECK(ld.status == LoadStatus::Ok);
+    REQUIRE(ld.status == LoadStatus::Ok);
+    CHECK(ld.buffers[0].source != nullptr);
 }
 
 TEST_CASE("a loader without a stride provides nothing; the later of two loaders wins") {
