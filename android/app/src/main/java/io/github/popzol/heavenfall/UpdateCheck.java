@@ -140,6 +140,11 @@ public final class UpdateCheck {
             // Until the release answers, compare the saved choices to what is installed.
             in.xx = request.xx;
             in.mh4g = request.mh4g;
+            // An update of the app alone goes on: a game the mod does not use yet waits for the mod's release.
+            if (installed != null && in.latestApp != null && Version.newer(in.latestApp, in.appVersion) == 1) {
+                in.xx &= installed.withXx;
+                in.mh4g &= installed.withMh4g;
+            }
         }
         return in;
     }

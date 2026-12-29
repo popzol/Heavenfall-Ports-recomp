@@ -702,6 +702,8 @@ public final class HomeModel {
                 if (in.game != Source.GOOD || in.update != Source.GOOD) return new Text("hf_more_why_dumps");
                 if (in.modCode != ModCode.GOOD) return new Text("hf_more_why_home");
                 if (m == More.REINSTALL && in.latestMod == null) return new Text("hf_more_why_offline");
+                // (E3: the mod is of the other region's game; Home's Change region makes it again)
+                if (m == More.REBUILD && !in.installed.region.equals(in.region)) return new Text("hf_more_why_home");
                 return null;
         }
     }

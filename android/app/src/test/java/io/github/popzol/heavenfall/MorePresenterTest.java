@@ -173,6 +173,9 @@ public class MorePresenterTest {
         offline.latestMod = null;
         assertTrue(row(rows(offline), More.REBUILD).enabled);
         assertEquals("hf_more_why_offline", row(rows(offline), More.REINSTALL).unavailable.key);
+        HomeModel.Input otherRegion = input();
+        otherRegion.region = Regions.EUR;   // (the installed mod is the American game's)
+        assertEquals("hf_more_why_home", row(rows(otherRegion), More.REBUILD).unavailable.key);
 
         HomeModel.Input folder = input();
         folder.storage = Storage.NO_FOLDER;

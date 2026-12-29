@@ -1110,6 +1110,21 @@ public class UpdateRunnerTest {
         assertTrue("the build's measure, not the plan's guess: " + seen, shown);
     }
 
+    /** The app's own update goes on when the mod's release cannot be read, whatever optional game the folder has. */
+    @Test
+    public void aNewOptionalGameNeverHoldsTheAppsUpdateBack() throws Exception {
+        writeInstalled("v0.3", false, true);
+        publishApp("v1.1.0");
+        for (UpdateRequest change : new UpdateRequest[] {withMh4g(false, ""), withMh4g(true, "")}) {
+            calls.clear();
+            JobProgress end = run(change);
+            assertEquals(why(end), JobProgress.Phase.RESTARTING, end.phase);
+            assertTrue(calls.toString(), calls.get(0).startsWith("install "));
+            Installed kept = InstalledStore.read(paths.installedFile);
+            assertFalse(kept.withXx || kept.withMh4g);
+        }
+    }
+
     @Test
     public void buildAgainAndItsRetryUseOnlyTheInstalledMod() throws Exception {
         writeInstalled("v0.3", true, true);
