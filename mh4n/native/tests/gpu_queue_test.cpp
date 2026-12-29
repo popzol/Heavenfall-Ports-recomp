@@ -1188,7 +1188,7 @@ TEST_CASE("queue/the_time_a_caller_is_blocked_goes_to_queue_wait_us") {
     }
 }
 
-TEST_CASE("queue/guest_pointer_is_withheld_from_the_renderer_thread") {
+TEST_CASE("queue/guest_dma_pointer_is_forwarded_to_the_renderer_thread") {
     WATCHDOG();
     Rig rig;
     QueueGpu& q = rig.q();
@@ -1198,20 +1198,11 @@ TEST_CASE("queue/guest_pointer_is_withheld_from_the_renderer_thread") {
     {
         std::lock_guard lock(rig.script.guest_mutex);
         REQUIRE(rig.script.guest_pointers.size() == 1);
-        CHECK(rig.script.guest_pointers[0] == nullptr); // the real host would have served it
+        CHECK(rig.script.guest_pointers[0] == rig.host.memory.data());
     }
-    if (kRhiChecks) {
-        REQUIRE(breaches.Total() == 1);
-        CHECK(breaches.All()[0].rule == rhi::OwnerRule::WrongThread);
-        CHECK(breaches.All()[0].message.find("GuestPointer") != std::string::npos);
-    } else {
-        WARN_MESSAGE(false,
-                     "the breach itself is not checked: the owner-rule checks are compiled out");
-    }
-    // the same from any other thread: nothing is ever handed out
+    CHECK(breaches.Total() == 0);
     REQUIRE(q.Proxy() != nullptr);
-    CHECK(q.Proxy()->GuestPointer(0x14000000, 4) == nullptr);
-    // what the host forwards unchanged is still forwarded
+    CHECK(q.Proxy()->GuestPointer(0x14000000, 4) == rig.host.memory.data());
     CHECK(q.Proxy()->PhysicalPointer(kMemBase, 4) == rig.host.memory.data());
     CHECK(q.Proxy()->VirtualToPhysical(0x1234) == std::optional<u32>(0x1234));
 }
