@@ -230,7 +230,7 @@ Result SaveDataArchive::FileCreate(const Path& path, u64 size, u32 attributes) {
         return kResultUnexpectedFileOrDirectory;
     case PathParser::DirectoryFound:
     case PathParser::FileFound:
-        MH4N_LOG(Error, kLog, "CreateFile: {} already exists", full_path);
+        MH4N_LOG(Debug, kLog, "CreateFile: {} already exists", full_path);
         return kResultFileAlreadyExists;
     case PathParser::NotFound:
         break;
