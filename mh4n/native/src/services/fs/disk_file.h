@@ -16,8 +16,7 @@
 // (fsync) before the reply, so a Close that returned is a save that is on the disk. Departures from Azahar:
 //  - A file that was closed answers a read with 0 bytes and a write with "invalid open flags". Azahar's
 //    closed FILE* gives a count of (size_t)-1, which File::Read then copies out of an uninitialised buffer.
-//  - A write that the host refuses part-way (a full disk) answers the bytes that were written, as
-//    Azahar's does, and logs an error.
+//  - Host failures, including partial writes and failed flushes, are reported to the game.
 #pragma once
 
 #include <memory>
@@ -41,9 +40,10 @@ public:
     Result Write(u64 offset, std::size_t length, bool flush, bool update_timestamp, const u8* buffer,
                  std::size_t* written) override;
     u64 GetSize() override { return file_->Size(); }
-    bool SetSize(u64 size) override;
+    virtual bool SetSize(u64 size);
+    bool SetSessionSize(u64 size) override { return !CanWrite() || SetSize(size); }
     bool Close() override;
-    void Flush() override;
+    bool Flush() override;
     bool ReadsOnSchedulerThread() const override { return true; }
     u64 GetReadDelayNs(std::size_t length) override { return SaveReadDelayNs(length); }
 
@@ -57,6 +57,7 @@ class FixSizeDiskFile final : public DiskFile {
 public:
     FixSizeDiskFile(std::shared_ptr<WritableFile> file, u32 mode) : DiskFile(std::move(file), mode), size_(file_->Size()) {}
 
+    bool SetSessionSize(u64) override { return true; }  // only the session size changes
     bool SetSize(u64 size) override {
         (void)size;
         return false;

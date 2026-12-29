@@ -377,20 +377,12 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
     out.first_vertex = vertex_min;
 
     // ---- the buffers --------------------------------------------------------------------------------------
-    std::array<bool, kNumLoaders> loader_used{};
+    std::array<u32, kNumLoaders> extent{};
     u32 fixed_bytes = 16; // (0, 0, 0, 1) at offset 0, then the fixed values in register order
     for (Location& loc : locs) {
         if (loc.kind == LocKind::Loader) {
             const Attr& a = attrs[loc.attr];
-            // Only the final source of an active register is read. Validate the real
-            // components against the guest stride before copying or borrowing it.
-            if (a.offset + a.elements * ElementSize(a.format) > loaders[a.loader].byte_count) {
-                out.status = LoadStatus::Unmapped;
-                ++counters_.draws_dropped;
-                finish();
-                return;
-            }
-            loader_used[a.loader] = true;
+            extent[a.loader] = std::max(extent[a.loader], a.offset + a.elements * ElementSize(a.format));
         } else if (loc.kind == LocKind::Fixed) {
             loc.fixed_offset = fixed_bytes;
             fixed_bytes += 16;
@@ -398,7 +390,7 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
     }
     std::array<u32, kNumLoaders> loader_binding{};
     for (u32 l = 0; l < kNumLoaders; ++l) {
-        if (!loader_used[l]) {
+        if (extent[l] == 0) {
             continue;
         }
         const Loader& loader = loaders[l];
@@ -426,6 +418,23 @@ void VertexLoader::LoadInto(gpu::Host& host, const pica::DrawCall& draw, LoadedD
         VertexBuffer& buffer = next_buffer();
         buffer.stride = AlignUp(loader.byte_count, align);
         buffer.vertex_count = vertex_num;
+        // The guest stride is the distance between starts, not a limit on the last
+        // attribute. Repack overlapping rows for both CPU reads and GPU uploads.
+        if (extent[l] > loader.byte_count) {
+            buffer.stride = AlignUp(extent[l], align);
+            buffer.data.assign(static_cast<size_t>(buffer.stride) * vertex_num + kTailPadding, 0);
+            const u64 full = size + extent[l] - loader.byte_count;
+            const u8* extended = start + full <= 0xFFFFFFFFull
+                                     ? host.PhysicalPointer(static_cast<u32>(start), static_cast<u32>(full))
+                                     : nullptr;
+            for (u32 v = 0; v < vertex_num; ++v) {
+                const size_t offset = static_cast<size_t>(v) * loader.byte_count;
+                const size_t available = extended ? extent[l] : std::min<u64>(extent[l], size - offset);
+                std::memcpy(buffer.data.data() + static_cast<size_t>(v) * buffer.stride,
+                            (extended ? extended : src) + offset, available);
+            }
+            continue;
+        }
         if (!copy_vertices) {
             buffer.data.clear();
             buffer.source = src;

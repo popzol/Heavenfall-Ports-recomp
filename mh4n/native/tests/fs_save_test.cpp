@@ -1720,6 +1720,52 @@ TEST_CASE("WritableFile: a reader and a writer use one file at the same time") {
     CHECK(final_contents == std::vector<u8>(kSize, static_cast<u8>(kRounds)));
 }
 
+TEST_CASE("SaveData reports short writes, failed flushes and close to the guest") {
+    using fs::host::FailNextFileOperation;
+    using fs::host::FileFault;
+    Fixture f;
+    TempDir dir;
+    Guest::WriteResult short_write, flush_write;
+    Result format = 0, flush = 0, retry = 1, resize = 0, close = 0;
+    const int status = BootWith(f, dir, {"--ms", "1000", "--io-latency", "none"}, [&] {
+        Guest g(f, dir);
+        g.Format();
+        const u64 archive = g.MustOpen(4, kEmpty, kEmptyPath);
+        g.CreateFile(archive, "/user1", 16);
+        const auto file = g.OpenFile(archive, "/user1", 3).session;
+        FailNextFileOperation(FileFault::ShortWrite);
+        short_write = g.Write(file, 14, Pattern(4, 1));
+        FailNextFileOperation(FileFault::Flush);
+        flush_write = g.Write(file, 0, Pattern(4, 2), 1);
+        g.Write(file, 8, Pattern(4, 3));
+        FailNextFileOperation(FileFault::Flush);
+        flush = g.Flush(file);
+        retry = g.Flush(file);
+        FailNextFileOperation(FileFault::Flush);
+        resize = g.SetSize(file, 4);
+        FailNextFileOperation(FileFault::Close);
+        close = g.CloseFile(file);
+        FailNextFileOperation(FileFault::Flush);
+        format = g.Format(16, 1, 2, false);
+        ExitProcess(*f.runtime);
+    });
+    REQUIRE(status == 0);
+    CHECK(short_write.result == fs::kResultHostFailure);
+    CHECK(short_write.count == 0);
+    CHECK(flush_write.result == fs::kResultHostFailure);
+    CHECK(flush_write.count == 0);
+    CHECK(flush == fs::kResultHostFailure);
+    CHECK(retry == kResultSuccess);
+    CHECK(resize == fs::kResultHostFailure);
+    CHECK(close == fs::kResultHostFailure);
+    CHECK(format == fs::kResultHostFailure);
+    auto expected = std::vector<u8>(16, 0);
+    const auto kept = Pattern(4, 3);
+    std::copy(kept.begin(), kept.end(), expected.begin() + 8);
+    CHECK(ReadBytesFrom(dir.SaveFolder() / "user1") == expected);
+    CHECK(ReadBytesFrom(dir.SaveFolder().parent_path() / "00000001.metadata").at(1) == 0x10);
+}
+
 TEST_CASE("DiskFile and FixSizeDiskFile: the modes and the fixed size") {
     TempDir dir;
     const std::string path = (dir.Path() / "f.bin").string();

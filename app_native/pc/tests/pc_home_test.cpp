@@ -20,6 +20,7 @@
 
 #include "test_server.h"
 #include "../pc_home.h"
+#include "../pc_save_io.h"
 #include "../../../mh4n/native/src/services/fs/extdata_seed.h"  // heavenfall: the extdata service's seed (P8)
 
 namespace fs = std::filesystem;
@@ -437,6 +438,10 @@ static void backups_flags_order(const fs::path& work) {
     const fs::path root = work / "saves", dir = work / "backups" / "update";
     std::string error;
     CHECK(backup_make(dir.string(), (work / "nosave").string(), "v1", "1.0", 1700000000000LL, &error).empty() && error.empty());
+    const auto lonely = work / "ext-only";
+    Spit(SdmcOf(lonely) / "extdata/00000000/00001263/user/card", "card");
+    const auto extBackup = backup_make((work / "ext-backups").string(), lonely.string(), "v1", "1.0", 1700000000000LL, &error);
+    CHECK(!extBackup.empty() && Slurp(fs::path(extBackup) / "00126300/extdata/user/card") == "card");
     MakeSave(root, "S1");
     const std::string first = backup_make(dir.string(), root.string(), "v0.3.3", "1.1.2", 1700000000000LL, &error);
     CHECK(!first.empty() && error.empty());
@@ -447,6 +452,28 @@ static void backups_flags_order(const fs::path& work) {
     CHECK(name.find("_mod-v0.3.3_app-1.1.2") != std::string::npos && name.size() == 19 + std::string("_mod-v0.3.3_app-1.1.2").size());
     CHECK(Slurp(dir / "latest.txt") == name && backup_expected(dir.string()) == first);
     CHECK(Slurp(fs::path(first) / ".heavenfall-update-backup").rfind("heavenfall-update-backup 1\nfolder=" + name + "\nmod=v0.3.3\n", 0) == 0);
+    for (auto fault : {save_io::Fault::ShortWrite, save_io::Fault::Flush, save_io::Fault::Close}) {
+        save_io::fault = fault;
+        CHECK(backup_make(dir.string(), root.string(), "v2", "1.1.2", 1700000000000LL, &error).empty());
+        CHECK(!error.empty());
+        CHECK(!save_io::Text(dir / "latest.txt", "broken"));
+        save_io::fault = save_io::Fault::None;
+        CHECK(backup_expected(dir.string()) == first);
+        CHECK(Slurp(fs::path(first) / "00126300" / "data" / "system") == "S1");
+    }
+    const auto swap = work / "swap-save";
+    for (bool missing : {true, false}) {
+        Spit(swap / "data", "original");
+        Spit(swap / "meta", "metadata");
+        Spit(swap / "new-data", "new");
+        if (!missing) Spit(swap / "new-meta", "new");
+        std::vector<save_io::Part> parts{{swap / "new-data", swap / "data", swap / "old-data"},
+                                        {swap / "new-meta", swap / "meta", swap / "old-meta"}};
+        bool finish = false;
+        CHECK(!save_io::Install(parts, [&] { finish = true; return false; }));
+        CHECK(finish == !missing);
+        CHECK(Slurp(swap / "data") == "original" && Slurp(swap / "meta") == "metadata");
+    }
     // the next copy takes its place (one kept), the same second gets -2
     MakeSave(root, "S2");
     const std::string second = backup_make(dir.string(), root.string(), "v0.3.3", "1.1.2", 1700000000000LL, &error);
@@ -478,6 +505,11 @@ static void backups_flags_order(const fs::path& work) {
     // user/ as it makes it (the break: the game read no file and played the Beta's defaults, Skip the prologue and the
     // cheats the installer chose lost, for the whole session)
     {
+        const fs::path blocked = work / "blocked-seed";
+        Spit(blocked / "hf_seed" / "hfoption", "keep");
+        Spit(blocked / "user", "occupied");
+        CHECK(mh4n::fs::ApplyExtDataSeed(blocked) < 0);
+        CHECK(Slurp(blocked / "hf_seed" / "hfoption") == "keep");
         const fs::path fresh = work / "fresh_save";
         const fs::path ext = SdmcOf(fresh) / "extdata" / "00000000" / "00001263";
         CHECK(extdata_id_of_title(0x0004000000126300ULL) == "00001263" && extdata_id_of_title(0x0004000000126100ULL) == "00001261");
@@ -1214,6 +1246,11 @@ int main(int argc, char** argv) {
     std::error_code ec;
     fs::remove_all(work, ec);  // (this test's own folder)
     fs::create_directories(work);
+    if (argc == 3 && std::string(argv[2]) == "--saves") {
+        backups_flags_order(work);
+        region_saves(work);
+        return failures;
+    }
     installed_json();
     editions_and_variants();
     plans();

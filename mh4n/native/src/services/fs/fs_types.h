@@ -102,7 +102,6 @@ inline constexpr Result kResultNotAuthorized = MakeResult(1002, kModuleFs, kSumm
 static_assert(kResultInvalidArchiveHandle == 0xC8804465);
 
 // Not an Azahar code: the host could not do what was asked (an allocation failed on the I/O thread).
-// Azahar has no such case; a read that fails on the host gives a short count there, as it does here.
 inline constexpr Result kResultHostFailure =
     MakeResult(1000, kModuleFs, kSummaryInternal, kLevelPermanent);
 
@@ -235,12 +234,9 @@ public:
         return kResultSuccess;
     }
     virtual u64 GetSize() = 0;
-    virtual bool SetSize(u64 size) {
-        (void)size;
-        return false;
-    }
+    virtual bool SetSessionSize(u64) { return true; }
     virtual bool Close() { return true; }
-    virtual void Flush() {}
+    virtual bool Flush() { return true; }
 
     // True for a backend that can change under the game (a save or extdata file). Its Read is done on the
     // scheduler thread, in the request's tick, and only the reply waits for the delay: what a read returns

@@ -75,7 +75,7 @@ u64 FileSize(const std::string& path);
 bool CreateDir(const std::string& path);
 // Makes every directory of `path` up to its last slash (a path that ends in a slash is made whole).
 bool CreateFullPath(const std::string& path);
-// Makes (or empties) the file.
+// Creates a new file without truncating an existing one.
 bool CreateEmptyFile(const std::string& path);
 // Removes a file; a path that is not there counts as removed, a directory does not (Azahar's Delete).
 // On Windows a file that may still be open is renamed to "<name>.deleted.<pid>.<n>" first and marked for
@@ -117,15 +117,19 @@ std::optional<std::vector<Child>> ListDirectory(const std::string& path);
 // not be created or fully written.
 bool WriteFileDurably(const std::string& path, const void* data, std::size_t size);
 // Makes the entries of a directory (new and removed names) durable. Best effort; nothing on Windows.
-void SyncDirectory(const std::string& path);
+bool SyncDirectory(const std::string& path);
 // SyncDirectory on `path` and every directory under it.
-void SyncDirectoryTree(const std::string& path);
+bool SyncDirectoryTree(const std::string& path);
+
+// Single-use failures in the native test build, on the calling thread only.
+enum class FileFault { None, ShortWrite, Flush, Close };
+void FailNextFileOperation(FileFault fault);
 
 }  // namespace host
 
 // A file on the host that is read and written by position. Any thread may call any member at the same time.
-// Close() makes the data durable (when it was changed since the last sync) and stops all further use; the handle itself is released with the object,
-// so an I/O thread that is still reading never reads through a handle the host has reused.
+// Close() makes the data durable (when it was changed since the last sync) and stops all further use; it waits for outstanding
+// operations before closing the handle and reporting the host result.
 class WritableFile {
 public:
     // Opens an existing file for reading, or for reading and writing. Null, and a message in *error, if it
@@ -138,7 +142,7 @@ public:
     bool Writable() const { return writable_; }
     bool IsOpen() const;
     // The size now.
-    u64 Size() const;
+    u64 Size(bool* failed = nullptr) const;
     // Fewer than `length` bytes at the end of the file or when the host fails (*failed says which of the
     // two when it is not null). Nothing after Close().
     std::size_t ReadAt(u64 offset, void* buffer, std::size_t length, bool* failed = nullptr) const;
@@ -160,6 +164,7 @@ public:
     static u64 TotalHostSyncs();
 
 private:
+    bool SyncLocked() const;
     WritableFile() = default;
     struct Impl;
     std::unique_ptr<Impl> impl_;

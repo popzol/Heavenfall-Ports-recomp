@@ -72,6 +72,7 @@
 #include <process.h>
 #define MH4N_GETPID _getpid
 #else
+#include <sys/wait.h>
 #include <unistd.h>
 #define MH4N_GETPID getpid
 #endif
@@ -1202,6 +1203,12 @@ enum class SpirvVal { Valid, Invalid, Unavailable };
 
 // spirv-val (Vulkan 1.2 environment) on the module.
 SpirvVal ValidateSpirv(const std::vector<u32>& words, std::string& output) {
+#if defined(_WIN32)
+    wchar_t validator[32768];
+    if (_wsearchenv_s(L"spirv-val.exe", L"PATH", validator, std::size(validator)) != 0 || !validator[0]) {
+        return SpirvVal::Unavailable;
+    }
+#endif
     static std::atomic<unsigned> counter{0};
     const fs::path path = fs::temp_directory_path() / ("mh4n_gpu_shader_test_" + std::to_string(MH4N_GETPID()) + "_" +
                                                        std::to_string(counter++) + ".spv");
@@ -1222,9 +1229,9 @@ SpirvVal ValidateSpirv(const std::vector<u32>& words, std::string& output) {
     }
     const int status = MH4N_PCLOSE(pipe);
     fs::remove(path);
-    if (status != 0 && (output.find("not found") != std::string::npos || output.find("not recognized") != std::string::npos)) {
-        return SpirvVal::Unavailable;
-    }
+#if !defined(_WIN32)
+    if (status != -1 && WIFEXITED(status) && WEXITSTATUS(status) == 127) return SpirvVal::Unavailable;
+#endif
     return status == 0 ? SpirvVal::Valid : SpirvVal::Invalid;
 }
 

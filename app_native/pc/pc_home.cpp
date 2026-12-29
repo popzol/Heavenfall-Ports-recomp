@@ -2,6 +2,7 @@
 // the JSON read by Heavenfall's strict reader (heavenfall/c/json.c), the mod made by its applier (heavenfall/jni/hf_core.c,
 // the Android app's), the releases by pc_release.cpp.
 #include "pc_home.h"
+#include "pc_save_io.h"
 
 #include <windows.h>
 #include <fcntl.h>
@@ -141,7 +142,7 @@ bool WriteAtomic(const std::string& path, const std::string& data) {
 // A copy checked by its size; the folders on the way made
 bool CopyFileChecked(const std::string& from, const std::string& to, std::string* error) {
     MakeDirs(Parent(to));
-    if (!CopyFileW(Wide(from).c_str(), Wide(to).c_str(), FALSE) || SizeOf(from) != SizeOf(to)) {
+    if (!save_io::Copy(P(from), P(to))) {
         *error = "could not copy " + from + " (error " + std::to_string(GetLastError()) + ")";
         return false;
     }
@@ -789,14 +790,23 @@ std::string ExtDir(const std::string& root, const std::string& t) {
     return Sdmc(root) + "/extdata/00000000/" + (std::string(t) == "00126100" ? "00001261" : "00001263");
 }
 // SaveFolder.copySaveInto: false when there is no save to copy
+bool CopySavePart(const std::string& src, const std::string& dst, bool directory, bool& any, std::string* error) {
+    std::error_code ec;
+    if (!fs::exists(P(src), ec)) {
+        if (!ec) return true;
+        *error = "could not inspect " + src;
+        return false;
+    }
+    any = true;
+    return directory ? CopyTree(src, dst, error) : CopyFileChecked(src, dst, error);
+}
 bool CopySaveInto(const std::string& root, const std::string& keep, std::string* error) {
     bool any = false;
     for (const char* t : kTitles) {
-        if (!IsDir(DataDir(root, t))) continue;
-        if (!CopyTree(DataDir(root, t), keep + "/" + t + "/data", error)) return false;
-        if (IsFile(MetaFile(root, t)) && !CopyFileChecked(MetaFile(root, t), keep + "/" + t + "/00000001.metadata", error)) return false;
-        if (IsDir(ExtDir(root, t)) && !CopyTree(ExtDir(root, t), keep + "/" + t + "/extdata", error)) return false;
-        any = true;
+        const auto title = keep + "/" + t;
+        if (!CopySavePart(DataDir(root, t), title + "/data", true, any, error) ||
+            !CopySavePart(MetaFile(root, t), title + "/00000001.metadata", false, any, error) ||
+            !CopySavePart(ExtDir(root, t), title + "/extdata", true, any, error)) return false;
     }
     return any;
 }
@@ -845,7 +855,7 @@ std::string backup_make(const std::string& dir, const std::string& save_root, co
     }
     const std::string partial = dir + "/.partial";
     DeleteTree(partial);  // (only this name: a cut copy of our own)
-    if (!MakeDirs(partial)) {
+    if (Exists(partial) || !MakeDirs(partial)) {
         *error = "no folder " + partial;
         return "";
     }
@@ -908,14 +918,15 @@ std::string RegionCopy(const std::string& root, const std::string& dir, int64_t 
     std::strftime(stamp, sizeof stamp, "%Y-%m-%d_%H-%M-%S", &local);
     const std::string partial = dir + "/.partial";
     DeleteTree(partial);  // (only this name: a cut copy of our own)
-    if (!MakeDirs(partial)) {
+    if (Exists(partial) || !MakeDirs(partial)) {
         *error = "could not make " + partial;
         return "";
     }
+    bool any = false;
     for (const char* region : {kUsa, kEur}) {
         const std::string t = region_save_title(region), data = Parent(DataDir(root, t)), ext = ExtDir(root, t);
-        if (IsDir(data) && !CopyTree(data, partial + "/title/00040000/" + t + "/data", error)) break;
-        if (IsDir(ext) && !CopyTree(ext, partial + "/extdata/00000000/" + region_extdata(region), error)) break;
+        if (!CopySavePart(data, partial + "/title/00040000/" + t + "/data", true, any, error) ||
+            !CopySavePart(ext, partial + "/extdata/00000000/" + region_extdata(region), true, any, error)) break;
     }
     std::string name = stamp;
     for (int n = 2; error->empty() && Exists(dir + "/" + name); n++) name = std::string(stamp) + "-" + std::to_string(n);
@@ -1031,10 +1042,7 @@ std::array<uint8_t, 16> FlagBytes(const char* magic, int word, int last) {
     return out;
 }
 bool PutBytes(const std::string& path, const std::array<uint8_t, 16>& data) {
-    std::FILE* f = _wfopen(Wide(path).c_str(), L"wb");
-    if (f == nullptr) return false;
-    bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size() && std::fflush(f) == 0 && _commit(_fileno(f)) == 0;
-    return std::fclose(f) == 0 && ok;
+    return save_io::Text(P(path), std::string(reinterpret_cast<const char*>(data.data()), data.size()));
 }
 }  // namespace
 

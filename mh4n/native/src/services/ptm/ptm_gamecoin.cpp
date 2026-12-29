@@ -115,11 +115,11 @@ void MakeGameCoinArchive(fs::ArchiveFactory& factory, const fs::Path& archive_pa
     const std::array<u8, sizeof(GameCoin)> bytes = DefaultBytes();
     std::size_t written = 0;
     // flush: the bytes are made durable when the write returns (D42).
-    file->Write(0, bytes.size(), true, false, bytes.data(), &written);
-    file->Close();
+    const Result result = file->Write(0, bytes.size(), true, false, bytes.data(), &written);
+    const bool closed = file->Close();
     // The names of the new file are made durable too (the archive's tree).
-    archive->Control(0, nullptr, 0, nullptr, 0);
-    if (written != bytes.size()) {
+    const Result committed = archive->Control(0, nullptr, 0, nullptr, 0);
+    if (result != kResultSuccess || !closed || committed != kResultSuccess || written != bytes.size()) {
         MH4N_LOG(Error, kLog, "gamecoin.dat was written for 0x{:X} of 0x{:X} bytes", written, bytes.size());
         return;
     }

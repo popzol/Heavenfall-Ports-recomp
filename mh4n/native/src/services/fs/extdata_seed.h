@@ -16,24 +16,28 @@ namespace mh4n::fs {
 
 inline constexpr const char* kExtDataSeedFolder = "hf_seed";
 
-// Copies the files of `<extdata>/hf_seed/` into `<extdata>/user/` (made if missing) unless they are there already, then
-// takes the seed folder away. Returns how many files were copied. Errors are not the game's: a file that cannot be
-// copied is left out, and the seed goes all the same.
+// Move each synced seed into place on the same filesystem. A failure leaves
+// unapplied flags for another attempt. Existing game files always win.
 inline int ApplyExtDataSeed(const std::filesystem::path& extdata) {
     namespace stdfs = std::filesystem;
     std::error_code ec;
     const stdfs::path seed = extdata / kExtDataSeedFolder;
-    if (!stdfs::is_directory(seed, ec)) return 0;
+    if (!stdfs::exists(seed, ec)) return ec ? -1 : 0;
     int copied = 0;
     stdfs::create_directories(extdata / "user", ec);
-    for (const stdfs::directory_entry& entry : stdfs::directory_iterator(seed, ec)) {
-        std::error_code each;
-        if (!entry.is_regular_file(each)) continue;
-        const stdfs::path to = extdata / "user" / entry.path().filename();
-        if (stdfs::exists(to, each)) continue;
-        if (stdfs::copy_file(entry.path(), to, stdfs::copy_options::none, each) && !each) copied++;
+    if (ec) return -1;
+    for (stdfs::directory_iterator it(seed, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_regular_file(ec)) return -1;
+        const stdfs::path to = extdata / "user" / it->path().filename();
+        if (stdfs::exists(to, ec)) {
+            stdfs::remove(it->path(), ec);
+        } else if (!ec) {
+            stdfs::rename(it->path(), to, ec);
+            ++copied;
+        }
+        if (ec) return -1;
     }
-    stdfs::remove_all(seed, ec);
+    if (ec || !stdfs::remove(seed, ec)) return -1;
     return copied;
 }
 
