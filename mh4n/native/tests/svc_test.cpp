@@ -1708,6 +1708,11 @@ TEST_CASE("FlushProcessDataCache and ControlProcessMemory PROTECT: what Heavenfa
         // 0x54: r0 process, r1 address, r2 size: success, nothing to flush
         CHECK(w.Svc(0x54, {0xFFFF8001, 0x08000000, 0x2000})[0] == kOk);
         CHECK(w.Svc(0x54, {0xDEAD, 0x08000000, 0x2000})[0] == kInvalidHandle);
+        for (u32 cache : {0x91u, 0x92u, 0x93u, 0x94u}) {
+            const Out out = w.Svc(cache, {0x08000000, 0x2000});
+            CHECK(out[0] == kOk);
+            CHECK(out[1] == 0x2000);
+        }
         // 0x70: r0 process, r1 addr0, r2 addr1, r3 size, r4 type (6 PROTECT), r5 permissions (5: R|X)
         CHECK(w.Svc(0x70, {0xFFFF8001, 0x08000000, 0, 0x1000, 6, 5})[0] == kOk);
         Out out = w.Svc(0x02, {0, 0, 0x08000000});
