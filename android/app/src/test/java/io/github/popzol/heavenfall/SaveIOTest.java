@@ -54,6 +54,45 @@ public class SaveIOTest {
         }
     }
 
+    @Test public void recoveryCanItselfBeInterruptedAfterEveryRename() throws IOException {
+        File root = tmp.getRoot(), first = file("data", 1), last = file("ext", 2);
+        File a = file("incoming/data", 3), b = file("incoming/ext", 4);
+        File prior = new File(root, ".mh4n-prior");
+        SaveIO.Transfer transfer = new SaveIO.Transfer(root);
+        transfer.add(a, first, new File(prior, "data"));
+        transfer.add(b, last, new File(prior, "ext"));
+        class Cut extends Error {}
+        try {
+            transfer.install(() -> { throw new Cut(); });
+            fail("missed cut");
+        } catch (Cut expected) {
+            assertTrue(new File(root, ".mh4n-txn").isFile());
+        }
+        try {
+            Records.setFolderSync(dir -> { throw new Cut(); });
+            for (int i = 0; i < 4; i++) {
+                try { SaveIO.recover(root); fail("missed recovery cut"); } catch (Cut expected) {}
+            }
+        } finally {
+            Records.setFolderSync(null);
+        }
+        SaveIO.recover(root);
+        assertArrayEquals(new byte[]{1}, Files.readAllBytes(first.toPath()));
+        assertArrayEquals(new byte[]{2}, Files.readAllBytes(last.toPath()));
+        assertFalse(new File(root, ".mh4n-txn").exists());
+    }
+
+    @Test public void detectsFailedDirectorySyncAndEqualLengthCorruption() throws IOException {
+        File dst = file("source", 1);
+        fails(() -> SaveIO.verify(new ByteArrayInputStream(new byte[]{2}), dst));
+        try {
+            Records.setFolderSync(dir -> { throw new IOException("sync"); });
+            fails(() -> SaveIO.write(dst, new byte[]{3}));
+        } finally {
+            Records.setFolderSync(null);
+        }
+    }
+
     @Test public void neverOverwriteRecoveryOrPublishAnUnreadableTree() throws IOException {
         File data = file("live/system", 1), old = file("old/system", 2);
         SaveIO.Transfer transfer = new SaveIO.Transfer();
