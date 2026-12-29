@@ -194,13 +194,6 @@ inline bool TurnsPortCamera(Source source, bool hook_active, bool setting_cstick
 inline bool StickToGameNow(bool game_menu, bool l_held, int wheel_enabled) {
     return game_menu || (l_held && wheel_enabled != 0);
 }
-// The last frame's answer (android_main.cpp sets it as it sends the game its input; the controls and the touch read it)
-inline std::atomic<bool>& StickToGameFlag() {
-    static std::atomic<bool> now{false};
-    return now;
-}
-inline void SetStickToGame(bool now) { StickToGameFlag().store(now, std::memory_order_relaxed); }
-inline bool StickToGame() { return StickToGameFlag().load(std::memory_order_relaxed); }
 
 // B187: the game reads the C-stick only through its extra pad (the Circle Pad Pro, which a New 3DS's C-stick also uses), which
 // it starts only while its Circle Pad Pro option (off by default) is on: the answer of sGameControl's button-layout read

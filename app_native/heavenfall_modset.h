@@ -767,6 +767,13 @@ inline int wheel_place(const Rows& r, const std::string& id, const uint8_t* zone
     return -1;
 }
 
+template <typename On>
+inline int wheel_enabled(const Rows& rows, const uint8_t* zone, bool available, On on) {
+    if (!available) return 0;
+    // A partial description is unknown (-1), just like absent rows. Keep L usable.
+    return wheel_place(rows, "enabled", zone, on);
+}
+
 // ---------------------------------------------------------------- the files
 inline bool read_bytes(const std::string& path, std::vector<uint8_t>* out, size_t most) {
     std::FILE* f = std::fopen(path.c_str(), "rb");

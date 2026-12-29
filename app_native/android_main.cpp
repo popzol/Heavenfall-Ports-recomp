@@ -1300,7 +1300,8 @@ int main(int argc, char* argv[]) {
     // the controllers', the keyboard's and the touch controls' state, to the game when it changed
     auto send_input = [&] {
         const UiInput ui = ui_take_input();
-        const ControlsInput pad = controls_input(shown_game_frame);
+        const bool game_menu = Port::Hooks::CurrentGameState().menu == 1;
+        const ControlsInput pad = controls_input(shown_game_frame, ui.buttons, game_menu);
         mh4n::InputState in;
         in.buttons = pad.buttons | ui.buttons;
         const bool ui_circle = ui.circle_x != 0 || ui.circle_y != 0, ui_cstick = ui.cstick_x != 0 || ui.cstick_y != 0;
@@ -1312,7 +1313,7 @@ int main(int argc, char* argv[]) {
         in.zr = pad.zr || ui.zr;
         // (the port's target and skip buttons see ZL and ZR even with the game's Circle Pad Pro option off)
         Port::Hooks::SetHostTriggers(in.zl, in.zr);
-        hf_pad_to_game(in);  // heavenfall (B187, B907)
+        hf_pad_to_game(in, game_menu);  // heavenfall (B187, B907)
         const float yaw = ui.cam_yaw + pad.cam_yaw, pitch = ui.cam_pitch + pad.cam_pitch;
         if (yaw != 0 || pitch != 0) {
             Port::Hooks::AddCameraTurn(yaw, pitch);

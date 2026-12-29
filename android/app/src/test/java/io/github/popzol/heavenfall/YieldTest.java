@@ -241,17 +241,21 @@ public class YieldTest {
         // Catches B187 (the Radial Menu could not be aimed: the stick turned the port's camera, never the game's C-stick) and
         // its reverse (a player's report on 1.1.1: with every source the C-stick, the port's snappier turn was gone). Every
         // source that feeds the port's camera turn asks Port::Yield::TurnsPortCamera with the player's Camera choice and
-        // whether the stick reaches the game now (L held, a menu), which heavenfall_pad.h sets as each program sends the input.
+        // whether the stick reaches the game now (L held, a menu), using the current buttons before consuming motion.
         String controls = read("app_native/controls.cpp"), touch = read("app_native/touch.cpp"),
                 pad = read("app_native/heavenfall_pad.h"), live = read("app_native/heavenfall_modset_live.cpp");
         assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Stick, hook, g_set.cstick, Port::Yield::On(), to_game)"));
         assertTrue(controls.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, hook, g_set.cstick, Port::Yield::On(), to_game)"));
         assertTrue(touch.contains("Port::Yield::TurnsPortCamera(Port::Yield::Source::Drag, Port::Hooks::CameraTurnActive(), controls_camera_cstick(),\n"
-                + "                                         Port::Yield::On(), Port::Yield::StickToGame())"));
-        assertTrue(pad.contains(
-                "Port::Yield::SetStickToGame(Port::Yield::StickToGameNow(game_menu, (in.buttons & mh4n::kPadL) != 0, hfms::live_wheel_enabled()));"));
+                + "                                         Port::Yield::On(), to_game)"));
+        assertTrue(touch.contains("StickToGameNow(g_game.menu == 1, ((b | s.held | controls_buttons()) & BTN_L) != 0,"));
+        // The current L must decide before mouse_camera consumes its one-shot delta.
+        int route = controls.indexOf("StickToGameNow(game_menu, ((out.buttons | ui_buttons) & mh4n::kPadL) != 0,");
+        assertTrue(route > controls.indexOf("item_wheel_input(key || padb"));
+        assertTrue(controls.indexOf("mouse_camera(turn_drag, dt, out)") > route);
+        assertFalse(pad.contains("SetStickToGame"));
         assertTrue(live.contains("int live_wheel_enabled() {"));
-        assertTrue(live.contains("wheel_place(g_rows, \"enabled\", live.zone.data(),"));
+        assertTrue(live.contains("wheel_on = wheel_enabled(g_rows, live.zone.data(), live.character && box[kMailboxWheelAt] == 1, switch_on);"));
         // no other place adds to the port's camera turn
         assertEquals(1, count(controls, "out.cam_yaw = "));
         assertEquals(1, count(touch, "out.cam_yaw += "));
@@ -281,12 +285,14 @@ public class YieldTest {
         // programs give the pad to it, once, right after the port's own buttons have seen ZL and ZR
         for (String program : new String[] {"app_native/android_main.cpp", "app_native/pc/pc_main.cpp"}) {
             String main = read(program);
-            assertTrue(program, Pattern.compile("Port::Hooks::SetHostTriggers\\(in\\.zl, in\\.zr\\);\\s*hf_pad_to_game\\(in\\);")
+            assertTrue(program, Pattern.compile("Port::Hooks::SetHostTriggers\\(in\\.zl, in\\.zr\\);\\s*hf_pad_to_game\\(in, game_menu\\);")
                     .matcher(main).find());
             assertEquals(program, 1, count(main, "hf_pad_to_game("));
+            int menu = main.indexOf("const bool game_menu = Port::Hooks::CurrentGameState().menu == 1;");
+            assertTrue(program, menu > 0 && main.indexOf(", ui.buttons, game_menu);") > menu);
         }
         String pad = read("app_native/heavenfall_pad.h");
-        int menu = pad.indexOf("const bool game_menu = Port::Hooks::CurrentGameState().menu == 1;");
+        int menu = pad.indexOf("hf_pad_to_game(mh4n::InputState& in, bool game_menu)");
         int mask = pad.indexOf(
                 "in.zl = Port::Yield::TriggerToGame(Port::Yield::Trigger::ZL, in.zl, Port::Hooks::ExtraPadForced(), game_menu);");
         // (ZL reaches the game in its menus: Layered Gear's owned plate; yield_test.cpp checks the rule)

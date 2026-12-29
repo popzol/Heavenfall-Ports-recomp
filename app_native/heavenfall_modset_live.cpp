@@ -161,12 +161,11 @@ void Frame(mh4n::u32, mh4n::u64) {
     live.running = true;
     live.character = box[5] == 1;
     std::memcpy(live.zone.data(), box.data() + kMailboxZoneAt, kZone);
-    int wheel_on = 0;
+    int wheel_on;
     {
         std::lock_guard lock(g_mutex);
         g_live = live;
-        if (live.character && box[kMailboxWheelAt] == 1)
-            wheel_on = wheel_place(g_rows, "enabled", live.zone.data(), switch_on) == 1 ? 1 : 0;
+        wheel_on = wheel_enabled(g_rows, live.zone.data(), live.character && box[kMailboxWheelAt] == 1, switch_on);
     }
     g_wheel_enabled.store(wheel_on, std::memory_order_relaxed);
     // hfmodset: the character's choices once they play (a town or a quest; not the title or the creation), a zone not

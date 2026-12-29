@@ -69,7 +69,7 @@ void controls_init(const std::string& data_dir, std::function<void(bool down, in
 bool controls_event(const SDL_Event& e);
 // Each turn of the loop. `game_frame`: the game's frame counter (the test script's clock). Nothing while the settings
 // are open, and a button held as they close is not the game's until it is let go.
-ControlsInput controls_input(std::uint32_t game_frame);
+ControlsInput controls_input(std::uint32_t game_frame, std::uint32_t ui_buttons, bool game_menu);
 // A controller in the player's hands is connected (the touch controls hide): not a phone's own keys, a keyboard, a
 // virtual device or a keypad, unless the player mapped it.
 bool controls_real_pad();
