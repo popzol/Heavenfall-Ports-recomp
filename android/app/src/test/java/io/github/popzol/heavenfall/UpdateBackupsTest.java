@@ -57,6 +57,14 @@ public class UpdateBackupsTest {
         return new UpdateBackups(updates, source);
     }
 
+    @Test public void aMetadataOnlyCopyNeverRetiresAHunter() throws IOException {
+        File first = backups().make("v1", "1", 1000);
+        File hunter = new File(first, "00126300/data/user1");
+        Files.write(hunter.toPath(), new byte[]{1});
+        backups().make("v2", "1", 2000);
+        assertTrue(hunter.exists());
+    }
+
     private String[] folders() {
         File[] kids = updates.listFiles(File::isDirectory);
         String[] names = kids == null ? new String[0] : Arrays.stream(kids).map(File::getName).toArray(String[]::new);

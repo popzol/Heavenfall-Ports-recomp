@@ -84,43 +84,20 @@ public final class RegionSave {
     /** Applies the rule for a game that changed from {@code oldRegion} to {@code newRegion}. */
     public Result move(String oldRegion, String newRegion) throws IOException {
         if (!Regions.isKnown(oldRegion) || !Regions.isKnown(newRegion)) throw new IllegalArgumentException("region");
+        SaveIO.recover(root);
+        SaveIO.recover(new File(root, "sdmc"));
         if (oldRegion.equals(newRegion) || !hasHunters(oldRegion)) return new Result(Outcome.NOTHING, oldRegion, newRegion, null);
         if (hasHunters(newRegion)) return new Result(Outcome.EACH_KEEPS_OWN, oldRegion, newRegion, null);
         File copy = backUp();
-        // whole folders renamed, each only while the old game still has it (what a run cut short already took stays in the
-        // new place); the extdata first and the save's folder last, so that until the last step the old game keeps its
-        // hunters and the next run finishes the move; what is in the new places is set aside (the copy has it) and goes
-        // only at the end; a step that fails puts back every one before it (Heavenfall's docs/bugs.md B509; the PC
-        // program's save_move_for_region)
-        java.util.List<File[]> aside = new java.util.ArrayList<>(), moved = new java.util.ArrayList<>();
-        try {
-            relocate(extdata(oldRegion), extdata(newRegion), aside, moved);
-            relocate(meta(oldRegion), meta(newRegion), aside, moved);
-            relocate(data(oldRegion), data(newRegion), aside, moved);
-        } catch (IOException e) {
-            boolean back = true;
-            for (int i = moved.size() - 1; i >= 0; i--) back &= moved.get(i)[1].renameTo(moved.get(i)[0]);
-            for (int i = aside.size() - 1; i >= 0; i--) back &= aside.get(i)[1].renameTo(aside.get(i)[0]);
-            throw new IOException("the save was not moved (" + e.getMessage() + "): "
-                    + (back ? "everything put back" : "NOT everything could be put back") + ", the copy in " + copy, e);
-        }
-        for (File[] a : aside) UpdateBackups.deleteTree(a[1]);
+        SaveIO.Transfer transfer = new SaveIO.Transfer(root);
+        File prior = new File(root, ".mh4n-prior");
+        transfer.add(SaveIO.present(extdata(oldRegion)) ? extdata(oldRegion) : null,
+                extdata(newRegion), new File(prior, "extdata"));
+        transfer.add(SaveIO.present(meta(oldRegion)) ? meta(oldRegion) : null,
+                meta(newRegion), new File(prior, "meta"));
+        transfer.add(data(oldRegion), data(newRegion), new File(prior, "data"));
+        transfer.install(() -> {});
         return new Result(Outcome.MOVED, oldRegion, newRegion, copy);
-    }
-
-    /** {@code from} renamed to {@code to} when {@code from} is there, what {@code to} held set aside first. */
-    private static void relocate(File from, File to, java.util.List<File[]> aside, java.util.List<File[]> moved) throws IOException {
-        if (!from.exists()) return;
-        if (to.exists()) {
-            File away = new File(to.getParentFile(), to.getName() + ".region-replaced");
-            for (int n = 2; away.exists(); n++) away = new File(to.getParentFile(), to.getName() + ".region-replaced-" + n);
-            if (!to.renameTo(away)) throw new IOException("couldn't set aside " + to);
-            aside.add(new File[] {to, away});
-        }
-        File parent = to.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("no folder " + parent);
-        if (!from.renameTo(to)) throw new IOException("couldn't move " + from);
-        moved.add(new File[] {from, to});
     }
 
     /**
@@ -200,7 +177,11 @@ public final class RegionSave {
             copyTree(extdata(region), new File(partial, relative(extdata(region))));
         }
         if (!partial.isDirectory() && !partial.mkdirs()) throw new IOException("no folder " + partial);
-        if (!partial.renameTo(made)) throw new IOException("couldn't name " + made);
+        for (String region : new String[]{Regions.USA, Regions.EUR}) {
+            for (File src : new File[]{new File(titleDir(region), "data"), extdata(region)})
+                SaveIO.same(src, new File(partial, relative(src)));
+        }
+        SaveIO.move(partial, made);
         return made;
     }
 
