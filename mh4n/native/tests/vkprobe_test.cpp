@@ -23,6 +23,7 @@
 #include "vkprobe/report.h"
 #include "vkprobe/rhi_report.h"
 #include "vkprobe/tool.h"
+#include "support/scoped_env.h"
 
 using namespace mh4n::vkprobe;
 
@@ -661,35 +662,7 @@ namespace {
 namespace rhi = mh4n::gpu::rhi;
 
 // Sets an environment variable for one scope (null: unset) and restores the old value.
-class ScopedEnv {
-public:
-    ScopedEnv(const char* name, const char* value) : name_(name) {
-        if (const char* old = std::getenv(name)) {
-            had_ = true;
-            old_ = old;
-        }
-        Set(value);
-    }
-    ~ScopedEnv() { Set(had_ ? old_.c_str() : nullptr); }
-    ScopedEnv(const ScopedEnv&) = delete;
-    ScopedEnv& operator=(const ScopedEnv&) = delete;
-
-private:
-    void Set(const char* value) {
-#if defined(_WIN32)
-        _putenv_s(name_.c_str(), value != nullptr ? value : "");
-#else
-        if (value != nullptr) {
-            setenv(name_.c_str(), value, 1);
-        } else {
-            unsetenv(name_.c_str());
-        }
-#endif
-    }
-    std::string name_;
-    std::string old_;
-    bool had_ = false;
-};
+using mh4n::test::ScopedEnv;
 
 bool VulkanRequired() {
     const char* value = std::getenv("MH4N_REQUIRE_VULKAN");
@@ -750,8 +723,8 @@ std::string G(float v) {
 std::vector<std::pair<std::string, std::string>> ExpectedFields(const rhi::Capabilities& caps) {
     const auto& [d24s8, interlock, index_uint8, custom_border_color, triangle_fans, logic_op, dynamic_rendering,
                  pipeline_library, eds3_blend, bc7, timeline, present_wait, direct_upload, geometry_shader,
-                 stride_alignment, apple, primitive_restart_always_on, portability_subset, driver_id, driver_name,
-                 device_name, api_version, timestamp_period, max_texel_buffer_elements,
+                 clip_distance, stride_alignment, apple, primitive_restart_always_on, portability_subset, driver_id, driver_name,
+                 device_name, api_version, driver_version, driver_info, timestamp_period, max_texel_buffer_elements,
                  uniform_buffer_offset_alignment, storage_buffer_offset_alignment, max_uniform_buffer_range,
                  max_storage_buffer_range, vendor_id, device_index, masked] = caps;
     const std::string masked_text = masked.ToString();
@@ -770,6 +743,7 @@ std::vector<std::pair<std::string, std::string>> ExpectedFields(const rhi::Capab
         {"present_wait", B(present_wait)},
         {"direct_upload", B(direct_upload)},
         {"geometry_shader", B(geometry_shader)},
+        {"clip_distance", B(clip_distance)},
         {"stride_alignment", std::to_string(stride_alignment)},
         {"apple", B(apple)},
         {"primitive_restart_always_on", B(primitive_restart_always_on)},
@@ -778,6 +752,8 @@ std::vector<std::pair<std::string, std::string>> ExpectedFields(const rhi::Capab
         {"driver_name", driver_name},
         {"device_name", device_name},
         {"api_version", std::to_string(api_version)},
+        {"driver_version", std::to_string(driver_version)},
+        {"driver_info", driver_info},
         {"timestamp_period", G(timestamp_period)},
         {"max_texel_buffer_elements", std::to_string(max_texel_buffer_elements)},
         {"uniform_buffer_offset_alignment", std::to_string(uniform_buffer_offset_alignment)},
@@ -810,6 +786,7 @@ TEST_CASE("--rhi: the field list is every Capabilities field, in order, and prin
         *bits_a[i] = ((kPattern >> i) & 1u) != 0;
         *bits_b[i] = !*bits_a[i];
     }
+    a.clip_distance = true;
     a.stride_alignment = 4;
     a.apple = true;
     a.primitive_restart_always_on = false;
@@ -818,6 +795,8 @@ TEST_CASE("--rhi: the field list is every Capabilities field, in order, and prin
     a.driver_name = "synthetic driver";
     a.device_name = "Synthetic RHI";
     a.api_version = 4206808;
+    a.driver_version = 77;
+    a.driver_info = "build 77";
     a.timestamp_period = 2.5f;
     a.max_texel_buffer_elements = 134217;
     a.uniform_buffer_offset_alignment = 64;
@@ -836,6 +815,8 @@ TEST_CASE("--rhi: the field list is every Capabilities field, in order, and prin
     b.driver_name = "other driver";
     b.device_name = "Other RHI";
     b.api_version = 4194304;
+    b.driver_version = 78;
+    b.driver_info = "build 78";
     b.timestamp_period = 0.125f;
     b.max_texel_buffer_elements = 16384;
     b.uniform_buffer_offset_alignment = 256;
@@ -889,7 +870,7 @@ TEST_CASE("--rhi: the report prints every Capabilities field, each equal to Caps
     }
     // every field of Capabilities, checked against the structure itself (not against RhiFields)
     const auto expected = ExpectedFields(caps);
-    REQUIRE(expected.size() == rhi::kCapCount + 17);
+    REQUIRE(expected.size() == rhi::kCapCount + 20);
     for (const auto& [name, value] : expected) {
         const auto it = lines.find(name);
         REQUIRE_MESSAGE(it != lines.end(), "no line for " << name);

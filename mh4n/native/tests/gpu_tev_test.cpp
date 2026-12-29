@@ -94,6 +94,7 @@
 #include "mh4n/gpu.h"
 #include "mh4n/options.h"
 #include "mh4n/registry.h"
+#include "support/scoped_env.h"
 #include "support/vulkan_device.h"
 
 using namespace mh4n;
@@ -2072,6 +2073,7 @@ TEST_CASE("native/the_gpu_made_on_one_thread_creates_its_images_on_the_thread_th
 
 TEST_CASE("native/the_frame_counters_and_the_gpu_time_are_reported_per_frame_and_reset") {
     if (!test::RequireBackend()) return;
+    const mh4n::test::ScopedEnv keys("MH4N_READY_KEYS_CHECK", "1");  // it reports the ready_key counters
     Sim sim;
     CmdList l;
     FramebufferRegisters(l);
