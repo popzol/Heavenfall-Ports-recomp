@@ -126,6 +126,7 @@ InputState LiveInput::Sample(u64 tick) {
     if (runtime_ != nullptr) {
         runtime_->PollFrame();
     }
+    InputState state;
     {  // (a touch's press frame, and a release held until the game has seen the press for TouchHoldFrames frames)
         std::lock_guard lock(mutex_);
         if (pending_.touch_down && !press_stamped_) press_stamped_ = true, press_frame_ = frame_;
@@ -135,8 +136,9 @@ InputState LiveInput::Sample(u64 tick) {
             pending_.touch_x = 0;
             pending_.touch_y = 0;
         }
+        // A new press between stamping and sampling must wait for the next sample.
+        state = (latch_ == Latch::Frame && frame_seen_) ? latched_ : pending_;
     }
-    const InputState state = (latch_ == Latch::Frame && frame_seen_) ? latched_ : Snapshot();
     if (!(state == sampled_)) {
         sampled_ = state;
         pacing::Mark(pacing::kInputSample, state.buttons);

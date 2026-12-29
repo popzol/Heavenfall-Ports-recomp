@@ -150,6 +150,8 @@ bool SyncFor(bool asked) {
 // again within kForgetAfter (an area left behind) is dropped before it is decoded, and pixels not taken within it are let
 // go (Tick): each is asked for again if its texture is drawn again. The cap is by the device's memory (ReadyCapBytes).
 struct HdTextures::Loader {
+    static constexpr std::size_t kWorkers = 2;
+    static constexpr u32 kRetryFrames = 120;
     const u64 kReadyCap = ReadyCapBytes();
     static constexpr std::chrono::seconds kForgetAfter{4};
     using Clock = std::chrono::steady_clock;
@@ -183,8 +185,10 @@ struct HdTextures::Loader {
     u64 ready_peak = 0;  // the most pixels that waited at once
     double decode_ms = 0.0;
 
-    Loader() {
-        for (int i = 0; i < 2; ++i) {
+    // The owner must already be able to join the first worker if starting the second one fails.
+    void Start() {
+        threads.reserve(kWorkers);
+        for (std::size_t i = threads.size(); i < kWorkers; ++i) {
             threads.emplace_back([this] {
                 SetHostThreadName("mh4n-hdtex");
 #if defined(_WIN32)
@@ -251,10 +255,13 @@ struct HdTextures::Loader {
 
 HdTextures::HdTextures() = default;
 HdTextures::~HdTextures() {
-    if (replaced_ > 0) {
+    if (!replaced_) return;
+    try {
         MH4N_LOG(Info, kLog, "HD textures: {} drawn from the packs in this run{}{}", replaced_, LoaderStats(),
                  ktx2_bc7_ + ktx2_rgba8_ ? fmt::format("; KTX2 files: {} as BC7, {} as RGBA8", ktx2_bc7_, ktx2_rgba8_)
                                          : std::string());
+    } catch (const std::bad_alloc&) {
+        // The optional summary must not prevent the workers from shutting down.
     }
 }
 
@@ -293,8 +300,21 @@ bool HdTextures::Sized(File& f, u32 game_width, u32 game_height) {
 }
 
 HdTextures::Take HdTextures::TakePixels(const Replacement& r, std::vector<u8>& rgba, bool may_take) {
-    if (sync_) return !may_take ? Take::Pending : Pixels(r, rgba) ? Take::Ready : Take::Failed;
-    if (!loader_) loader_ = std::make_unique<Loader>();
+    // Retry on demand after a transient shortage, at most once per 120 frames.
+    if (!sync_ && !worker_retry_frames_ && (!loader_ || loader_->threads.size() < Loader::kWorkers)) {
+        try {
+            if (!loader_) loader_ = std::make_unique<Loader>();
+            loader_->Start();
+        } catch (const std::bad_alloc&) {
+            worker_retry_frames_ = Loader::kRetryFrames;
+        } catch (const std::system_error&) {
+            worker_retry_frames_ = Loader::kRetryFrames;
+        }
+    }
+    if (!sync_ && !loader_) return Take::Pending;
+    // Keep a single worker if that is all the host permits. Without any workers, the
+    // renderer can still read the file once it has room in this picture's upload budget.
+    if (sync_ || loader_->threads.empty()) return !may_take ? Take::Pending : Pixels(r, rgba) ? Take::Ready : Take::Failed;
     Loader& l = *loader_;
     std::lock_guard lock(l.mutex);
     if (const auto it = l.ready.find(r.file); it != l.ready.end()) {
@@ -314,14 +334,21 @@ HdTextures::Take HdTextures::TakePixels(const Replacement& r, std::vector<u8>& r
         return Take::Ready;
     }
     const auto now = Loader::Clock::now();
-    const auto [w, asked] = l.wanted.try_emplace(r.file, now);
-    w->second = now;
-    if (asked) {
+    if (const auto w = l.wanted.find(r.file); w != l.wanted.end()) {
+        w->second = now;
+        return Take::Pending;
+    }
+    try {
+        l.wanted.emplace(r.file, now);
         const File& f = files_[r.file];
         l.queue.push_back(Loader::Job{r.file, f.path, f.flip, f.half, f.ktx2, f.format, f.file_width, f.file_height,
                                       f.recut ? &*recut_ : nullptr});
-        l.cv.notify_one();
+    } catch (const std::bad_alloc&) {
+        // A later draw must be able to ask again if the queue or the path copy needed more memory.
+        l.wanted.erase(r.file);
+        return Take::Pending;
     }
+    l.cv.notify_one();
     return Take::Pending;
 }
 
@@ -340,9 +367,11 @@ std::string HdTextures::LoaderStats() const {
 }
 
 void HdTextures::Tick() {
+    if (worker_retry_frames_) --worker_retry_frames_;
     if (!loader_) return;
     Loader& l = *loader_;
     std::lock_guard lock(l.mutex);
+    if (l.ready.empty()) return;
     const auto now = Loader::Clock::now();
     bool freed = false;
     for (auto it = l.ready.begin(); it != l.ready.end();) {
@@ -377,24 +406,29 @@ void HdTextures::Load(const std::string& root, bool sync, bool bc7) {
         return;
     }
     std::error_code ec;
-    if (root.empty() || !fs::is_directory(utf8::PathFromUtf8(root), ec)) {
+    const auto root_path = utf8::PathFromUtf8(root);
+    if (root.empty() || !fs::is_directory(root_path, ec)) {
         if (!root.empty()) MH4N_LOG(Info, kLog, "no texture packs ({} is not a folder)", root);
         return;
     }
     // each folder under the root is a pack (Azahar's load/textures/<title id>/, or the pack's own folder), and the root
     // itself when it holds texture files or a pack.json
     std::vector<fs::path> dirs;
-    for (const auto& e : fs::directory_iterator(utf8::PathFromUtf8(root), fs::directory_options::skip_permission_denied, ec)) {
-        std::error_code de;
-        if (e.is_directory(de)) dirs.push_back(e.path());
+    if (fs::exists(root_path / "pack.json", ec)) {
+        dirs.push_back(root_path);
+    } else {
+        for (const auto& e : fs::directory_iterator(root_path, fs::directory_options::skip_permission_denied, ec)) {
+            std::error_code de;
+            if (e.is_directory(de)) {
+                dirs.push_back(e.path());
+            } else if (e.is_regular_file(de) && utf8::PathToUtf8(e.path().filename()).rfind("tex1_", 0) == 0) {
+                // ScanPack will visit all subdirectories as part of this pack.
+                dirs.assign(1, root_path);
+                break;
+            }
+        }
+        std::sort(dirs.begin(), dirs.end());
     }
-    std::sort(dirs.begin(), dirs.end());
-    bool root_pack = fs::exists(utf8::PathFromUtf8(root) / "pack.json", ec);
-    for (const auto& e : fs::directory_iterator(utf8::PathFromUtf8(root), fs::directory_options::skip_permission_denied, ec)) {
-        std::error_code de;
-        root_pack |= e.is_regular_file(de) && utf8::PathToUtf8(e.path().filename()).rfind("tex1_", 0) == 0;
-    }
-    if (root_pack) dirs.assign(1, utf8::PathFromUtf8(root));
     u64 total_files = 0;
     const auto t0 = std::chrono::steady_clock::now();
     for (const fs::path& dir : dirs) {
@@ -490,23 +524,23 @@ const HdTextures::Replacement* HdTextures::Find(u64 content, const u8* data, std
                                                 texture::Format format) {
     if (by_hash_[0].empty() && by_hash_[1].empty()) return nullptr;
     const u64 key = AnswerKey(content, width, height, format);
-    if (auto it = answers_.find(key); it != answers_.end()) {
-        return it->second.found && !files_[it->second.r.file].refused ? &it->second.r : nullptr;
-    }
-    Answer& a = answers_[key];
+    auto [answer, inserted] = answers_.try_emplace(key);
+    Answer& a = answer->second;
+    if (!inserted) return a.found && !files_[a.r.file].refused ? &a.r : nullptr;
     ++lookups_;
-    const std::optional<texture::CustomHashes> h = texture::ComputeCustomHashes(data, size, width, height, format);
-    if (!h) return nullptr;
-    const u64 hashes[2] = {h->old_hash, h->new_hash};
+    // Old names have priority when both packs match. Only decode for a pack that uses them.
     for (int mode = 0; mode < 2 && !a.found; ++mode) {
-        if (auto it = by_hash_[mode].find(hashes[mode]); it != by_hash_[mode].end()) {
+        if (by_hash_[mode].empty()) continue;
+        const auto hash = texture::ComputeCustomHash(data, size, width, height, format, mode == 1);
+        if (!hash) return nullptr;
+        if (auto it = by_hash_[mode].find(*hash); it != by_hash_[mode].end()) {
             File& f = files_[it->second];
             if (!Sized(f, width, height)) break;  // (its header unreadable: the game's own texture)
             a.found = true;
             a.r = Replacement{it->second, f.width, f.height, f.format};
             if (++replaced_ <= 30 || replaced_ % 100 == 0) {
                 MH4N_LOG(Info, kLog, "{} {}x{} format {} drawn from {} ({}x{}{}, {:.1f} MB; {} textures from packs so far)",
-                         texture::CustomTextureStem(width, height, hashes[mode], format), width, height,
+                         texture::CustomTextureStem(width, height, *hash, format), width, height,
                          static_cast<u32>(format), f.path, f.width, f.height, f.format == HdFormat::Bc7 ? " BC7" : "",
                          HdBytes(f.format, f.width, f.height) / 1048576.0, replaced_);
             }
@@ -553,10 +587,11 @@ void HdTextures::Dump(u64 content, const u8* data, std::size_t size, u32 width, 
     const u64 key = AnswerKey(content, width, height, format);
     if (dumped_.count(key) != 0) return;
     dumped_[key] = true;
-    const std::optional<texture::CustomHashes> h = texture::ComputeCustomHashes(data, size, width, height, format);
-    if (!h || rgba.size() != static_cast<std::size_t>(width) * height * 4) return;
+    if (rgba.size() != static_cast<std::size_t>(width) * height * 4) return;
+    const auto hash = texture::ComputeCustomHash(data, size, width, height, format, false);
+    if (!hash) return;
     const std::string path =
-        utf8::PathToUtf8(utf8::PathFromUtf8(dump_dir_) / (texture::CustomTextureStem(width, height, h->old_hash, format) + ".png"));
+        utf8::PathToUtf8(utf8::PathFromUtf8(dump_dir_) / (texture::CustomTextureStem(width, height, *hash, format) + ".png"));
     if (lodepng::encode(path, rgba, width, height) != 0) {
         MH4N_LOG(Warning, kLog, "MH4N_HD_DUMP: {} not written", path);
     }

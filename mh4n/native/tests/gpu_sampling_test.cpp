@@ -1315,7 +1315,17 @@ TEST_CASE("sampling/sampler_objects_are_made_on_first_use_and_cached_by_value") 
     // another filter is another sampler
     sampling::SamplerParams c = a;
     c.min_filter = 1;
-    CHECK(cache.Get(c)->get() != first->get());
+    auto other_filter = cache.Get(c);
+    REQUIRE(other_filter.ok());
+    CHECK(other_filter->get() != first->get());
+    const u64 hits_before = cache.hits();
+    for (bool alternate : {false, false, true, true, false}) {
+        const auto raw = cache.GetRaw(alternate ? c : a);
+        REQUIRE(raw.ok());
+        CHECK(*raw == (alternate ? other_filter->get() : first->get()));
+    }
+    CHECK(cache.hits() == hits_before + 5);
+    CHECK(cache.creates() == 2);
     // the border colour of a ClampToBorder axis is part of the value where the device takes one
     sampling::SamplerParams d = a, e = a;
     d.wrap_s = e.wrap_s = sampling::kClampToBorder;
@@ -1707,6 +1717,22 @@ TEST_CASE("native/a_unit_with_levels_reads_the_level_after_level_0_in_memory") {
         CHECK_MESSAGE(Uniform(sim.ColorBuffer(), {want[0], want[1], want[2], want[3]}, &why), (mipmaps ? "on: " : "off: ") << why);
         CHECK(sim.Counter("texture_levels_missing") == (mipmaps ? 0 : 1));
         CHECK(sim.Counter("texture_uploads") == (mipmaps ? 2 : 1));  // (level 0, and level 1 with mipmaps)
+        if (!mipmaps) continue;
+
+        // Change just the retained level while the next draw requests only the base.
+        // The level must already be current when the sampler starts using it again.
+        std::vector<u8> changed(kLevel1, 0xFF);
+        for (u32 i = 0; i < kLevel1; i += 4) changed[i + 3] = 0x48;
+        sim.Write(kTextureBase + kLevel0, changed);
+        sim.gpu->FlushRegion(0x14000000u + (kTextureBase - kFcram) + kLevel0, kLevel1);
+        CmdList base;
+        base.Write(0x84, 0).Write(0x22E, 0);
+        sim.Submit(base);
+        CHECK_MESSAGE(Uniform(sim.ColorBuffer(), {level0[0], level0[1], level0[2], level0[3]}, &why), why);
+        CHECK(sim.Counter("texture_uploads") == 3);
+        sim.Submit(list);
+        CHECK_MESSAGE(Uniform(sim.ColorBuffer(), {0x48, 0xFF, 0xFF, 0xFF}, &why), why);
+        CHECK(sim.Counter("texture_uploads") == 3);
     }
     native::SetMipmaps(true);
 }

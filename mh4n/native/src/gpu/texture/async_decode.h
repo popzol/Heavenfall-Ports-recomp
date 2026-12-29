@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -28,25 +29,34 @@ public:
     ~AsyncDecoder();
     AsyncDecoder(const AsyncDecoder&) = delete;
     AsyncDecoder& operator=(const AsyncDecoder&) = delete;
+    // Null when host resources are unavailable. The renderer can still decode synchronously.
+    static std::unique_ptr<AsyncDecoder> TryCreate();
 
-    // Decodes a copy of `bytes` (the texture's encoded memory) for `key`; false when one is under way for it already.
+    // Decodes a copy of exactly EncodedBytes for `key`. False for invalid input, a duplicate request
+    // or insufficient resources. A rejected request creates no pending work.
     bool Start(const CacheKey& key, const u8* bytes, std::size_t size);
-    // A decode started for `key` and not taken yet (finished or not).
-    bool Pending(const CacheKey& key);
-    // The finished decode of `key`, taken out; nothing while it runs or when none was started.
-    std::optional<Result> Take(const CacheKey& key);
+    // Consume a finished result or report whether the request is still in flight, under one lock.
+    std::optional<Result> Take(const CacheKey& key, bool& pending);
+    // Drop finished requests that the renderer already resolved. For the rest, keep
+    // the key but release unclaimed pixels after two sweeps so rare draws can finish.
+    void Sweep(const TextureCache& cache);
 
 private:
     struct Job {
         CacheKey key;
         std::vector<u8> bytes;
     };
+    struct Request {
+        std::optional<Result> result;
+        bool unclaimed = false; // finished at the previous sweep and not requested since
+    };
     void Run();
 
     std::mutex mutex_;
     std::condition_variable work_;
     std::deque<Job> queue_;
-    std::map<CacheKey, std::optional<Result>> jobs_;  // started; the result once done
+    std::map<CacheKey, Request> jobs_;
+    std::size_t reserved_bytes_ = 0; // encoded copies plus RGBA space, including results awaiting Take
     bool stop_ = false;
     std::vector<std::thread> threads_;
 };

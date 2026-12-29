@@ -2185,16 +2185,22 @@ int main(int argc, char* argv[]) {
         // it is presented first, the touch screen and the menus over it as over the game's; the game's is presented next
         {
             static float refresh = 0;
+            static std::string display_rate;
             static unsigned read_at = ~0u;
-            if (read_at != app_settings_version() || refresh <= 0) {
-                read_at = app_settings_version();
+            const unsigned version = app_settings_version();
+            if (read_at != version || refresh <= 0) {
+                read_at = version;
                 const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
                 refresh = mode != nullptr && mode->refresh_rate > 0 ? mode->refresh_rate : 60.0f;
+                display_rate = std::to_string(refresh);
                 mh4n::pacing::g_display_period_ns.store(static_cast<u64>(1e9 / refresh), std::memory_order_relaxed);
             }
             const float cap = perfstats_fps_cap();
             const int n = cap > 0 && cap < 1000 ? static_cast<int>(std::lround(refresh / cap)) : 1;
-            pc_set_cadence(pc_display_vsync() && n >= 2 && std::fabs(refresh / n - cap) <= 0.03f * cap ? n : 1);
+            // Both decisions use this presentation's VSync setting, with different tolerances.
+            const bool divided = n >= 2 && pc_display_vsync();
+            const float delta = divided ? std::fabs(refresh / n - cap) : 0.0f;
+            pc_set_cadence(divided && delta <= 0.03f * cap ? n : 1);
             // (performance) VSync on and the FPS limit a whole fraction of the display's rate (60 on a 120 or 240 Hz
             // display, 30 on 60, 25 on 75): the game's VBlank at the display's own rate, held to its vsync (pc_vsync.h),
             // and a game frame every n of them (mh4n hooks: the VBlank's grid), one picture every n vsyncs; otherwise the
@@ -2202,11 +2208,9 @@ int main(int argc, char* argv[]) {
             // (a refresh_rate of mh4u.ini's own is left as it is)
             static std::string told_rate;
             static const bool own_rate = std::strtof(game_option_get("refresh_rate", "0").c_str(), nullptr) > 0;
-            const std::string rate = own_rate ? std::string()
-                                     : pc_display_vsync() && n >= 2 && std::fabs(refresh / n - cap) <= 0.01f * cap
-                                         ? std::to_string(refresh)
-                                         : "0";
-            if (!rate.empty() && rate != told_rate && game_option_preview("refresh_rate", rate)) {
+            static const std::string default_rate = "0";
+            const auto& rate = divided && delta <= 0.01f * cap ? display_rate : default_rate;
+            if (!own_rate && rate != told_rate && game_option_preview("refresh_rate", rate)) {
                 if (!told_rate.empty() || rate != "0")
                     Logf("the game's VBlank: %s", rate == "0" ? "as the FPS limit sets it"
                                                               : ("the display's " + rate + " Hz, a frame every " +

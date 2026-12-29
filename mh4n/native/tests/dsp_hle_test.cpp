@@ -602,8 +602,61 @@ TEST_CASE("dsp_hle: PCM decoding") {
     CHECK(stereo8[0] == StereoSample{0, 0x7F00});
     CHECK(stereo8[1] == StereoSample{-0x8000, static_cast<s16>(0xFF00)});
     const std::vector<u8> pcm16 = {0x34, 0x12, 0x00, 0x80};
+    CHECK(codec::DecodePcm16(2, {}, 0).empty());
     CHECK(codec::DecodePcm16(1, pcm16, 2)[0] == StereoSample{0x1234, 0x1234});
     CHECK(codec::DecodePcm16(2, pcm16, 1)[0] == StereoSample{0x1234, -0x8000});
+}
+
+TEST_CASE("dsp_hle: looping PCM16 refreshes the unread samples and zeroes a missing tail") {
+    struct LoopMemory final : SampleMemory {
+        std::vector<u8> bytes;
+        u32 reads = 0, last_address = 0, last_size = 0;
+        std::span<const u8> Read(u32 address, u32 size) override {
+            ++reads;
+            last_address = address;
+            last_size = size;
+            return bytes;
+        }
+    };
+    for (const u32 channels : {1u, 2u}) {
+        INFO("channels " << channels);
+        LoopMemory memory;
+        constexpr u32 length = 640;
+        const u32 stride = channels * 2;
+        memory.bytes.assign(length * stride, 0x11);
+        Source source;
+        AdpcmCoefficients coefficients{};
+        SourceConfiguration config{};
+        config.flags1_raw = static_cast<u16>((1u << 2) | channels);
+        config.flags2_raw = 2;  // looping
+        config.gain[0][0] = config.gain[0][1] = 1.0f;
+        config.physical_address = audio::SwapHalves(kFcram);
+        config.length = audio::SwapHalves(length);
+        config.enable = 1;
+        config.dirty_raw = audio::dirty::kEmbeddedBuffer | audio::dirty::kGain0 | audio::dirty::kEnable;
+        source.Tick(config, coefficients, memory, 0);  // dequeue
+        QuadFrame32 first{};
+        source.MixInto(first, 0);
+        const auto played = source.Tick(config, coefficients, memory, 0);
+        CHECK(audio::SwapHalves(played.buffer_position) == 159);
+
+        // The game changed the remaining samples. Only one byte of the second s16 is mapped.
+        memory.bytes = {0x34, 0x12, 0xFE};
+        const auto refreshed = source.Tick(config, coefficients, memory, 0);
+        CHECK(memory.reads == 3);
+        CHECK(memory.last_address == kFcram + 159 * stride);
+        CHECK(memory.last_size == (length - 159) * stride);
+        CHECK(audio::SwapHalves(refreshed.buffer_position) == 319);
+        QuadFrame32 mix{};
+        source.MixInto(mix, 0);
+        CHECK(mix[0][0] == 0x1111);  // interpolation history
+        CHECK(mix[1][0] == 0x1234);
+        CHECK(mix[1][1] == (channels == 1 ? 0x1234 : 0xFE));
+        CHECK(mix[2][0] == (channels == 1 ? 0xFE : 0));
+        CHECK(std::all_of(mix.begin() + 3, mix.end(), [](const auto& sample) {
+            return sample[0] == 0 && sample[1] == 0;
+        }));
+    }
 }
 
 TEST_CASE("dsp_hle: the first frame after a source is enabled only dequeues, and is silent") {

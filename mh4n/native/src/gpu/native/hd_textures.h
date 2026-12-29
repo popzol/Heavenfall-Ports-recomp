@@ -144,7 +144,6 @@ private:
     // MH4N_HD_SCALE=half, halved when that is still twice the game's texture (`game_width` x `game_height`) or more
     bool Sized(File& f, u32 game_width, u32 game_height);
 
-    std::unique_ptr<Loader> loader_;  // made by the first TakePixels
     bool sync_ = false;               // (Load's `sync`, or MH4N_HD_SYNC=1)
     bool half_ = false;               // (MH4N_HD_SCALE=half)
     bool bc7_ = false;                // (Load's `bc7`)
@@ -160,6 +159,9 @@ private:
     u64 images_ = 0, image_bytes_ = 0, replaced_ = 0, lookups_ = 0;
     u64 sync_reads_ = 0;    // files read and decoded by Pixels, on the caller's thread (the renderer's)
     double sync_ms_ = 0.0;  // and the time they took there
+    u32 worker_retry_frames_ = 0;
+    // Destroy first so that all decoder threads have joined before recut_ releases its rectangles.
+    std::unique_ptr<Loader> loader_;
 };
 
 }  // namespace mh4n::gpu::native

@@ -15,13 +15,14 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
-#include <deque>
 #include <functional>
 #include <mutex>
+#include <new>
+#include <system_error>
 #include <thread>
-#include <utility>
 #include <vector>
 #include "mh4n/host_thread_name.h"
 
@@ -39,59 +40,84 @@ public:
     }
     // fn(begin, end) over [0, count), split in up to threads + 1 parts
     void For(u32 count, const std::function<void(u32, u32)>& fn) {
-        const u32 parts = std::min<u32>(count, static_cast<u32>(threads_) + 1);
+        const u32 parts = std::min<u32>(count, static_cast<u32>(threads_.size()) + 1);
         if (parts <= 1) {
             fn(0, count);
             return;
         }
-        struct Done {
-            std::mutex mutex;
-            std::condition_variable cv;
-            u32 left = 0;
-        } done;
-        done.left = parts - 1;
+        // All the rows of one texture enter the queue together. The non-throwing decode
+        // only writes into the pre-sized output. Wait for every reader of this stack frame.
+        Batch batch{fn, count, parts, parts - 1};
         {
             std::lock_guard lock(mutex_);
-            for (u32 i = 1; i < parts; ++i) {
-                const u32 begin = count * i / parts, end = count * (i + 1) / parts;
-                queue_.push_back([&fn, &done, begin, end] {
-                    fn(begin, end);
-                    std::lock_guard l(done.mutex);
-                    if (--done.left == 0) done.cv.notify_one();
-                });
-            }
+            if (tail_) tail_->next = &batch;
+            else head_ = &batch;
+            tail_ = &batch;
         }
         work_.notify_all();
         fn(0, count / parts);
-        std::unique_lock l(done.mutex);
-        done.cv.wait(l, [&] { return done.left == 0; });
+        std::unique_lock lock(mutex_);
+        done_.wait(lock, [&] { return batch.left == 0; });
+    }
+
+    ~DecodePool() {
+        {
+            std::lock_guard lock(mutex_);
+            stop_ = true;
+        }
+        work_.notify_all();
+        for (auto& thread : threads_) thread.join();
     }
 
 private:
+    struct Batch {
+        const std::function<void(u32, u32)>& fn;
+        u32 count, parts, left;
+        u32 part = 1;  // the caller takes part zero
+        Batch* next = nullptr;
+    };
+
     DecodePool() {
         const char* v = std::getenv("MH4N_DECODE_THREADS");
         const unsigned cores = std::thread::hardware_concurrency();
-        threads_ = v != nullptr ? static_cast<unsigned>(std::max(0, std::atoi(v))) : std::min(3u, cores > 2 ? cores - 2 : 0u);
-        for (unsigned i = 0; i < threads_; ++i) {
-            std::thread([this] {
-                SetHostThreadName("mh4n-decode");
-                for (;;) {
-                    std::function<void()> job;
-                    {
-                        std::unique_lock lock(mutex_);
-                        work_.wait(lock, [this] { return !queue_.empty(); });
-                        job = std::move(queue_.front());
-                        queue_.pop_front();
-                    }
-                    job();
-                }
-            }).detach();  // (they live as long as the process: nothing to join at exit)
+        const unsigned n = v ? static_cast<unsigned>(std::max(0, std::atoi(v))) : std::min(3u, cores > 2 ? cores - 2 : 0u);
+        // A partial pool still works. With zero workers the caller decodes the whole texture.
+        for (unsigned i = 0; i < n; ++i) {
+            try {
+                threads_.emplace_back([this] { Run(); });
+            } catch (const std::bad_alloc&) {
+                break;
+            } catch (const std::system_error&) {
+                break;
+            }
         }
     }
+
+    void Run() {
+        SetHostThreadName("mh4n-decode");
+        std::unique_lock lock(mutex_);
+        for (;;) {
+            work_.wait(lock, [this] { return stop_ || head_; });
+            if (!head_) return;
+            Batch& batch = *head_;
+            const u32 part = batch.part++;
+            if (batch.part == batch.parts) {
+                head_ = batch.next;
+                if (!head_) tail_ = nullptr;
+            }
+            lock.unlock();
+            batch.fn(batch.count * part / batch.parts, batch.count * (part + 1) / batch.parts);
+            lock.lock();
+            if (--batch.left == 0) done_.notify_all();
+        }
+    }
+
     std::mutex mutex_;
-    std::condition_variable work_;
-    std::deque<std::function<void()>> queue_;
-    unsigned threads_ = 0;
+    std::condition_variable work_, done_;
+    Batch* head_ = nullptr;
+    Batch* tail_ = nullptr;
+    bool stop_ = false;
+    std::vector<std::thread> threads_;
 };
 
 // A texture of at least this many texels is decoded by DecodePool's threads too: ETC1's, and the others' (cheaper a
@@ -172,7 +198,7 @@ Rgba SampleEtc1(u64 block, u32 x, u32 y) {
 // A whole 4x4 ETC1 block into `out` (row y, column x at out + y * stride + x * 4), with its alpha block (ETC1A4) or
 // opaque: the texels of SampleEtc1 and LookupTexelInTile, with the block's two base colours and tables worked out once
 // instead of for each of its 16 texels (an area's load decodes dozens of textures in one frame).
-void DecodeEtc1Block(u64 block, const u8* alpha, u8* out, std::size_t stride) {
+void DecodeEtc1Block(u64 block, const u8* alpha, u8* out, std::ptrdiff_t stride) {
     const bool flip = ((block >> 32) & 1) != 0;
     const bool differential = ((block >> 33) & 1) != 0;
     int base[2][3];
@@ -192,7 +218,7 @@ void DecodeEtc1Block(u64 block, const u8* alpha, u8* out, std::size_t stride) {
     const u32 table[2] = {static_cast<u32>((block >> 37) & 7), static_cast<u32>((block >> 34) & 7)};
     const u64 alpha_bits = alpha != nullptr ? Load64(alpha) : 0;
     for (u32 y = 0; y < 4; ++y) {
-        u8* dst = out + y * stride;
+        u8* dst = out + static_cast<std::ptrdiff_t>(y) * stride;
         for (u32 x = 0; x < 4; ++x, dst += 4) {
             const u32 texel = 4 * x + y;
             const int half = (flip ? y : x) >= 2 ? 1 : 0;
@@ -320,22 +346,28 @@ Rgba LookupTexture(const u8* source, u32 x, u32 y, u32 width, Format format, boo
     return LookupTexelInTile(tile, x % 8, y % 8, format, disable_alpha);
 }
 
-bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Format format,
-                   std::vector<u8>& out) {
+// Legacy texture names use the same RGBA texels in reverse row order. Start on the
+// last output row and step backwards, including within each 4x4 ETC block.
+static bool DecodeRows(const u8* source, std::size_t size, u32 width, u32 height, Format format,
+                       std::vector<u8>& out, bool bottom_up) {
     if (!IsValidSize(width, height) || size < EncodedBytes(format, width, height)) {
         return false;
     }
     out.resize(static_cast<std::size_t>(width) * height * 4);
+    const std::ptrdiff_t row = static_cast<std::ptrdiff_t>(width) * 4;
+    const std::ptrdiff_t step = bottom_up ? -row : row;
+    u8* const first_row = out.data() + (bottom_up ? static_cast<std::ptrdiff_t>(height - 1) * row : 0);
+    const auto output_row = [&](u32 y) { return first_row + static_cast<std::ptrdiff_t>(y) * step; };
     // Tile by tile with the format fixed at compile time: the same texels as LookupTexture, without its
     // per-texel tile arithmetic and format switch (textures are decoded again whenever their memory changes,
     // a video's every frame).
     const std::size_t tile_bytes = TileBytes(format);
     const std::size_t stride = tile_bytes * (width / 8);
     // the rows of tiles, on DecodePool's threads too for a big texture
-    const auto rows_of_tiles = [&](const std::function<void(u32, u32)>& fn) {
+    const auto rows_of_tiles = [&](const auto& fn) {
         const bool etc = format == Format::ETC1 || format == Format::ETC1A4;
-        if (width * height >= (etc ? kParallelTexelsEtc : kParallelTexels)) {
-            DecodePool::Get().For(height / 8, fn);
+        if (!bottom_up && width * height >= (etc ? kParallelTexelsEtc : kParallelTexels)) {
+            DecodePool::Get().For(height / 8, std::cref(fn));
         } else {
             fn(0, height / 8);
         }
@@ -346,7 +378,7 @@ bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Fo
                 for (u32 tx = 0; tx < width; tx += 8) {
                     const u8* tile = source + (ty / 8) * stride + (tx / 8) * tile_bytes;
                     for (u32 y = 0; y < 8; ++y) {
-                        u8* dst = out.data() + (static_cast<std::size_t>(ty + y) * width + tx) * 4;
+                        u8* dst = output_row(ty + y) + tx * 4;
                         for (u32 x = 0; x < 8; ++x) {
                             const Rgba texel = LookupTexelInTile(tile, x, y, F, false);
                             dst[0] = texel.r;
@@ -365,15 +397,14 @@ bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Fo
         // a block at a time: an 8x8 tile holds four, top-left, top-right, bottom-left, bottom-right
         const bool has_alpha = format == Format::ETC1A4;
         const std::size_t block_bytes = has_alpha ? 16 : 8;
-        const std::size_t row = static_cast<std::size_t>(width) * 4;
         rows_of_tiles([&](u32 first, u32 last) {
             for (u32 ty = first * 8; ty < last * 8; ty += 8) {
                 for (u32 tx = 0; tx < width; tx += 8) {
                     const u8* tile = source + (ty / 8) * stride + (tx / 8) * tile_bytes;
                     for (u32 b = 0; b < 4; ++b) {
                         const u8* p = tile + b * block_bytes;
-                        u8* out_block = out.data() + static_cast<std::size_t>(ty + (b / 2) * 4) * row + (tx + (b % 2) * 4) * 4;
-                        DecodeEtc1Block(Load64(has_alpha ? p + 8 : p), has_alpha ? p : nullptr, out_block, row);
+                        u8* out_block = output_row(ty + (b / 2) * 4) + (tx + (b % 2) * 4) * 4;
+                        DecodeEtc1Block(Load64(has_alpha ? p + 8 : p), has_alpha ? p : nullptr, out_block, step);
                     }
                 }
             }
@@ -397,7 +428,7 @@ bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Fo
     case Format::ETC1A4: decode.template operator()<Format::ETC1A4>(); break;
     default:
         for (u32 y = 0; y < height; ++y) {
-            u8* dst = out.data() + static_cast<std::size_t>(y) * width * 4;
+            u8* dst = output_row(y);
             for (u32 x = 0; x < width; ++x, dst += 4) {
                 const Rgba texel = LookupTexture(source, x, y, width, format);
                 dst[0] = texel.r;
@@ -411,31 +442,39 @@ bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Fo
     return true;
 }
 
+bool DecodeToRgba8(const u8* source, std::size_t size, u32 width, u32 height, Format format,
+                   std::vector<u8>& out) {
+    return DecodeRows(source, size, width, height, format, out, false);
+}
+
 bool DecodeForHash(const u8* source, std::size_t size, u32 width, u32 height, Format format,
                    std::vector<u8>& out) {
+    if (!KeepsNativeBytes(format)) {
+        return DecodeRows(source, size, width, height, format, out, true);
+    }
     if (!IsValidSize(width, height) || size < EncodedBytes(format, width, height)) {
         return false;
     }
     const u32 bpp = HashBytesPerTexel(format);
     out.resize(static_cast<std::size_t>(width) * height * bpp);
-    const std::size_t stride = TileBytes(format) * (width / 8);
-    for (u32 y = 0; y < height; ++y) {
-        // MortonCopy writes the linear buffer from the bottom: memory row y is output row
-        // height - 1 - y.
-        u8* dst = out.data() + static_cast<std::size_t>(height - 1 - y) * width * bpp;
-        for (u32 x = 0; x < width; ++x, dst += bpp) {
-            if (KeepsNativeBytes(format)) {
-                // DecodePixel with converted = false: the texel's bytes, unchanged
-                const u8* tile = source + (y / 8) * stride + (x / 8) * TileBytes(format);
-                std::memcpy(dst, tile + MortonInterleave(x % 8, y % 8) * bpp, bpp);
-            } else {
-                const Rgba texel = LookupTexture(source, x, y, width, format);
-                dst[0] = texel.r;
-                dst[1] = texel.g;
-                dst[2] = texel.b;
-                dst[3] = texel.a;
+    // MortonCopy leaves these five formats in their native byte order.
+    const auto copy = [&]<std::size_t Bytes>() {
+        const u8* tile = source;
+        for (u32 ty = 0; ty < height; ty += 8) {
+            for (u32 tx = 0; tx < width; tx += 8, tile += 64 * Bytes) {
+                for (u32 y = 0; y < 8; ++y) {
+                    u8* dst = out.data() + ((height - 1 - ty - y) * width + tx) * Bytes;
+                    for (u32 x = 0; x < 8; ++x) {
+                        std::memcpy(dst + x * Bytes, tile + MortonInterleave(x, y) * Bytes, Bytes);
+                    }
+                }
             }
         }
+    };
+    switch (bpp) {
+    case 2: copy.template operator()<2>(); break;
+    case 3: copy.template operator()<3>(); break;
+    case 4: copy.template operator()<4>(); break;
     }
     return true;
 }

@@ -377,10 +377,9 @@ void Source::GenerateFrame(SampleMemory& memory, u32 source_id) {
         const u32 physical_address = (s.current_buffer_physical_address & kMaskAddress) + byte_offset;
         if (audio::IsPhysicalAddressValid(physical_address)) {
             const u32 remaining_samples = s.current_buffer_length - s.current_sample_number;
-            s.current_buffer.assign(codec::DecodePcm16(
-                num_channels,
-                memory.Read(physical_address, static_cast<u32>(codec::Pcm16Bytes(num_channels, remaining_samples))),
-                remaining_samples));
+            const auto bytes =
+                memory.Read(physical_address, static_cast<u32>(codec::Pcm16Bytes(num_channels, remaining_samples)));
+            codec::DecodePcm16Into(num_channels, bytes, s.current_buffer.ResizeForOverwrite(remaining_samples));
         }
     }
 

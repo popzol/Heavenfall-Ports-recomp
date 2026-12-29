@@ -459,7 +459,7 @@ RunStatus CpuVertexRunner::Impl::RunLoadVertices(gpu::Host& host, const pica::Dr
 
     // Read and validate vertex information from the loaders (N2-05).
     vertex::LoadedDraw& loaded = loaded_scratch;
-    loader.LoadInto(host, draw, loaded, false);  // (the vertices are read where they are, in guest memory)
+    loader.LoadInto(host, draw, loaded, /*copy_vertices=*/false, /*defer_indices=*/is_indexed);
     if (loaded.status != vertex::LoadStatus::Ok && loaded.status != vertex::LoadStatus::NoVertices) {
         // Azahar returns early only when the index address is unmapped; its loader would crash on
         // an unmapped vertex address.
@@ -529,7 +529,24 @@ RunStatus CpuVertexRunner::Impl::RunLoadVertices(gpu::Host& host, const pica::Dr
         slot.kind = vertex::GetFormatInfo(va.format).kind;
     }
 
-    const auto read_index = [&loaded](u32 i) -> u32 {
+    // PicaLayoutCaps keeps fans native. Use the loader's original indices directly, including
+    // for the geometry pipeline. Only the attribute fetch below subtracts first_vertex.
+    // The list belongs to this runner's loader until its next LoadInto, after this draw.
+    const u32* indices = nullptr;
+    if (is_indexed) {
+        if (loaded.indices_deferred && loaded.list.size() == draw.num_vertices && loaded.list_low == loaded.first_vertex) {
+            indices = loaded.list.data();
+        } else {
+            loader.PackIndices(loaded);
+            if (loaded.index_type == vertex::IndexType::None || loaded.count < draw.num_vertices) {
+                ++counters.load_failed;
+                last_error = "the vertex index list is incomplete";
+                return RunStatus::LoadFailed;
+            }
+        }
+    }
+    const auto read_index = [&loaded, indices](u32 i) -> u32 {
+        if (indices != nullptr) return indices[i];
         switch (loaded.index_type) {
         case vertex::IndexType::U8:
             return loaded.index_data[i];

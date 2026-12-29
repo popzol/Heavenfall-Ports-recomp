@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -35,7 +36,7 @@ struct Case {
     u32 w = 0, h = 0;
 };
 template <typename Pixel>
-Case Make(const fs::path& dir, u32 w, u32 h, u8 seed, u32 scale, Pixel pixel) {
+Case Make(const fs::path& dir, u32 w, u32 h, u8 seed, u32 scale, Pixel pixel, bool use_new_hash = false) {
     Case c;
     c.w = w, c.h = h;
     c.data.resize(static_cast<std::size_t>(w) * h * 4);
@@ -50,7 +51,8 @@ Case Make(const fs::path& dir, u32 w, u32 h, u8 seed, u32 scale, Pixel pixel) {
             std::copy(p.begin(), p.end(), png.begin() + (static_cast<std::size_t>(y) * fw + x) * 4);
         }
     }
-    const fs::path file = dir / (texture::CustomTextureStem(w, h, hashes->old_hash, texture::Format::RGBA8) + ".png");
+    const u64 hash = use_new_hash ? hashes->new_hash : hashes->old_hash;
+    const fs::path file = dir / (texture::CustomTextureStem(w, h, hash, texture::Format::RGBA8) + ".png");
     REQUIRE(lodepng::encode(file.string(), png, fw, fh) == 0);
     return c;
 }
@@ -115,6 +117,33 @@ TEST_CASE("HD textures: full size by default, half with MH4N_HD_SCALE=half for f
         CHECK(rgba.size() == std::size_t{16} * 32 * 4);
     }
     SetEnv("MH4N_HD_SCALE", nullptr);
+    // A texture at the root makes it one recursive pack, even if a subdirectory came first.
+    const Case root = Make(dir, 8, 8, 4, 2, [](u32, u32) { return std::array<u8, 4>{4, 5, 6, 255}; });
+    native::HdTextures direct;
+    direct.Load(dir.string(), /*sync=*/true);
+    CHECK(direct.Find(4, root.data.data(), root.data.size(), root.w, root.h, texture::Format::RGBA8) != nullptr);
+    CHECK(direct.Find(2, solid.data.data(), solid.data.size(), solid.w, solid.h, texture::Format::RGBA8) != nullptr);
+
+    // Load the new naming scheme alone, then alongside an old-style pack whose folder sorts last.
+    const auto mixed = dir / "mixed";
+    fs::create_directories(mixed / "first");
+    std::ofstream(mixed / "first" / "pack.json")
+        << R"({"options":{"skip_mipmap":false,"flip_png_files":false,"use_new_hash":true}})";
+    const auto colour = [](u32, u32) { return std::array<u8, 4>{6, 5, 4, 255}; };
+    const Case same = Make(mixed / "first", 8, 8, 6, 2, colour, true);
+    for (bool both : {false, true}) {
+        if (both) {
+            fs::create_directories(mixed / "last");
+            Make(mixed / "last", 8, 8, 6, 3, colour);
+        }
+        native::HdTextures packs;
+        packs.Load(mixed.string(), /*sync=*/true);
+        const auto* match = packs.Find(6, same.data.data(), same.data.size(), 8, 8, texture::Format::RGBA8);
+        REQUIRE(match != nullptr);
+        CHECK(match->width == (both ? 24u : 16u));
+        packs.Refuse(*match);
+        CHECK(packs.Find(6, same.data.data(), same.data.size(), 8, 8, texture::Format::RGBA8) == nullptr);
+    }
     std::error_code ec;
     fs::remove_all(dir, ec);
 }

@@ -49,6 +49,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -56,8 +57,10 @@
 #include <iterator>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "gpu/texture/async_decode.h"
 #include "gpu/texture/cache.h"
 #include "gpu/texture/cityhash.h"
 #include "gpu/texture/decode.h"
@@ -596,6 +599,124 @@ TEST_CASE("LookupTexture finds the tile by row and column; DecodeToRgba8 keeps m
     CHECK(untouched == Bytes{1, 2, 3});
 }
 
+TEST_CASE("deferred textures release abandoned pixels and let a rare draw finish on its next visit") {
+    auto decoder = AsyncDecoder::TryCreate();
+    REQUIRE(decoder != nullptr);
+    const auto key = [](u32 i) { return CacheKey{0x18000000 + i * 64, Format::I8, 8, 8}; };
+    Bytes src(64, 0x7b);
+    const u64 expected_hash = ContentHash(src.data(), src.size());
+    bool pending = true;
+    CHECK_FALSE(decoder->Start(key(0), nullptr, src.size()));
+    CHECK_FALSE(decoder->Start(key(0), src.data(), src.size() - 1));
+    CHECK_FALSE(decoder->Take(key(0), pending));
+    CHECK_FALSE(pending);
+    REQUIRE(decoder->Start(key(0), src.data(), src.size()));
+    CHECK_FALSE(decoder->Start(key(0), src.data(), src.size()));
+    for (u32 i = 1; i < 512; ++i) REQUIRE(decoder->Start(key(i), src.data(), src.size()));
+    CHECK_FALSE(decoder->Start(key(512), src.data(), src.size()));
+    std::fill(src.begin(), src.end(), 0);
+
+    // At most two workers, FIFO. When the last job finishes at most one older job can still be active.
+    std::optional<AsyncDecoder::Result> last;
+    for (int i = 0; i < 1000; ++i) {
+        last = decoder->Take(key(511), pending);
+        if (!pending) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(last.has_value());
+    CHECK_FALSE(pending);
+    CHECK(last->hash == expected_hash);
+    REQUIRE(last->rgba8.size() == 8 * 8 * 4);
+    CHECK(last->rgba8.front() == 0x7b);
+    CHECK(last->rgba8.back() == 255);
+    REQUIRE(decoder->Start(key(512), src.data(), src.size()));
+    gpu_capture::CaptureHost host;
+    TextureCache cache(host);
+    decoder->Sweep(cache);  // retain completed requests for one sweep
+    CHECK_FALSE(decoder->Start(key(513), src.data(), src.size()));
+    decoder->Sweep(cache);
+    // At most one of the first two jobs could have been unfinished at the first sweep.
+    // An expired result must remain available, even if the request recurs much later.
+    decoder->Sweep(cache);
+    bool expired = false;
+    for (u32 i : {0u, 1u}) {
+        CHECK_FALSE(decoder->Start(key(i), src.data(), src.size()));
+        auto result = decoder->Take(key(i), pending);
+        REQUIRE((pending || result.has_value()));
+        if (result && result->rgba8.empty()) {
+            CHECK_FALSE(pending);
+            CHECK(result->rgba8.capacity() == 0);
+            expired = true;
+        }
+    }
+    CHECK(expired);
+    CHECK(decoder->Start(key(513), src.data(), src.size()));
+
+    // A synchronous fallback superseded these requests. At least one of the
+    // pair finished before the last job, so its slot must be reusable now.
+    for (u32 i : {2u, 3u}) {
+        CHECK_FALSE(decoder->Start(key(i), src.data(), src.size()));
+        REQUIRE(host.WriteBoth(key(i).paddr, src.data(), static_cast<u32>(src.size())));
+        REQUIRE(cache.Get(key(i)) != nullptr);
+    }
+    decoder->Sweep(cache);
+    CHECK((decoder->Start(key(2), src.data(), src.size()) || decoder->Start(key(3), src.data(), src.size())));
+    // Destroy with work outstanding. The destructor must join the workers.
+}
+
+TEST_CASE("large textures from two callers keep their own rows and finish before returning") {
+    // Both reach the parallel decoder, with different numbers of tile rows and different formats.
+    const auto decode = [](Format format, u32 width, u32 height) {
+        Bytes src(EncodedBytes(format, width, height));
+        for (size_t i = 0; i < src.size(); ++i) src[i] = static_cast<u8>(i * 13 + i / 37);
+        Bytes pixels;
+        if (!DecodeToRgba8(src.data(), src.size(), width, height, format, pixels) ||
+            pixels.size() != width * height * 4) return false;
+        for (u32 y = 0; y < height; ++y) {
+            for (u32 x = 0; x < width; ++x) {
+                const Rgba texel = LookupTexture(src.data(), x, y, width, format);
+                const u8* p = pixels.data() + (y * width + x) * 4;
+                if (p[0] != texel.r || p[1] != texel.g || p[2] != texel.b || p[3] != texel.a) return false;
+            }
+        }
+        return true;
+    };
+    bool first = false;
+    std::thread other([&] { first = decode(Format::ETC1A4, 128, 136); });
+    const bool second = decode(Format::RGB565, 256, 256);
+    other.join();
+    CHECK(first);
+    CHECK(second);
+}
+
+TEST_CASE("legacy texture names use the exact bottom-up bytes across tile boundaries in all formats") {
+    constexpr u32 width = 24, height = 16;
+    Bytes actual;
+    for (u32 f = 0; f < kFormatCount; ++f) {
+        CAPTURE(f);
+        const auto format = static_cast<Format>(f);
+        Bytes src(EncodedBytes(format, width, height));
+        for (size_t i = 0; i < src.size(); ++i) src[i] = static_cast<u8>(i * 43 + i / 13);
+        Bytes expected;
+        for (u32 row = 0; row < height; ++row) {
+            const u32 y = height - 1 - row;
+            for (u32 x = 0; x < width; ++x) {
+                if (f <= static_cast<u32>(Format::RGBA4)) {
+                    const u32 bytes = f == 0 ? 4 : f == 1 ? 3 : 2;
+                    const u32 tile = (y / 8) * (width / 8) + x / 8;
+                    const u8* p = src.data() + (tile * 64 + kGrid[y % 8][x % 8]) * bytes;
+                    expected.insert(expected.end(), p, p + bytes);
+                } else {
+                    const auto p = LookupTexture(src.data(), x, y, width, format);
+                    expected.insert(expected.end(), {p.r, p.g, p.b, p.a});
+                }
+            }
+        }
+        REQUIRE(DecodeForHash(src.data(), src.size(), width, height, format, actual));
+        CHECK(actual == expected);
+    }
+}
+
 TEST_CASE("DecodeForHash: rows bottom-up, the five colour formats as they are, the rest as RGBA8") {
     // 8x16 RGB565: two tiles, one above the other in memory. Memory row y of the image (y 0-15)
     // comes out as row 15 - y, its texel x at the bytes of Morton index kGrid[y % 8][x].
@@ -713,6 +834,8 @@ TEST_CASE("both hash modes: new over the raw bytes, old over the decoded texture
         REQUIRE(same.has_value());
         CHECK(same->new_hash == c.new_hash);
         CHECK(same->old_hash == c.old_hash);
+        CHECK(ComputeCustomHash(longer.data(), longer.size(), c.width, c.height, c.format, true) == c.new_hash);
+        CHECK(ComputeCustomHash(longer.data(), longer.size(), c.width, c.height, c.format, false) == c.old_hash);
     }
     // the published vector of the first case: 256 bytes at offset 256 * 256 = testdata[256]
     CHECK(kHashCases[0].new_hash == kCityVectors[256]);
@@ -723,6 +846,10 @@ TEST_CASE("the hash covers only the bytes of the texture, and refuses what is no
     CHECK_FALSE(ComputeCustomHashes(raw.data(), 255, 8, 8, Format::RGBA8).has_value());
     CHECK_FALSE(ComputeCustomHashes(raw.data(), 256, 8, 12, Format::RGBA8).has_value());
     CHECK_FALSE(ComputeCustomHashes(raw.data(), 256, 0, 0, Format::RGBA8).has_value());
+    for (bool use_new : {false, true}) {
+        CHECK_FALSE(ComputeCustomHash(raw.data(), 255, 8, 8, Format::RGBA8, use_new).has_value());
+        CHECK_FALSE(ComputeCustomHash(raw.data(), 256, 8, 12, Format::RGBA8, use_new).has_value());
+    }
     // changing one byte changes both hashes
     Bytes changed = raw;
     changed[100] ^= 0x01;

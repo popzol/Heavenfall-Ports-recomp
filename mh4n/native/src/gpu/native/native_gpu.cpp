@@ -37,6 +37,7 @@
 #include <map>
 #include <set>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -558,15 +559,22 @@ struct GxWrites {
 // A screen's picture drawn into a shared image (scaled_screens.h, SHARED SCREENS), as the display publishes it, or a
 // screen target's own image (gpu3, `layout`). While it lives its buffer is not drawn into again (`holders` counts the
 // pictures of it); it keeps the hardware buffer itself, and only a weak hold on the backend (to tell whether the GPU has
-// finished it). `ready`: the submission after which the app may read it (a target's: its hand-over, set once submitted).
+// finished it). An upright copy knows its submission at construction. Only a direct target needs to
+// share the release value that the renderer sets when it submits the hand-over.
 class SharedScreenPicture final : public present::SharedPicture {
 public:
     SharedScreenPicture(std::shared_ptr<std::atomic<int>> holders, std::shared_ptr<void> buffer, u64 id, u32 width,
-                        u32 height, std::weak_ptr<rhi::Backend> backend, std::shared_ptr<std::atomic<u64>> ready,
-                        std::optional<present::TargetLayout> layout = std::nullopt)
+                        u32 height, std::weak_ptr<rhi::Backend> backend, u64 transfer)
         : holders_(std::move(holders)), buffer_(std::move(buffer)), id_(id), width_(width), height_(height),
-          backend_(std::move(backend)), ready_(std::move(ready)), layout_(layout) {
+          backend_(std::move(backend)), transfer_(transfer) {
         holders_->fetch_add(1, std::memory_order_relaxed);
+    }
+    SharedScreenPicture(std::shared_ptr<std::atomic<int>> holders, std::shared_ptr<void> buffer, u64 id, u32 width,
+                        u32 height, std::weak_ptr<rhi::Backend> backend, std::shared_ptr<std::atomic<u64>> released_at,
+                        const present::TargetLayout& layout)
+        : SharedScreenPicture(std::move(holders), std::move(buffer), id, width, height, std::move(backend), 0) {
+        released_at_ = std::move(released_at);
+        layout_ = layout;
     }
     ~SharedScreenPicture() override { holders_->fetch_sub(1, std::memory_order_release); }
 
@@ -576,12 +584,9 @@ public:
     u32 BufferHeight() const override { return height_; }
     const present::TargetLayout* Target() const override { return layout_ ? &*layout_ : nullptr; }
     std::shared_ptr<const present::SharedPicture> Reference() const override { return reference_; }
-    u64 TransferSequence() const override {
-        // A direct target's release fence can belong to a later submission.
-        return layout_ ? 0 : ready_->load(std::memory_order_acquire);
-    }
+    u64 TransferSequence() const override { return transfer_; }
     bool Ready() const override {
-        const u64 ready = ready_->load(std::memory_order_acquire);
+        const u64 ready = ReadyValue();
         const std::shared_ptr<rhi::Backend> backend = backend_.lock();
         if (backend == nullptr || (ready != TargetBuffer::kNotYet && backend->CompletedValue() >= ready)) {
             return true;
@@ -600,7 +605,7 @@ public:
         return sync_ != nullptr ? sync_->Dup() : -1;
     }
     bool WaitReady(u64 timeout_ns) const override {
-        const u64 ready = ready_->load(std::memory_order_acquire);
+        const u64 ready = ReadyValue();
         const std::shared_ptr<rhi::Backend> backend = backend_.lock();
         return backend == nullptr ||
                (ready != TargetBuffer::kNotYet && rhi::SharedImages::WaitFor(*backend, ready, timeout_ns));
@@ -620,12 +625,17 @@ public:
     }
 
 private:
+    u64 ReadyValue() const {
+        return released_at_ ? released_at_->load(std::memory_order_acquire) : transfer_;
+    }
+
     std::shared_ptr<std::atomic<int>> holders_;
     std::shared_ptr<void> buffer_;
     u64 id_;
     u32 width_, height_;
     std::weak_ptr<rhi::Backend> backend_;
-    std::shared_ptr<std::atomic<u64>> ready_;
+    const u64 transfer_;
+    std::shared_ptr<std::atomic<u64>> released_at_;
     std::optional<present::TargetLayout> layout_;
     std::shared_ptr<const present::SharedPicture> reference_;
     mutable std::mutex mutex_;
@@ -912,18 +922,14 @@ inline u32 MipLevelsOf(u32 width, u32 height, u32 max_level) {
     }
     return levels;
 }
-// Level n of the texture whose level 0 is `key`: after the n levels before it, at 1/2^n of its size
-inline texture::CacheKey MipLevelKey(const texture::CacheKey& key, u32 n) {
-    u32 paddr = key.paddr;
-    for (u32 l = 0; l < n; ++l) {
-        paddr += static_cast<u32>(texture::EncodedBytes(key.format, key.width >> l, key.height >> l));
+// The write-back range and the keys after level zero share the same running byte offset.
+inline u64 AppendMipChain(const texture::CacheKey& base, u32 levels, std::vector<texture::CacheKey>& keys) {
+    u64 bytes = texture::EncodedBytes(base.format, base.width, base.height);
+    for (u32 n = 1; n < levels; ++n) {
+        const texture::CacheKey k{base.paddr + static_cast<u32>(bytes), base.format, base.width >> n, base.height >> n};
+        keys.push_back(k);
+        bytes += texture::EncodedBytes(k.format, k.width, k.height);
     }
-    return texture::CacheKey{paddr, key.format, key.width >> n, key.height >> n};
-}
-// The bytes of a texture's first `levels` levels in memory, and of their RGBA8 texels in an image
-inline u64 MipChainBytes(texture::Format format, u32 width, u32 height, u32 levels) {
-    u64 bytes = 0;
-    for (u32 l = 0; l < levels; ++l) bytes += texture::EncodedBytes(format, width >> l, height >> l);
     return bytes;
 }
 inline u64 MipImageBytes(u32 width, u32 height, u32 levels) {
@@ -1538,8 +1544,8 @@ public:
             // pictures it covers).
             if (backend_->CompletedValue() >= s.ready) {
                 pacing::Mark(pacing::kSharedFence, 1000u);  // (finished when published)
-            }
-            if (!s.picture->HasSync() && backend_->CompletedValue() < s.ready && shared_->CanExportFences()) {
+            } else if (shared_->CanExportFences() && !s.picture->HasSync() && backend_->CompletedValue() < s.ready) {
+                // Recheck after the picture lock only when we might actually export a fence.
                 if (shared_sync_ == nullptr || shared_sync_value_ < s.ready) {
                     shared_sync_ = shared_->ExportFence();
                     shared_sync_value_ = backend_->LastSubmittedValue();
@@ -5071,8 +5077,7 @@ private:
         std::shared_ptr<const SharedScreenPicture> upright_picture;
         if (slot != nullptr) {
             upright_picture = std::make_shared<const SharedScreenPicture>(
-                slot->busy, slot->image->BufferRef(), slot->image->Id(), image_width, image_height, backend_,
-                std::make_shared<std::atomic<u64>>(entry->ready));
+                slot->busy, slot->image->BufferRef(), slot->image->Id(), image_width, image_height, backend_, entry->ready);
         }
         if (direct != nullptr) {
             // the target's image, as it is (handed to the app before it is written again: Detach), with the mapping the
@@ -5249,6 +5254,7 @@ private:
         }
         if (frame % 600 == 0) {
             texture_cache_->Sweep(36000, 600);
+            if (decoder_) decoder_->Sweep(*texture_cache_);
         }
         Ps1Housekeeping(frame);
         if (const int low = g_memory_low.load(std::memory_order_relaxed); low != memory_low_taken_) {
@@ -5506,22 +5512,25 @@ private:
 
     // The image of a texture (one 2D face or the six of a cube), decoded by the cache and uploaded when new or changed.
     // Null when the memory cannot be read or decoded. `levels` (mipmaps, SetMipmaps: MipLevelsOf the unit's max_level, else 1):
-    // the levels the draw reads, each a texture of the cache at its own address (MipLevelKey) uploaded into its level of the
+    // the levels the draw reads, each a texture of the cache at its own address (AppendMipChain) uploaded into its level of the
     // image; a level memory cannot give, and those after it, are left out of a new image, and an HD pack's texture has one.
-    rhi::Image* TextureImage(const std::vector<const texture::TextureRef*>& faces, u32 levels = 1) {
+    rhi::Image* TextureImage(std::span<const texture::TextureRef> faces, u32 levels = 1) {
         TexImageKey key;
         key.cube = faces.size() == 6;
-        const texture::TextureRef& first = *faces[0];
+        const texture::TextureRef& first = faces[0];
+        // Keep the requested stride even if a missing level later shortens the chain.
+        const u32 extra_levels = levels - 1;
+        auto& level_keys = level_keys_;
+        level_keys.clear();
         for (size_t i = 0; i < faces.size(); ++i) {
-            const texture::TextureRef& f = *faces[i];
+            const texture::TextureRef& f = faces[i];
             if (f.width != first.width || f.height != first.height || f.format != first.format) {
                 return nullptr;  // a cube whose faces differ
             }
             key.faces[i] = texture::CacheKey{f.paddr, f.format, f.width, f.height};
             // A render target that holds this memory is written back first (until the surface cache, N2-15, samples it directly),
             // and a deferred framebuffer write there made. (Mipmaps: the memory of every level the draw reads.)
-            const u32 bytes = static_cast<u32>(levels > 1 ? std::min<u64>(MipChainBytes(f.format, f.width, f.height, levels), 0xFFFFFFFFull)
-                                                          : texture::EncodedBytes(f.format, f.width, f.height));
+            const u32 bytes = static_cast<u32>(std::min<u64>(AppendMipChain(key.faces[i], levels, level_keys), 0xFFFFFFFFull));
             MaterializeOverlapping(f.paddr, static_cast<u32>(std::min<u64>(u64{f.paddr} + bytes, 0xFFFFFFFFull)));
             const CauseScope cause(*this, WritebackCause::Texture);
             if (trace_.active) {
@@ -5535,36 +5544,55 @@ private:
             }
             WriteBackOverlapping(f.paddr, bytes, /*stale=*/false);
         }
-        // (mipmaps) the keys of the levels after level 0: face i's level n at i * (levels - 1) + n - 1
-        std::vector<texture::CacheKey>& level_keys = level_keys_;  // (kept from draw to draw: no allocation)
-        level_keys.clear();
-        for (size_t i = 0; i < faces.size() && levels > 1; ++i) {
-            for (u32 n = 1; n < levels; ++n) level_keys.push_back(MipLevelKey(key.faces[i], n));
-        }
-        if (texture_budget_us_ > 0) {
-            // past the budget a texture never decoded before is decoded on AsyncDecoder's threads (mipmaps: its levels too)
-            if (decoder_ == nullptr) {
-                decoder_ = std::make_unique<texture::AsyncDecoder>();
-            }
-            for (size_t j = 0; j < faces.size() + level_keys.size(); ++j) {
-                const texture::CacheKey& k = j < faces.size() ? key.faces[j] : level_keys[j - faces.size()];
-                if (texture_cache_->Has(k)) {
-                    continue;
+        if (texture_budget_us_ > 0 && (decoder_ || texture_spent_us_ >= texture_budget_us_)) {
+            // Check every face and mip before starting more work. Otherwise two levels evicted
+            // between rare draws can keep deferring each other, even when both decodes succeed.
+            const size_t count = faces.size() + level_keys.size();
+            const auto key_at = [&](size_t j) -> const texture::CacheKey& {
+                return j < faces.size() ? key.faces[j] : level_keys[j - faces.size()];
+            };
+            size_t first_missing = count;
+            bool waiting = false, received = false, finish_now = false;
+            for (size_t j = 0; j < count; ++j) {
+                const auto& k = key_at(j);
+                if (texture_cache_->Has(k)) continue;
+                if (!decoder_) {
+                    if (TextureFrame() < decoder_retry_frame_) break;
+                    decoder_ = texture::AsyncDecoder::TryCreate();
+                    if (!decoder_) {
+                        decoder_retry_frame_ = TextureFrame() + 120;
+                        break;  // no jobs in flight: Get below handles all levels on this thread
+                    }
                 }
-                if (std::optional<texture::AsyncDecoder::Result> done = decoder_->Take(k)) {
-                    texture_cache_->Insert(k, done->hash, std::move(done->rgba8));  // (else Get decodes it below)
-                } else if (decoder_->Pending(k)) {
-                    texture_pending_ = true;
-                } else if (texture_spent_us_ >= texture_budget_us_) {
+                bool pending;
+                if (auto done = decoder_->Take(k, pending)) {
+                    received = true;
+                    if (!texture_cache_->Insert(k, done->hash, std::move(done->rgba8))) {
+                        // Get will resolve this entire image. Still take the other finished
+                        // levels now, since a future cache hit would bypass their requests.
+                        finish_now = true;
+                    }
+                } else if (pending) {
+                    waiting = true;
+                } else if (first_missing == count) {
+                    first_missing = j;
+                }
+            }
+            // Defer a new image once. On its return, fill any missing levels synchronously.
+            if (!waiting && !received && texture_spent_us_ >= texture_budget_us_) {
+                for (size_t j = first_missing; j < count; ++j) {
+                    const auto& k = key_at(j);
+                    if (j != first_missing && texture_cache_->Has(k)) continue;
                     const std::size_t bytes = texture::EncodedBytes(k.format, k.width, k.height);
                     if (const u8* memory = host_.PhysicalPointer(k.paddr, static_cast<u32>(bytes));
                         memory != nullptr && decoder_->Start(k, memory, bytes)) {
                         ++frame_.texture_deferred;
-                        texture_pending_ = true;
+                        waiting = true;
                     }
                 }
             }
-            if (texture_pending_) {
+            if (waiting && !finish_now) {
+                texture_pending_ = true;
                 return nullptr;  // (the draw is left out: DrawImpl)
             }
         }
@@ -5581,7 +5609,7 @@ private:
         for (u32 n = 1; n < levels; ++n) {
             bool had = true;
             for (size_t i = 0; i < faces.size() && had; ++i) {
-                had = texture_cache_->Get(level_keys[i * (levels - 1) + n - 1]) != nullptr;
+                had = texture_cache_->Get(level_keys[i * extra_levels + n - 1]) != nullptr;
             }
             if (!had) {
                 levels = n;
@@ -5789,9 +5817,17 @@ private:
         if (entry.hd < 0 && entry.levels > 1) {
             const u64 levels_before = texture_cache_->stats().work_ns;
             for (size_t i = 0; i < faces.size(); ++i) {
+                texture::CacheKey k = key.faces[i];
                 for (u32 n = 1; n < entry.levels; ++n) {
                     u32& held = entry.level_generation[i * (entry.levels - 1) + n - 1];
-                    const texture::CacheKey k = MipLevelKey(key.faces[i], n);
+                    if (n <= extra_levels) {
+                        k = level_keys[i * extra_levels + n - 1];
+                    } else {
+                        // An existing image can have more levels than this draw requested.
+                        k.paddr += static_cast<u32>(texture::EncodedBytes(k.format, k.width, k.height));
+                        k.width >>= 1;
+                        k.height >>= 1;
+                    }
                     const texture::CachedTexture* level = texture_cache_->Get(k);
                     if (level == nullptr || level->generation == held) {
                         continue;
@@ -5938,7 +5974,7 @@ private:
         // into the twin, which then becomes the target (CommitPingPong, once the draw is recorded): only what the twin
         // lacks outside that box is copied, not the rows that changed.
         if (pingpong_box) {
-            pingpong_ = PingPong{found, *pingpong_box};
+            pingpong_.Reset(found, *pingpong_box);
             return found->image.get();
         }
         if (!found->twin_rows.empty()) {
@@ -5984,6 +6020,12 @@ private:
         rhi::Rect box;             // the image pixels the draw writes, every one of them
         // guest rows the twin was not given: other targets' dirty tiles cover them whole (PreparePingPong, gpu4)
         std::vector<std::pair<u32, u32>> lazy;
+
+        void Reset(Target* next = nullptr, rhi::Rect area = {}) {
+            target = next;
+            box = area;
+            lazy.clear();
+        }
     };
 
     // Every fragment of the draw replaces the target's colour, whatever was there: no blending (or one that only takes the
@@ -6340,7 +6382,8 @@ private:
         };
         // (rows of tiles outside the box's rows that other targets' dirty tiles cover whole, and that the target's own
         // draws since its last write-back did not touch, are left to those tiles: LazyTilesOn above)
-        std::vector<std::pair<u32, u32>> rows = t.twin_rows;
+        std::vector<std::pair<u32, u32>> filtered;
+        const auto* rows = &t.twin_rows;
         pingpong_.lazy.clear();
         if (LazyTilesOn() && t.height % 8 == 0 && !t.twin_rows.empty()) {
             std::vector<std::pair<u32, u32>> covering;  // guest memory of the dirty tiles that could be copied in
@@ -6370,45 +6413,45 @@ private:
                     }
                     return false;
                 };
-                rows.clear();
+                rows = &filtered;
                 for (const auto& [first, last] : t.twin_rows) {
                     for (u32 g = first / 8 * 8; g < last; g += 8) {
                         const u32 a = std::max(g, first), b = std::min(g + 8, last);
-                        JoinRows(lazy_row(g) && a == g && b == g + 8 ? pingpong_.lazy : rows, a, b);
+                        JoinRows(lazy_row(g) && a == g && b == g + 8 ? pingpong_.lazy : filtered, a, b);
                     }
                 }
             }
         }
         // (in rows outside twin_wide, the columns from twin_x1 on are the same in both: Target::TwinDiffers;
         // MH4N_AB_FEATURE=columns: the whole rows, as before)
-        const bool narrow = !AbOffFor("columns");
-        std::vector<std::pair<std::pair<u32, u32>, s32>> spans;  // (guest rows, right edge)
-        for (const auto& [first, last] : rows) {
-            u32 at = first;
-            for (const auto& [wa, wb] : t.twin_wide) {
-                if (wb <= at || wa >= last) continue;
-                if (wa > at) spans.push_back({{at, wa}, static_cast<s32>(std::min<u64>(w, t.twin_x1))});
-                spans.push_back({{std::max(wa, at), std::min(wb, last)}, static_cast<s32>(w)});
-                at = std::min(wb, last);
-            }
-            if (at < last) spans.push_back({{at, last}, static_cast<s32>(std::min<u64>(w, t.twin_x1))});
-        }
-        for (const auto& [range, right] : spans) {
-            const auto [first, last] = range;
-            const s32 xr = narrow ? right : static_cast<s32>(w);
+        const s32 right = static_cast<s32>(AbOffFor("columns") ? w : std::min<u64>(w, t.twin_x1));
+        const auto add_span = [&](u32 first, u32 last, s32 xr) {
             const s32 ya = static_cast<s32>(y.Host(t.height - std::min(last, t.height)));  // guest row 0 last
             const s32 yb = static_cast<s32>(y.Host(t.height - std::min(first, t.height)));
             add(0, ya, xr, std::min(yb, by0));                                      // above the box
             add(0, std::max(ya, by1), xr, yb);                                      // below it
             add(0, std::max(ya, by0), std::min(bx0, xr), std::min(yb, by1));        // beside it
             add(bx1, std::max(ya, by0), xr, std::min(yb, by1));
+        };
+        for (const auto& [first, last] : *rows) {
+            u32 at = first;
+            for (const auto& [wa, wb] : t.twin_wide) {
+                if (wb <= at || wa >= last) continue;
+                if (wa > at) add_span(at, wa, right);
+                add_span(std::max(wa, at), std::min(wb, last), static_cast<s32>(w));
+                at = std::min(wb, last);
+            }
+            if (at < last) add_span(at, last, right);
         }
-        u64 pixels = 0, lazy_px = 0;
-        for (const rhi::ImageCopyRegion& r : regions) pixels += u64{r.width} * r.height;
+        u64 lazy_px = 0;
         for (const auto& [a, b] : pingpong_.lazy) lazy_px += u64{y.Size(t.height - b, t.height - a)} * w;
         frame_.pingpong_lazy_px += lazy_px;
-        TraceEventF("pingpong {:08x} {}x{} box {},{} {}x{} copied {} px{}", t.paddr, t.width, t.height, box.x, box.y,
-                               box.width, box.height, pixels, lazy_px != 0 ? fmt::format(", left to other targets' tiles {} px", lazy_px) : "");
+        if (trace_.active) {
+            u64 pixels = 0;
+            for (const auto& r : regions) pixels += u64{r.width} * r.height;
+            TraceEventF("pingpong {:08x} {}x{} box {},{} {}x{} copied {} px{}", t.paddr, t.width, t.height, box.x, box.y,
+                        box.width, box.height, pixels, lazy_px != 0 ? fmt::format(", left to other targets' tiles {} px", lazy_px) : "");
+        }
         if (!regions.empty()) {
             composer_->EndPass(*rec_);
             const rhi::ImageCopyJob job{t.image.get(), t.twin.get(), regions};
@@ -6651,7 +6694,7 @@ private:
     }
 
     // The binding of one unit (design 4.8: a texture and a sampler per unit; vk_rasterizer.cpp's SyncTextureUnits).
-    TextureBinding BindUnit(const pica::PicaState& state, u32 unit, const std::vector<texture::TextureRef>& refs) {
+    TextureBinding BindUnit(const pica::PicaState& state, u32 unit, std::span<const texture::TextureRef> faces) {
         using texture::Type;
         const auto& regs = state.regs;
         const u32 config[3] = {texture::kTexture0, texture::kTexture1, texture::kTexture2};
@@ -6676,13 +6719,6 @@ private:
         if (pica::BitsOf(regs[config[unit] + 4], 0, 28) == 0) {
             return null_texture(true);  // an enabled unit with address 0: opaque black
         }
-        std::vector<const texture::TextureRef*>& faces = unit_faces_;  // (kept from draw to draw: no allocation)
-        faces.clear();
-        for (const texture::TextureRef& ref : refs) {
-            if (ref.unit == unit) {
-                faces.push_back(&ref);
-            }
-        }
         // A unit 0 type the PICA does not define (6, 7) is sampled as Texture2D (sampling.cpp), but TexturesOfDraw leaves it out:
         // describe the 2D texture from the registers the same way.
         texture::TextureRef undefined_type;
@@ -6695,7 +6731,7 @@ private:
             const u32 format_value = pica::BitsOf(regs[texture::kTexture0Format], 0, 4);
             undefined_type.format = static_cast<texture::Format>(format_value);
             if (texture::IsValidFormat(format_value) && texture::IsValidSize(undefined_type.width, undefined_type.height)) {
-                faces.push_back(&undefined_type);
+                faces = {&undefined_type, 1};
             }
         }
         if (faces.empty() || (cube && faces.size() != 6)) {
@@ -6704,17 +6740,17 @@ private:
         }
         // A 2D texture that is exactly a colour target held here samples the target's image (at its scale: the game draws
         // its picture through such textures); any other texture is decoded from guest memory, at 1x.
-        rhi::Image* image = options_.target_textures && faces.size() == 1 ? TargetAsTexture(state, *faces[0], unit, type == Type::Texture2D)
+        rhi::Image* image = options_.target_textures && faces.size() == 1 ? TargetAsTexture(state, faces[0], unit, type == Type::Texture2D)
                                                                           : nullptr;
         const bool game_texture = image == nullptr;  // (decoded from guest memory: the only kind PS1 style pixelates)
         if (image == nullptr) {
             if (ScaleLogLimit() != 0 && !scale_.IsOne()) {
-                for (const texture::TextureRef* f : faces) ScaleLogTexture(*f);
+                for (const auto& f : faces) ScaleLogTexture(f);
             }
             // (mipmaps, SetMipmaps) the levels the unit's lod word says, as many as are whole tiles: a 2D texture's or each
             // face's of a cube; level 0 alone with mipmaps off
             const u32 max_level = pica::BitsOf(regs[config[unit] + 3], 16, 4);
-            image = TextureImage(faces, mipmaps_ && max_level > 0 ? MipLevelsOf(faces[0]->width, faces[0]->height, max_level) : 1);
+            image = TextureImage(faces, mipmaps_ && max_level > 0 ? MipLevelsOf(faces[0].width, faces[0].height, max_level) : 1);
             // MH4N_AB_FEATURE=notex (a measurement aid, not the picture): while the phase is off, the game's textures
             // are the 1x1 null texture, to tell what their reads cost the GPU (the render targets read as textures stay)
             if (image != nullptr && AbOffFor("notex")) {
@@ -6726,7 +6762,7 @@ private:
             return null_texture(false);
         }
         fragment::sampling::SamplerParams sampler_params = fragment::sampling::SamplerParamsOf(state, unit);
-        if (ps1_level_ > 0 && game_texture && !cube && Ps1World(state, unit, *faces[0])) {
+        if (ps1_level_ > 0 && game_texture && !cube && Ps1World(state, unit, faces[0])) {
             // PS1 style's pixelated textures: the texels drawn as squares (nearest, no smoothing between them), and from level 2
             // on bigger ones, the texture at a half, a quarter or an eighth of its size (Ps1Small; its own image if that fails)
             sampler_params.mag_filter = sampler_params.min_filter = sampler_params.mip_filter = 0;
@@ -6734,7 +6770,7 @@ private:
                 sampler_params.lod_min = sampler_params.lod_max = 0;  // (mipmaps: level 0 alone, as the PS1 had no levels)
             }
             if (ps1_level_ >= 2) {
-                if (rhi::Image* small = Ps1Small(*faces[0], static_cast<u32>(ps1_level_ - 1))) {
+                if (rhi::Image* small = Ps1Small(faces[0], static_cast<u32>(ps1_level_ - 1))) {
                     image = small;
                 }
             }
@@ -6803,13 +6839,11 @@ private:
             binding.view = rhi::ImageView::ShadowStorage;
         } else {
             std::array<texture::TextureRef, 6> refs{};
-            std::vector<const texture::TextureRef*> faces;
             for (u32 face = 0; face < 6; ++face) {
                 refs[face] = texture::TextureRef{0, face, true, shadow->paddr[face], shadow->width, shadow->height,
                                                  static_cast<texture::Format>(shadow->format)};
-                faces.push_back(&refs[face]);
             }
-            rhi::Image* image = TextureImage(faces);
+            rhi::Image* image = TextureImage(refs);
             if (image == nullptr) {
                 ++frame_.texture_unavailable;
                 return binding;
@@ -6843,9 +6877,14 @@ private:
             }
         }
         texture::TexturesOfDraw(state.regs.data(), draw_refs_);  // (into a vector kept from draw to draw)
+        // TexturesOfDraw emits units in order, with all faces of a cube together.
+        const std::span<const texture::TextureRef> refs(draw_refs_);
+        size_t end = 0;
         for (u32 unit = 0; unit < 3; ++unit) {
+            const size_t first = end;
+            while (end < refs.size() && refs[end].unit == unit) ++end;
             if (used[unit]) {
-                desc.units[unit] = BindUnit(state, unit, draw_refs_);
+                desc.units[unit] = BindUnit(state, unit, refs.subspan(first, end - first));
             }
         }
         for (std::size_t i = tex_old_before; i < tex_old_.size(); ++i) {
@@ -6916,7 +6955,7 @@ private:
             FlushHeldCpuDraw();
         }
         self_sampled_ = false;
-        pingpong_ = PingPong{};
+        pingpong_.Reset();
         ready_handle_ = nullptr;
         // The recording is opened (or submitted at its draw limit) only for a draw that is not left out for the hidden
         // touch screen, below: the hidden touch screen's GX list, all of whose draws are left out, opened one that its
@@ -7255,8 +7294,9 @@ private:
             const bool upload_indices = loaded.index_type != vertex::IndexType::None && !pull_draw;
             const auto part = [](u64 size) { return (std::max<u64>(size, 16) + 15) & ~u64{15}; };
             u64 upload = upload_indices ? part(loaded.index_data.size()) : 0;
-            std::array<u64, 16> reused_at;  // (a buffer's copy in the vertex cache, VcLookup; ~0 none)
-            reused_at.fill(~u64{0});
+            // VcLookup supplies cached offsets. For a pull draw, fill the rest here too for the shader's header.
+            std::array<u64, shader::kPullHeaderWords> buffer_offsets;
+            buffer_offsets.fill(~u64{0});
             bool vcache = vcache_bytes_ != 0 && !AbOffFor("vcache");
             if (vcache) {
                 // (room for every buffer of the draw the cache may take, before any is looked up: a reset submits the
@@ -7274,8 +7314,8 @@ private:
             }
             for (size_t i = 0; i < loaded.buffers.size(); ++i) {
                 const vertex::VertexBuffer& b = loaded.buffers[i];
-                if (vcache && i < 16 && b.source != nullptr && b.Bytes() >= kVertexCacheMin) {
-                    reused_at[i] = VcLookup(b, part(b.Bytes()));
+                if (vcache && i < buffer_offsets.size() && b.source != nullptr && b.Bytes() >= kVertexCacheMin) {
+                    buffer_offsets[i] = VcLookup(b, part(b.Bytes()));
                     continue;
                 }
                 upload += part(b.Bytes());
@@ -7311,13 +7351,16 @@ private:
             u64 at = 0;
             for (size_t i = 0; i < loaded.buffers.size(); ++i) {
                 const vertex::VertexBuffer& b = loaded.buffers[i];
-                if (i < 16 && reused_at[i] != ~u64{0}) {
-                    vertex_buffers.push_back(rhi::VertexBufferBinding{vertex_ring_->GetBuffer().get(), reused_at[i]});
-                    continue;
+                u64 offset = i < buffer_offsets.size() ? buffer_offsets[i] : ~u64{0};
+                if (offset == ~u64{0}) {
+                    b.CopyTo(upload_alloc->data.data() + at);  // from guest memory
+                    offset = upload_alloc->offset + at;
+                    at += part(b.Bytes());
+                    if (pull_draw) buffer_offsets[i] = offset;  // PullRange checked every binding fits the header
                 }
-                b.CopyTo(upload_alloc->data.data() + at);  // from guest memory
-                vertex_buffers.push_back(rhi::VertexBufferBinding{vertex_ring_->GetBuffer().get(), upload_alloc->offset + at});
-                at += part(b.Bytes());
+                if (!pull_draw) {
+                    vertex_buffers.push_back(rhi::VertexBufferBinding{vertex_ring_->GetBuffer().get(), offset});
+                }
             }
             if (upload_indices) {
                 std::memcpy(upload_alloc->data.data() + at, loaded.index_data.data(), loaded.index_data.size());
@@ -7332,7 +7375,7 @@ private:
                 // then finds the right one, not that of whatever the ring held there before.
                 u32* words = reinterpret_cast<u32*>(upload_alloc->data.data() + pull_at);
                 for (u32 b = 0; b < shader::kPullHeaderWords; ++b) {
-                    words[b] = b < vertex_buffers.size() ? static_cast<u32>(vertex_buffers[b].offset) : 0u;
+                    words[b] = b < loaded.buffers.size() ? static_cast<u32>(buffer_offsets[b]) : 0u;
                 }
                 if (pull_cached_list_word_ == 0) {
                     WritePullList(loaded, reinterpret_cast<u8*>(words + shader::kPullHeaderWords));
@@ -7378,7 +7421,6 @@ private:
                     pull_job_.table_word = pull_cached_table_word_;
                 }
                 desc.first_instance = header_word;
-                vertex_buffers.clear();
                 index_buffer = vertex_ring_->GetBuffer().get();
                 index_offset = u64{indices_word} * 4;
                 index_type = rhi::IndexType::U32;
@@ -7651,7 +7693,7 @@ private:
         if (result.ok() && !result->skipped) {
             last_draw_target_ = LastDrawTarget{color_address, depth_address, desc.target.color, desc.target.depth, true};
         }
-        pingpong_ = PingPong{};
+        pingpong_.Reset();
         section(frame_.compose_us);
         if (!result.ok()) {
             MH4N_LOG(Error, kLog, "draw: {}", result.error());
@@ -9208,12 +9250,14 @@ private:
     std::chrono::steady_clock::time_point adapt_since_ = std::chrono::steady_clock::now();
     std::shared_ptr<std::atomic<bool>> reserving_ = std::make_shared<std::atomic<bool>>(false);
     std::unique_ptr<texture::AsyncDecoder> decoder_;
+    u64 decoder_retry_frame_ = 0;
     std::unique_ptr<fragment::sampling::SamplerCache> samplers_;
     std::map<TexImageKey, TexImage> texture_images_;
     // (render2) the last images TextureImage found, kept while none has been erased since (tex_image_gen_): every texture
     // of every draw searched the map, six cache keys compared at each step
     struct RecentTexImage {
-        TexImageKey key;
+        // Keep the 2D key inline. A cube's other five faces are already in the map.
+        texture::CacheKey first;
         std::map<TexImageKey, TexImage>::iterator it;
         u64 gen = 0;
     };
@@ -9224,8 +9268,9 @@ private:
         if (!on) return texture_images_.find(key);
         for (size_t i = 0; i < recent_tex_images_.size(); ++i) {
             const RecentTexImage& r = recent_tex_images_[i];
-            if (r.gen == tex_image_gen_ && r.key.cube == key.cube && r.key.faces[0] == key.faces[0] &&
-                (!key.cube || r.key.faces == key.faces)) {
+            if (r.gen == tex_image_gen_ && r.first == key.faces[0] && r.it->first.cube == key.cube &&
+                (!key.cube || r.it->first.faces == key.faces)) {
+                if (i == 0) return r.it;
                 const RecentTexImage hit = r;
                 for (size_t j = i; j > 0; --j) recent_tex_images_[j] = recent_tex_images_[j - 1];
                 recent_tex_images_[0] = hit;
@@ -9235,7 +9280,7 @@ private:
         const auto it = texture_images_.find(key);
         if (it != texture_images_.end()) {
             for (size_t j = recent_tex_images_.size() - 1; j > 0; --j) recent_tex_images_[j] = recent_tex_images_[j - 1];
-            recent_tex_images_[0] = RecentTexImage{key, it, tex_image_gen_};
+            recent_tex_images_[0] = RecentTexImage{key.faces[0], it, tex_image_gen_};
         }
         return it;
     }
@@ -9338,7 +9383,6 @@ private:
     bool last_ready_valid_ = false;
     // the draw path's lists, kept from draw to draw so that a draw allocates none (BindTextures, BindUnit, DrawImpl)
     std::vector<texture::TextureRef> draw_refs_;
-    std::vector<const texture::TextureRef*> unit_faces_;
     std::vector<rhi::VertexBufferBinding> draw_buffers_;
     u64 seen_sampler_creates_ = 0;
 
