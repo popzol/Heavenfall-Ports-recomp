@@ -1,15 +1,13 @@
 package com.mh4u.port;
 
+import io.github.popzol.heavenfall.SaveIO;
+
 import android.content.Context;
 import android.os.Environment;
 import android.util.Log;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 
 /**
  * The port's visible folder (v11, E8: "where are the builder's tools?", and E7's backups): a folder the player can see
@@ -104,15 +102,6 @@ final class PublicFolder {
 
     /** One file to another (a temporary file renamed over it: a cut never leaves half a file). */
     static void copy(File from, File to) throws IOException {
-        File tmp = new File(to.getPath() + ".part");
-        try (InputStream in = new FileInputStream(from); OutputStream out = new FileOutputStream(tmp)) {
-            byte[] buf = new byte[1 << 16];
-            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-        }
-        if (to.exists() && !to.delete() || !tmp.renameTo(to)) {
-            tmp.delete();
-            throw new IOException("can't put " + to);
-        }
-        to.setLastModified(from.lastModified());
+        SaveIO.copy(from, to);
     }
 }

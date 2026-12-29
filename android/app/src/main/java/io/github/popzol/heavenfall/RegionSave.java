@@ -2,8 +2,6 @@ package io.github.popzol.heavenfall;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -211,14 +209,6 @@ public final class RegionSave {
     }
 
     private static void copyTree(File from, File to) throws IOException {
-        if (from.isDirectory()) {
-            if (!to.isDirectory() && !to.mkdirs()) throw new IOException("no folder " + to);
-            File[] children = from.listFiles();
-            if (children != null) for (File child : children) copyTree(child, new File(to, child.getName()));
-        } else if (from.isFile()) {
-            File parent = to.getParentFile();
-            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("no folder " + parent);
-            Files.copy(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        }
+        if (SaveIO.present(from)) SaveIO.copyTree(from, to);
     }
 }

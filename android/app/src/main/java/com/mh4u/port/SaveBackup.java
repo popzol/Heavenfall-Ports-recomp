@@ -1,5 +1,7 @@
 package com.mh4u.port;
 
+import io.github.popzol.heavenfall.SaveIO;
+
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.util.Log;
@@ -70,13 +72,13 @@ final class SaveBackup {
             File base = PublicFolder.backups(c);
             if (base == null) base = SaveFolder.backups(c);
             String name = new SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.ROOT).format(new Date(now)) + "_" + kind;
-            File dest = new File(base, name), tmp = new File(base, name + ".part");
+            File dest = SaveIO.unique(new File(base, name)), tmp = new File(base, name + ".part");
             try {
                 base.mkdirs();
                 deleteTree(tmp);
+                if (tmp.exists()) throw new IOException("stale backup " + tmp);
                 copyTree(sdmc, new File(tmp, "sdmc"));
-                deleteTree(dest);
-                if (!tmp.renameTo(dest)) throw new IOException("can't name " + dest);
+                SaveIO.move(tmp, dest);
                 prune(base, update ? "_update-" : "_daily");
                 done = "the save backed up to " + dest + " (" + (size >> 10) + " KB" + (inside ? ", the save is in the app's own folder" : "") + ")";
             } catch (IOException e) {
@@ -108,13 +110,13 @@ final class SaveBackup {
         if (base == null) base = SaveFolder.backups(c);
         String name = new SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.ROOT).format(new Date()) + "_before-update-"
                       + to.replaceAll("[^0-9A-Za-z.]", "");
-        File dest = new File(base, name), tmp = new File(base, name + ".part");
+        File dest = SaveIO.unique(new File(base, name)), tmp = new File(base, name + ".part");
         try {
             base.mkdirs();
             deleteTree(tmp);
+            if (tmp.exists()) throw new IOException("stale backup " + tmp);
             copyTree(sdmc, new File(tmp, "sdmc"));
-            deleteTree(dest);
-            if (!tmp.renameTo(dest)) throw new IOException("can't name " + dest);
+            SaveIO.move(tmp, dest);
             prune(base, "_before-update-");
             return "the save backed up to " + dest + " (" + (size >> 10) + " KB)";
         } catch (IOException e) {
@@ -141,13 +143,7 @@ final class SaveBackup {
     }
 
     static void copyTree(File from, File to) throws IOException {
-        if (from.isDirectory()) {
-            if (!to.isDirectory() && !to.mkdirs()) throw new IOException("can't make " + to);
-            File[] kids = from.listFiles();
-            if (kids != null) for (File k : kids) copyTree(k, new File(to, k.getName()));
-        } else if (from.isFile()) {
-            PublicFolder.copy(from, to);
-        }
+        SaveIO.copyTree(from, to);
     }
 
     static void deleteTree(File f) {
