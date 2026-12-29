@@ -4,7 +4,7 @@
 
 ## Heavenfall for PC
 
-### Unreleased
+### 1.4.0
 
 - Compatible builds use 178 MiB of game memory by default when enough RAM is available.
 - You can restore the original limit under System by turning off Expanded game memory.
@@ -53,8 +53,10 @@
 
 ## Heavenfall for Android
 
-### Unreleased
+### 1.4.0
 
+- Heavenfall Beta 0.5.1 can add Monster Hunter 4G's exclusive weapons, armor, Palico gear and event quests.
+- They come from your own copy of Monster Hunter 4G 1.2 (Rev 1): More, Monster Hunter 4G.
 - Compatible builds use 178 MiB of game memory by default when enough RAM is available.
 - You can restore the original limit under System by turning off Expanded game memory.
 - After Continue, the loading screen stays visible briefly while missing village textures finish loading.
@@ -953,7 +955,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ## Heavenfall para PC
 
-### Sin publicar
+### 1.4.0
 
 - Las versiones compatibles usan 178 MiB para el juego por defecto si hay suficiente RAM disponible.
 - Puedes recuperar el límite original desactivando Memoria ampliada del juego en Sistema.
@@ -1002,8 +1004,10 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ## Heavenfall para Android
 
-### Sin publicar
+### 1.4.0
 
+- Heavenfall Beta 0.5.1 puede añadir las armas, armaduras, equipo de camaradas y misiones de evento exclusivos de Monster Hunter 4G.
+- Salen de tu propia copia de Monster Hunter 4G 1.2 (Rev 1): Más, Monster Hunter 4G.
 - Las versiones compatibles usan 178 MiB para el juego por defecto si hay suficiente RAM disponible.
 - Puedes recuperar el límite original desactivando Memoria ampliada del juego en Sistema.
 - Tras Continuar, la pantalla de carga permanece unos instantes mientras terminan de cargarse las texturas del pueblo.
