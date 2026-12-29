@@ -156,6 +156,7 @@ bool CopyTree(const std::string& from, const std::string& to, std::string* error
     std::error_code ec;
     for (fs::directory_iterator it(P(from), ec), end; !ec && it != end; it.increment(ec)) {
         const std::string name = U(it->path().filename());
+        if (name.starts_with(".mh4n-")) continue;
         std::error_code e2;
         if (it->is_directory(e2)) {
             if (!CopyTree(from + "/" + name, to + "/" + name, error)) return false;
@@ -801,12 +802,25 @@ bool CopySavePart(const std::string& src, const std::string& dst, bool directory
     return directory ? CopyTree(src, dst, error) : CopyFileChecked(src, dst, error);
 }
 bool CopySaveInto(const std::string& root, const std::string& keep, std::string* error) {
+    if (!save_io::Prepare(P(root))) {
+        *error = "save busy or recovery pending";
+        return false;
+    }
     bool any = false;
     for (const char* t : kTitles) {
         const auto title = keep + "/" + t;
         if (!CopySavePart(DataDir(root, t), title + "/data", true, any, error) ||
             !CopySavePart(MetaFile(root, t), title + "/00000001.metadata", false, any, error) ||
             !CopySavePart(ExtDir(root, t), title + "/extdata", true, any, error)) return false;
+    }
+    for (const char* t : kTitles) {
+        const auto title = P(keep) / t;
+        if (!save_io::Same(P(DataDir(root, t)), title / "data") ||
+            !save_io::Same(P(MetaFile(root, t)), title / "00000001.metadata") ||
+            !save_io::Same(P(ExtDir(root, t)), title / "extdata")) {
+            *error = "save changed during backup";
+            return false;
+        }
     }
     return any;
 }
@@ -887,7 +901,7 @@ std::string backup_make(const std::string& dir, const std::string& save_root, co
         *error = "could not write " + dir + "/" + kPointer;
         return "";
     }
-    if (!previous.empty() && previous != made) DeleteTree(previous);
+    if (!previous.empty() && previous != made && save_io::Covers(P(previous), P(made))) DeleteTree(previous);
     return made;
 }
 
@@ -928,6 +942,12 @@ std::string RegionCopy(const std::string& root, const std::string& dir, int64_t 
         if (!CopySavePart(data, partial + "/title/00040000/" + t + "/data", true, any, error) ||
             !CopySavePart(ext, partial + "/extdata/00000000/" + region_extdata(region), true, any, error)) break;
     }
+    for (const char* region : {kUsa, kEur}) {
+        const auto title = region_save_title(region);
+        if (!save_io::Same(P(Parent(DataDir(root, title))), P(partial + "/title/00040000/" + title + "/data")) ||
+            !save_io::Same(P(ExtDir(root, title)), P(partial + "/extdata/00000000/" + region_extdata(region))))
+            *error = "save changed during regional backup";
+    }
     std::string name = stamp;
     for (int n = 2; error->empty() && Exists(dir + "/" + name); n++) name = std::string(stamp) + "-" + std::to_string(n);
     if (!error->empty() || !Move(partial, dir + "/" + name)) {
@@ -946,6 +966,11 @@ SaveMoveResult save_move_for_region(const std::string& root, const std::string& 
                              (region_known(to) ? to : "?") + " one: ";
     if (from == to || !region_known(from) || !region_known(to) || root.empty()) {
         r.line = what + "nothing to do (no change of region)";
+        return r;
+    }
+    if (!save_io::Prepare(P(root))) {
+        r.what = SaveMove::failed_split;
+        r.line = what + "save busy or recovery pending";
         return r;
     }
     if (!save_has_hunters(root, from)) {
@@ -968,39 +993,22 @@ SaveMoveResult save_move_for_region(const std::string& root, const std::string& 
     // 2. the moves: what is in `to`'s places is set aside (the copy has it too), `from`'s save and extdata go there; any step
     // that fails puts back everything done before it
     const std::string tf = region_save_title(from), tt = region_save_title(to);
-    std::vector<std::pair<std::string, std::string>> aside, moved;  // (the place, where it went)
-    auto set_aside = [&](const std::string& place) {
-        if (!Exists(place)) return true;
-        std::string away = place + ".region-replaced";
-        for (int n = 2; Exists(away); n++) away = place + ".region-replaced-" + std::to_string(n);
-        if (!Move(place, away)) return false;
-        aside.emplace_back(place, away);
-        return true;
+    std::vector<save_io::Part> parts;
+    auto relocate = [&](const std::string& src, const std::string& dst, const char* name) {
+        std::error_code ec;
+        const bool present = fs::exists(P(src), ec);
+        parts.push_back({present ? P(src) : fs::path(), P(dst), P(root) / ".mh4n-prior" / name});
+        return !ec;
     };
-    auto move_one = [&](const std::string& a, const std::string& b) {
-        if (!Exists(a)) return true;
-        MakeDirs(Parent(b));
-        if (!Move(a, b)) return false;
-        moved.emplace_back(a, b);
-        return true;
-    };
-    // each place moves only when `from` still has it: what a move cut short (a start ended between two steps) already took
-    // to `to` stays there. The extdata first and the save's folder last, so that until the last step `from` still has its
-    // hunters and the next start finishes the move (Heavenfall's docs/bugs.md B509)
-    auto relocate = [&](const std::string& a, const std::string& b) { return !Exists(a) || (set_aside(b) && move_one(a, b)); };
-    const bool ok = relocate(ExtDir(root, tf), ExtDir(root, tt)) && relocate(MetaFile(root, tf), MetaFile(root, tt)) &&
-                    relocate(DataDir(root, tf), DataDir(root, tt));
-    if (!ok) {
-        const DWORD code = GetLastError();
-        bool back = true;
-        for (auto it = moved.rbegin(); it != moved.rend(); ++it) back = Move(it->second, it->first) && back;
-        for (auto it = aside.rbegin(); it != aside.rend(); ++it) back = Move(it->second, it->first) && back;
+    if (!relocate(ExtDir(root, tf), ExtDir(root, tt), "ext") ||
+        !relocate(MetaFile(root, tf), MetaFile(root, tt), "meta") ||
+        !relocate(DataDir(root, tf), DataDir(root, tt), "data") ||
+        !save_io::Install(parts, [] { return true; }, P(root))) {
+        const bool back = save_io::Recover(P(root));
         r.what = back ? SaveMove::failed : SaveMove::failed_split;
-        r.line = what + "not moved: a folder could not be moved (error " + std::to_string(code) + "); " +
-                 (back ? "everything put back" : "NOT everything could be put back") + ", the copy in " + r.backup;
+        r.line = what + (back ? "everything put back" : "recovery pending") + ", the copy in " + r.backup;
         return r;
     }
-    for (const auto& a : aside) DeleteTree(a.second);  // (each is in the copy)
     r.what = SaveMove::moved;
     r.line = what + "moved, the copy of both first in " + r.backup;
     return r;
@@ -1138,10 +1146,9 @@ bool RunLock::take(const std::string& dir, int wait_ms) {
             return true;
         }
         const DWORD error = GetLastError();
-        // held by another: a sharing violation, or the file is there and refuses us. Anything else (a folder that cannot be
-        // written) leaves no lock to take: go on without one rather than keep the program from playing
+        // A failed lock cannot authorize a second writer.
         const bool held_by_other = error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION || (error == ERROR_ACCESS_DENIED && Exists(file8));
-        if (!held_by_other && ++unclear >= 5) return true;
+        if (!held_by_other && ++unclear >= 5) return false;
         if (GetTickCount64() >= deadline && held_by_other) return false;
         std::this_thread::sleep_for(std::chrono::milliseconds(held_by_other ? 100 : 40));
     }
@@ -1687,6 +1694,8 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
             next = next.without_library();
             const SaveMoveResult moved = save_move_for_region(p.save_root, p.region_backups, inst.region, region, NowMs());
             report.log("update: " + moved.line);
+            if (moved.what == SaveMove::failed || moved.what == SaveMove::failed_split)
+                return finish(Result::failed, FailText(Fail::write_failed, 0, es), moved.line);
             if (moved.what != SaveMove::nothing) {
                 const char* word = moved.what == SaveMove::moved       ? "moved"
                                    : moved.what == SaveMove::both_kept   ? "both_kept"
@@ -1819,6 +1828,10 @@ int mount(const MountArgs& args, const Places& p, const std::string& base, const
     if (!lock.take(p.dir, lock_wait_ms)) {
         report.error(running_text(es));
         return kExitRunning;
+    }
+    if (!save_io::Prepare(P(p.save_root))) {
+        report.error(T(es, "Save busy or recovery pending.", "Partida en uso o recuperación pendiente."));
+        return 1;
     }
     // everything is checked before anything is changed: a mount that cannot be made leaves the options and MH XX's path
     if (args.has_xx && !IsFile(args.xx)) {
