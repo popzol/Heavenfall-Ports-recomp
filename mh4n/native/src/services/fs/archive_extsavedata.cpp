@@ -13,9 +13,7 @@
 // Extdata (N1-13). Departures from Azahar:
 //  - An archive path shorter than the 12 bytes of an extdata id is "invalid path"; Azahar reads past its end.
 //  - Without --user an extdata is not there and creating one is refused (host failure).
-// Like Azahar, the icon of CreateExtSaveData is written under the id as the game gave it, while everything
-// else of a shared extdata is under the id with the high word 0x48000; so the icon of a shared extdata whose
-// high word is not 0x48000 is lost, as it is in Azahar.
+// The icon follows the corrected shared archive id so it can be written and checked.
 #include <cstring>
 
 #include <fmt/format.h>
@@ -172,22 +170,20 @@ public:
         }
         // These folders are always made with an extdata.
         const std::string base = ExtSaveDataFolder(mount_point_, corrected);
-        host::CreateFullPath(base + "user/");
-        host::CreateFullPath(base + "boss/");
+        if (!host::CreateFullPath(base + "user/") || !host::CreateFullPath(base + "boss/")) {
+            return kResultHostFailure;
+        }
         // heavenfall: what the program left in hf_seed/ (the flag files the game reads once a session) goes into user/ now
-        ApplyExtDataSeed(host::ToPath(base));
+        if (ApplyExtDataSeed(host::ToPath(base)) < 0) return kResultHostFailure;
 
         const std::array<u8, 16> bytes = EncodeFormatInfo(info);
         if (!host::WriteFileDurably(base + "metadata", bytes.data(), bytes.size())) {
-            return kResultUnknown;  // Azahar: "TODO(Subv): Find the correct error code"
+            return kResultHostFailure;
         }
-        // The icon goes under the id as given (see the top of this file); a folder that is not there makes
-        // the write fail, quietly. With no icon (Azahar's std::nullopt) no file is made.
-        if (icon) {
-            host::WriteFileDurably(ExtSaveDataFolder(mount_point_, id) + "icon", icon->data(), icon->size());
+        if (icon && !host::WriteFileDurably(base + "icon", icon->data(), icon->size())) {
+            return kResultHostFailure;
         }
-        host::SyncDirectoryTree(base);
-        return kResultSuccess;
+        return host::SyncDirectoryTree(base) ? kResultSuccess : kResultHostFailure;
     }
 
     Result DeleteExtData(u32 media_type, u32 high, u32 low) override {
