@@ -1,5 +1,7 @@
 package com.mh4u.port;
 
+import io.github.popzol.heavenfall.SaveIO;
+
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
@@ -78,29 +80,31 @@ public class ExtraImportActivity extends Activity {
         File staged = stagedDir(c), ready = new File(staged, "ready");
         if (!ready.exists()) return;
         try {
-            int copied = 0;
+            if (!ready.delete()) throw new IOException("can't consume quest import");
+            File root = SaveFolder.active(c);
+            File incoming = new File(root, ".mh4u-quests");
+            File old = new File(root, ".mh4u-quests-old");
+            SaveFolder.clearStage(incoming);
+            if (old.exists()) throw new IOException("previous quests still in " + old);
+            String stamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
+            File keep = SaveIO.unique(new File(SaveFolder.backups(c), stamp + "-dlc"));
+            SaveIO.Transfer transfer = new SaveIO.Transfer();
             for (String t : SaveFolder.TITLES) {
-                File[] files = new File(staged, t).listFiles(f -> f.isFile() && QUEST.matcher(f.getName()).matches());
-                if (files == null || files.length == 0) continue;
-                File user = new File(SaveFolder.extDir(SaveFolder.active(c), t), "user");
+                File dir = new File(staged, t);
+                if (!dir.exists()) continue;
+                File[] files = dir.listFiles(f -> f.isFile() && QUEST.matcher(f.getName()).matches());
+                if (files == null) throw new IOException("can't read " + dir);
+                File user = new File(SaveFolder.extDir(root, t), "user");
                 if (!user.isDirectory()) throw new IOException("no extra data at " + user);
-                File keep = null;
                 for (File f : files) {
-                    File old = new File(user, f.getName());
-                    if (!old.isFile()) continue;
-                    if (keep == null) {
-                        String stamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
-                        keep = new File(SaveFolder.backups(c), stamp + "-dlc/" + t + "/extdata/user");
-                    }
-                    SaveFolder.copyChecked(old, new File(keep, f.getName()));
+                    File live = new File(user, f.getName());
+                    if (live.isFile()) SaveIO.copy(live, new File(keep, t + "/extdata/user/" + f.getName()));
+                    File tmp = new File(incoming, t + "/" + f.getName());
+                    SaveIO.copy(f, tmp);
+                    transfer.add(tmp, live, new File(old, t + "/" + f.getName()));
                 }
-                for (File f : files) {
-                    SaveFolder.copyChecked(f, new File(user, f.getName()));
-                    copied++;
-                }
-                Log.i(TAG, "dlc import: " + files.length + " quest files into " + user + (keep != null ? ", the old ones in " + keep : ""));
             }
-            if (copied == 0) throw new IOException("nothing staged");
+            SaveFolder.install(transfer, incoming, old, () -> {});
             SaveActivity.deleteTree(staged);
         } catch (IOException e) {
             Log.e(TAG, "dlc import: " + e.getMessage());
@@ -429,10 +433,11 @@ public class ExtraImportActivity extends Activity {
     /** The quest files (if any) staged for GameActivity, then the restart. */
     private void stageQuestsAndRestart() {
         File staged = stagedDir(this);
-        SaveActivity.deleteTree(staged);
         File to = new File(staged, playerTitle());
         try {
+            SaveFolder.clearStage(staged);
             for (File q : found.quests) SaveFolder.copyChecked(q, new File(to, q.getName().toLowerCase(Locale.ROOT)));
+            if (!found.quests.isEmpty()) SaveIO.write(new File(staged, "ready"), new byte[0]);
         } catch (IOException e) {
             SaveActivity.deleteTree(staged);
             Log.e(TAG, "dlc import: " + e.getMessage());
@@ -448,7 +453,6 @@ public class ExtraImportActivity extends Activity {
             return;
         }
         if (!found.quests.isEmpty()) {
-            SaveActivity.writeBytes(new File(staged, "ready"), new byte[0]);
             Log.i(TAG, "dlc import: " + found.quests.size() + " quest files from " + found.from + " staged");
         }
         main.setEnabled(false);

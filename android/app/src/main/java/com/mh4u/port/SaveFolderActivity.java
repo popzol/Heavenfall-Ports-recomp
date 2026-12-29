@@ -466,7 +466,8 @@ public class SaveFolderActivity extends Activity {
                 c.add(new Look.Choice(es ? "Poner ahí la partida de este dispositivo (" + SaveFolder.when(mine.time) + ")"
                                          : "Put this device's save there (" + SaveFolder.when(mine.time) + ")", false, () -> {
                     try {
-                        SaveFolder.copySave(SaveFolder.local(a), p.folder);
+                        SaveFolder.backup(a, p.folder, "folder");
+                        SaveFolder.copySave(SaveFolder.local(a), p.folder, () -> {});
                     } catch (IOException e) {
                         android.util.Log.e("MH4U", "save folder: " + e.getMessage());
                     }

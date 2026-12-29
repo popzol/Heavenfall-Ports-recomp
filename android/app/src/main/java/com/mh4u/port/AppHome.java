@@ -1,5 +1,7 @@
 package com.mh4u.port;
 
+import io.github.popzol.heavenfall.SaveIO;
+
 import android.content.Context;
 import android.system.ErrnoException;
 import android.system.Os;
@@ -88,13 +90,14 @@ final class AppHome {
         // (only what is the app's: its small files at the top and the folders it writes in. A player's folders there - the
         // game's files, a backup - and big files stay where they are: copying them would take minutes for nothing)
         int[] count = {0};
-        File[] kids = ext.listFiles();
-        if (kids != null)
-            for (File k : kids)
-                if (!skipped(k.getName()) && (k.isDirectory() ? owned(k.getName()) : k.isFile() && k.length() <= TOP_FILE_MAX))
-                    copyTree(k, new File(own, k.getName()), count);
-        writeText(new File(own, MOVED), ext.getAbsolutePath());
-        writeText(new File(own, MARK), own.getAbsolutePath());
+        try {
+            copyHome(ext, own, count, false);
+            write(new File(own, MOVED), ext.getAbsolutePath());
+            write(new File(own, MARK), own.getAbsolutePath());
+        } catch (IOException e) {
+            Log.e(TAG, "home: migration incomplete", e);
+            return;
+        }
         Log.i(TAG, "home: " + count[0] + " file(s) copied from " + ext);
     }
 
@@ -113,23 +116,33 @@ final class AppHome {
         if (mark.isFile() && own.getAbsolutePath().equals(read(mark))) return;
         File ext = c.getExternalFilesDir(null);
         int[] count = {0};
-        File[] kids = ext == null ? null : ext.listFiles();
-        if (kids != null)
-            for (File k : kids) {
-                if (skipped(k.getName())) continue;
-                if (k.isDirectory() && k.getName().equals("user")) copyUser(k, new File(own, "user"), count);
-                else if (k.isDirectory() ? owned(k.getName()) : k.isFile() && k.length() <= TOP_FILE_MAX)
-                    copyTree(k, new File(own, k.getName()), count);
-            }
-        writeText(mark, own.getAbsolutePath());
+        if (ext == null) return;
+        try {
+            copyHome(ext, own, count, true);
+            write(mark, own.getAbsolutePath());
+        } catch (IOException e) {
+            Log.e(TAG, "home: migration incomplete", e);
+            return;
+        }
         Log.i(TAG, "home: the private folder " + own + " (Android 9 and 10); " + count[0] + " file(s) copied from " + ext);
     }
 
+    private static void copyHome(File ext, File own, int[] count, boolean skipMods) throws IOException {
+        File[] kids = ext.listFiles();
+        if (kids == null) throw new IOException("can't read " + ext);
+        for (File k : kids) {
+            if (skipped(k.getName())) continue;
+            if (skipMods && k.isDirectory() && k.getName().equals("user")) copyUser(k, new File(own, "user"), count);
+            else if (k.isDirectory() ? owned(k.getName()) : k.isFile() && k.length() <= TOP_FILE_MAX)
+                copyTree(k, new File(own, k.getName()), count);
+        }
+    }
+
     /** user/ without load/mods. */
-    private static void copyUser(File user, File to, int[] count) {
+    private static void copyUser(File user, File to, int[] count) throws IOException {
         to.mkdirs();
         File[] list = user.listFiles();
-        if (list == null) return;
+        if (list == null) throw new IOException("can't read " + user);
         for (File f : list) {
             if (f.isDirectory() && f.getName().equals("load")) {
                 File[] load = f.listFiles();
@@ -206,12 +219,17 @@ final class AppHome {
                 if (err == OsConstants.EACCES || err == OsConstants.EPERM) {
                     if (stamp == null) stamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
                     File aside = new File(dir, k.getName() + ".other-app-" + stamp);
-                    if (k.renameTo(aside)) {
+                    File staged = SaveIO.unique(new File(dir, name + ".repair.tmp"));
+                    try {
                         int[] n = {0};
-                        copyTree(aside, k, n);
-                        Log.w(TAG, "home: " + k + " belonged to another app: made again (" + n[0] + " file(s)); the old one is " + aside.getName());
-                    } else {
-                        Log.w(TAG, "home: " + k + " belongs to another app and can't be moved aside");
+                        copyTree(k, staged, n);
+                        SaveIO.Transfer transfer = new SaveIO.Transfer();
+                        transfer.add(staged, k, aside);
+                        transfer.install(() -> {});
+                        Log.w(TAG, "home: " + k + " made again (" + n[0] + " files), original in " + aside);
+                    } catch (IOException e) {
+                        SaveFolder.deleteTree(staged);
+                        Log.w(TAG, "home: couldn't repair " + k, e);
                     }
                 } else {
                     repair(k, depth + 1, seen);
@@ -253,25 +271,25 @@ final class AppHome {
         }
     }
 
-    private static void copyTree(File from, File to, int[] count) {
-        if (from.isDirectory() && from.getName().equals("cache")) return;  // (user/cache: the pipelines, made again)
+    static void copyTree(File from, File to, int[] count) throws IOException {
         if (from.isDirectory()) {
-            to.mkdirs();
-            File[] list = from.listFiles();
-            if (list != null) for (File f : list) copyTree(f, new File(to, f.getName()), count);
-            return;
-        }
-        if (!from.canRead() || to.exists()) return;
-        // (through a temporary file: a copy cut short - the app closed meanwhile - is never taken for a whole one by the
-        // next start, which skips what is there)
-        File tmp = new File(to.getParentFile(), to.getName() + ".copy.tmp");
-        try {
-            copy(from, tmp);
-            if (!tmp.renameTo(to)) throw new IOException("can't rename " + tmp.getName());
+            if (from.getName().equals("cache")) return;
+            // Do not expose a half-copied SD card under the name the game opens.
+            boolean stage = from.getName().equals("sdmc") && !SaveIO.present(to);
+            File dest = stage ? SaveIO.unique(new File(to.getPath() + ".copy.tmp")) : to;
+            try {
+                if (!dest.isDirectory() && !dest.mkdirs()) throw new IOException("can't make " + dest);
+                File[] list = from.listFiles();
+                if (list == null) throw new IOException("can't read " + from);
+                for (File f : list) copyTree(f, new File(dest, f.getName()), count);
+                if (stage) SaveIO.move(dest, to);
+            } catch (IOException e) {
+                if (stage) SaveFolder.deleteTree(dest);
+                throw e;
+            }
+        } else if (!SaveIO.present(to)) {
+            SaveIO.copy(from, to);
             count[0]++;
-        } catch (IOException e) {
-            tmp.delete();
-            Log.w(TAG, "home: copying " + from + ": " + e.getMessage());
         }
     }
 
@@ -284,30 +302,8 @@ final class AppHome {
         if (to.length() != from.length()) throw new IOException("short copy");
     }
 
-    /**
-     * Writes a small text file of the app's: a temporary file renamed over it, and if the old file is another app's
-     * (it can't be replaced), deleted first and written again. Throws when it can't be written at all.
-     */
     static void write(File f, String text) throws IOException {
-        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-        File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
-        try {
-            try (FileOutputStream out = new FileOutputStream(tmp)) {
-                out.write(bytes);
-                out.getFD().sync();
-            }
-            if (tmp.renameTo(f)) return;
-            if (f.delete() && tmp.renameTo(f)) return;
-            throw new IOException("can't replace " + f.getName());
-        } catch (IOException e) {
-            tmp.delete();
-            // (the folder can't take a new file: the old one written in place, if it can be)
-            try (FileOutputStream out = new FileOutputStream(f)) {
-                out.write(bytes);
-            } catch (IOException e2) {
-                throw e;
-            }
-        }
+        SaveIO.write(f, text.getBytes(StandardCharsets.UTF_8));
     }
 
     /** write(), with no exception: false when it couldn't. */

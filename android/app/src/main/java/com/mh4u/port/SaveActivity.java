@@ -1,5 +1,7 @@
 package com.mh4u.port;
 
+import io.github.popzol.heavenfall.SaveIO;
+
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -112,7 +114,8 @@ public class SaveActivity extends Activity {
         File backup = null;
         String error = null;
         try {
-            SaveFolder.deleteTree(from);
+            if (!ready.delete()) throw new IOException("can't consume save import");
+            SaveFolder.clearStage(from);
             int titles = 0;
             for (String t : SaveFolder.TITLES) {
                 File src = new File(staged, t), data = new File(src, "data");
@@ -127,9 +130,10 @@ public class SaveActivity extends Activity {
                 titles++;
                 for (int u = 1; u <= 3; u++) if (new File(data, "user" + u).length() > 0) hunters++;
                 SaveFolder.copyTree(data, SaveFolder.dataDir(from, t));
-                File meta = SaveFolder.metaFile(root, t);
-                if (meta.isFile()) SaveFolder.copyChecked(meta, SaveFolder.metaFile(from, t));
-                else writeBytes(SaveFolder.metaFile(from, t), METADATA);
+                File meta = new File(src, "meta");
+                if (!SaveIO.present(meta)) meta = SaveFolder.metaFile(root, t);
+                if (SaveIO.present(meta)) SaveFolder.copyChecked(meta, SaveFolder.metaFile(from, t));
+                else SaveIO.write(SaveFolder.metaFile(from, t), METADATA);
                 if (new File(src, "extdata").isDirectory()) SaveFolder.copyTree(new File(src, "extdata"), SaveFolder.extDir(from, t));
             }
             if (titles == 0) throw new IOException(es ? "no había nada preparado" : "nothing was staged");
@@ -137,13 +141,14 @@ public class SaveActivity extends Activity {
             // offered by Undo again, and marks the import's copy it brought back as given back
             File undo = new File(staged, io.github.popzol.heavenfall.SaveTransfer.UNDO_MARK);
             String kind = io.github.popzol.heavenfall.SaveTransfer.backupKind(undo.isFile());
-            backup = SaveFolder.describe(root).valid ? SaveFolder.backup(c, root, kind) : null;
-            SaveFolder.copySave(from, root);
-            if (undo.isFile()) {
+            backup = SaveFolder.backup(c, root, kind);
+            SaveFolder.copySave(from, root, () -> {
+                if (!undo.isFile()) return;
                 File given = new File(AppHome.read(undo));
-                if (given.isDirectory()) writeBytes(new File(given, io.github.popzol.heavenfall.SaveTransfer.RESTORED), new byte[0]);
-            }
-            // END heavenfall
+                if (!given.isDirectory() || !SaveFolder.backups(c).equals(given.getParentFile()))
+                    throw new IOException("missing backup " + given);
+                SaveIO.write(new File(given, io.github.popzol.heavenfall.SaveTransfer.RESTORED), new byte[0]);
+            });
             record(c, false, "applied in " + root + (backup != null ? ", the old save kept in " + backup : " (there was no save before)"));
         } catch (IOException e) {
             error = e.getMessage();
@@ -673,18 +678,21 @@ public class SaveActivity extends Activity {
             return;
         }
         File staged = importDir(this);
-        deleteTree(staged);
         File to = new File(staged, game);
         File data = new File(to, "data");
-        data.mkdirs();
         StringBuilder names = new StringBuilder();
         try {
+            SaveFolder.clearStage(staged);
             for (Map.Entry<String, File> f : saveFiles(s.data).entrySet()) {
                 if (!f.getKey().equals("system") && f.getValue().length() == 0) continue;  // (an empty slot)
                 SaveFolder.copyChecked(f.getValue(), new File(data, f.getKey()));
                 names.append(' ').append(f.getKey()).append('=').append(f.getValue().length());
             }
+            if (!data.isDirectory()) throw new IOException("no save files in " + s.data);
             if (s.ext != null) SaveFolder.copyTree(s.ext, new File(to, "extdata"));
+            String where = s.label.substring(0, s.label.indexOf(" · ") > 0 ? s.label.indexOf(" · ") : s.label.length());
+            AppHome.write(new File(staged, "from.txt"), where);
+            SaveIO.write(new File(staged, "ready"), new byte[0]);
         } catch (IOException e) {
             deleteTree(staged);
             record(this, false, "not copied: " + e.getMessage());
@@ -692,9 +700,6 @@ public class SaveActivity extends Activity {
                    : "That save could not be copied. Copy it to the phone's storage and try again.", true);
             return;
         }
-        String where = s.label.substring(0, s.label.indexOf(" · ") > 0 ? s.label.indexOf(" · ") : s.label.length());
-        AppHome.writeText(new File(staged, "from.txt"), where);
-        writeBytes(new File(staged, "ready"), new byte[0]);
         record(this, false, "staged:" + names + (s.ext != null ? " + extdata" : ""));
         status.setTextColor(Look.GOLD);
         status.setText(es ? "Listo. El juego se reinicia y carga la partida." : "Done. The game restarts and loads the save.");
@@ -722,8 +727,8 @@ public class SaveActivity extends Activity {
         if (copy == null) return es ? "No hay ninguna partida guardada de antes de importar." : "There is no save kept from before an import.";
         File staged = importDir(a);
         record(a, true, "undo the import: from " + copy);
-        SaveFolder.deleteTree(staged);
         try {
+            SaveFolder.clearStage(staged);
             int titles = 0;
             String now = SaveFolder.gameTitle(a);
             for (String t : SaveFolder.TITLES) {
@@ -731,19 +736,21 @@ public class SaveActivity extends Activity {
                 if (!new File(data, "system").isFile()) continue;
                 String to = io.github.popzol.heavenfall.SaveTransfer.undoPlace(copy, t, now);   // (the game changed region since)
                 SaveFolder.copyTree(data, new File(staged, to + "/data"));
+                File meta = new File(copy, t + "/00000001.metadata");
+                if (meta.isFile()) SaveFolder.copyChecked(meta, new File(staged, to + "/meta"));
                 File ext = new File(copy, t + "/extdata");
                 if (ext.isDirectory()) SaveFolder.copyTree(ext, new File(staged, to + "/extdata"));
                 titles++;
             }
             if (titles == 0) throw new IOException("no save in " + copy.getName());
+            AppHome.write(new File(staged, "from.txt"), es ? "la copia de antes de importar" : "the copy from before the import");
+            AppHome.write(new File(staged, io.github.popzol.heavenfall.SaveTransfer.UNDO_MARK), copy.getAbsolutePath());
+            SaveIO.write(new File(staged, "ready"), new byte[0]);
         } catch (IOException e) {
             SaveFolder.deleteTree(staged);
             record(a, false, "undo not staged: " + e.getMessage());
             return es ? "No se pudo preparar la partida de antes: " + e.getMessage() : "The save from before could not be prepared: " + e.getMessage();
         }
-        AppHome.writeText(new File(staged, "from.txt"), es ? "la copia de antes de importar" : "the copy from before the import");
-        AppHome.writeText(new File(staged, io.github.popzol.heavenfall.SaveTransfer.UNDO_MARK), copy.getAbsolutePath());
-        writeBytes(new File(staged, "ready"), new byte[0]);
         record(a, false, "undo staged");
         Intent intent = new Intent(a, PhoenixActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -848,7 +855,8 @@ public class SaveActivity extends Activity {
         if (from.isDirectory()) {
             Uri dir = child(cr, to, from.getName(), true);
             File[] list = from.listFiles();
-            if (list != null) for (File f : list) copyOut(cr, f, dir);
+            if (list == null) throw new IOException("can't read " + from);
+            for (File f : list) copyOut(cr, f, dir);
             return;
         }
         Uri file = child(cr, to, from.getName(), false);
@@ -859,39 +867,15 @@ public class SaveActivity extends Activity {
             for (int n; (n = in.read(buf)) > 0; copied += n) out.write(buf, 0, n);
         }
         if (copied != from.length()) throw new IOException(from.getName());
+        try (java.io.InputStream saved = cr.openInputStream(file)) {
+            SaveIO.checkLength(saved, copied);
+        }
     }
 
     // ---- files
-    static void copyTree(File from, File to) {
-        if (!from.exists()) return;
-        if (from.isDirectory()) {
-            to.mkdirs();
-            File[] list = from.listFiles();
-            if (list != null) for (File f : list) copyTree(f, new File(to, f.getName()));
-            return;
-        }
-        to.getParentFile().mkdirs();
-        try (FileInputStream in = new FileInputStream(from); FileOutputStream out = new FileOutputStream(to)) {
-            byte[] buf = new byte[1 << 16];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        } catch (IOException e) {
-            android.util.Log.e("MH4U", "copy " + from + ": " + e);
-        }
-    }
-
     static void deleteTree(File f) {
         File[] list = f.listFiles();
         if (list != null) for (File k : list) deleteTree(k);
         f.delete();
-    }
-
-    static void writeBytes(File f, byte[] bytes) {
-        f.getParentFile().mkdirs();
-        try (FileOutputStream out = new FileOutputStream(f)) {
-            out.write(bytes);
-        } catch (IOException e) {
-            android.util.Log.e("MH4U", "write " + f + ": " + e);
-        }
     }
 }
