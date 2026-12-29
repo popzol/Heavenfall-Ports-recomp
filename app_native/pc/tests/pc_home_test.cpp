@@ -5,6 +5,7 @@
 // by a local test release: a first mount, a variant, MH XX, up to date, a newer release, offline, a mod changed by hand,
 // a game the set was not made for, a swap cut short, and the code library's record. Plain C++20, no framework; Windows
 // only. Build and run: app_native/pc/tests/run_tests.sh (`pc_home_test <work folder> <fixtures>`).
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -208,7 +209,11 @@ static void editions_and_variants() {
                     const std::string name = beta.set_name(region, xx, v), up = region == std::string(kEur) ? "EUR" : "USA";
                     CHECK(name == "HeavenfallBeta-android-" + up + (xx ? "-XX" : "") + (*v ? std::string("-") + v : "") + ".hfpatch");
                 }
-        CHECK(beta.sets.size() == 28);
+        // and as many with Monster Hunter 4G's exclusives, which only the Android app asks for: never one of the names above
+        const auto with_4g = std::count_if(beta.sets.begin(), beta.sets.end(), [](const auto& kv) {
+            return kv.first.find("_4g") != std::string::npos && kv.second.find("-4G") != std::string::npos;
+        });
+        CHECK(with_4g == 28 && beta.sets.size() == 28 + 28);
         CHECK(beta.title == "0004000000126300" && beta.update_title == "0004000E00126300" && beta.titles.size() == 2);
         CHECK(beta.titles.size() == 2 && beta.titles[0].first == kUsa && beta.titles[0].second.first == "0004000000126300" &&
               beta.titles[0].second.second == "0004000E00126300");
