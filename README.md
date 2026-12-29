@@ -27,6 +27,7 @@ in its releases: everything is made on your phone from your own copy of the game
 5. On Android you can also copy your decrypted Monster Hunter 4G 1.2 (Rev 1) into the same folder, with or without
    Monster Hunter XX. Open **More → Monster Hunter 4G** to check it. Update Heavenfall to add its exclusive weapons,
    armor, Palico gear and event quests. If you remove MH4G and update, the gear stays in your save until you add it again.
+   On Windows, choose it in the Heavenfall Beta Installer or on the **Heavenfall** page of the settings.
 
 **Which game works.** The European and the American Monster Hunter 4 Ultimate both do, on Android and on Windows. Each one
 needs its own 1.1 update, of the same region: a European game with an American update, or the reverse, does not work. Some
