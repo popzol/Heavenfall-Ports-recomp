@@ -13,6 +13,7 @@
 - After Continue, the loading screen stays visible briefly while missing village textures finish loading.
 - HD texture packs use less temporary memory when opening large PNG files.
 - With the Radial Menu off, holding L no longer takes the camera from the right stick.
+- With the Radial Menu on, the right stick aims it from the moment L is held.
 
 ### 1.3.0
 
@@ -65,6 +66,8 @@
 - After Continue, the loading screen stays visible briefly while missing village textures finish loading.
 - HD texture packs use less temporary memory when opening large PNG files.
 - With the Radial Menu off, holding L no longer takes the camera from the right stick.
+- With the Radial Menu on, the right stick aims it from the moment L is held.
+- Leaving the app with a finger on the screen no longer leaves that touch held.
 
 ### 1.3.0
 
@@ -968,6 +971,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Tras Continuar, la pantalla de carga permanece unos instantes mientras terminan de cargarse las texturas del pueblo.
 - Los paquetes de texturas HD necesitan menos memoria temporal al abrir imágenes PNG grandes.
 - Con el menú radial desactivado, mantener L ya no quita la cámara a la palanca derecha.
+- Con el menú radial activado, la palanca derecha lo maneja desde que se mantiene L.
 
 ### 1.3.0
 
@@ -1020,6 +1024,8 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Tras Continuar, la pantalla de carga permanece unos instantes mientras terminan de cargarse las texturas del pueblo.
 - Los paquetes de texturas HD necesitan menos memoria temporal al abrir imágenes PNG grandes.
 - Con el menú radial desactivado, mantener L ya no quita la cámara a la palanca derecha.
+- Con el menú radial activado, la palanca derecha lo maneja desde que se mantiene L.
+- Salir de la aplicación con un dedo en la pantalla ya no deja ese toque pulsado.
 
 ### 1.3.0
 
