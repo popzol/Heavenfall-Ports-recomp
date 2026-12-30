@@ -395,11 +395,12 @@ public final class HeavenfallScreens {
         return new io.github.popzol.heavenfall.RegionSave(root, SaveFolder.backups(c)) {
             @Override public Result move(String from, String to) throws java.io.IOException {
                 try {
-                    Snapshots.apply("region",root,home,null);
+                    if (Snapshots.apply("region",root,home,null) != null) throw new Again();
                     Result result = super.move(from,to);
                     Snapshots.apply("done",root,home,null);
                     return result;
-                } catch (java.io.IOException e) { throw new java.io.IOException(e + Snapshots.recover(home,root), e); }
+                } catch (Again e) { throw e; }
+                catch (java.io.IOException e) { throw new java.io.IOException(e + Snapshots.status(home,root), e); }
             }
         };
     }

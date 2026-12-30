@@ -844,9 +844,8 @@ std::string backup_make(const std::string& dir, const std::string& save_root, co
         *error = "no folder " + dir;
         return "";
     }
-    const std::string partial = dir + "/.partial";
-    DeleteTree(partial);  // (only this name: a cut copy of our own)
-    if (!MakeDirs(partial)) {
+    const std::string partial = dir + "/.partial-" + saves::Stamp();
+    if (!MakeDirs(dir) || !CreateDirectoryW(Wide(partial).c_str(),nullptr)) {
         *error = "no folder " + partial;
         return "";
     }
@@ -878,11 +877,24 @@ std::string backup_make(const std::string& dir, const std::string& save_root, co
         *error = "could not write " + dir + "/" + kPointer;
         return "";
     }
-    if (!previous.empty() && previous != made) DeleteTree(previous);
+    if (!previous.empty() && previous != made) try {
+        auto old = saves::PathOf(previous);
+        for (auto& f : std::filesystem::recursive_directory_iterator(old)) {
+            auto next = saves::PathOf(made)/f.path().lexically_relative(old);
+            if (f.is_symlink() || !std::filesystem::exists(next) ||
+                (f.is_regular_file() && f.file_size() && !std::filesystem::file_size(next))) return made;
+        }
+        DeleteTree(previous);
+    } catch (...) {} // In doubt, keep both.
     return made;
 }
 
 // ---- the save when the game's region changes ---------------------------------------------------------------------
+
+int dialog_choice(int pressed, int buttons, bool closable) {
+    if (pressed >= 100 && pressed < 100 + buttons) return pressed - 100;
+    return closable ? buttons - 1 : -1;
+}
 
 bool save_has_hunters(const std::string& save_root, const std::string& region) {
     if (save_root.empty() || !region_known(region)) return false;
@@ -907,9 +919,8 @@ std::string RegionCopy(const std::string& root, const std::string& dir, int64_t 
     localtime_s(&local, &secs);
     char stamp[32];
     std::strftime(stamp, sizeof stamp, "%Y-%m-%d_%H-%M-%S", &local);
-    const std::string partial = dir + "/.partial";
-    DeleteTree(partial);  // (only this name: a cut copy of our own)
-    if (!MakeDirs(partial)) {
+    const std::string partial = dir + "/.partial-" + saves::Stamp();
+    if (!MakeDirs(dir) || !CreateDirectoryW(Wide(partial).c_str(),nullptr)) {
         *error = "could not make " + partial;
         return "";
     }
@@ -1675,18 +1686,20 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
                                                 made.mod_code_sha256, plan.variant);
         next.region = region, next.mh4g = plan.mh4g;
         if (region_change) {
-            // the library was built from the other region's game: built again. The save follows the new mod, before its
-            // record (a start cut between the two finds the change again, and the move then has nothing left to move)
+            // The new library follows the selected game. Respect an interrupted move the player just resolved.
             next = next.without_library();
             saves::Store copies(saves::PathOf(p.save_root),saves::PathOf(p.backups).parent_path(),saves::PathOf(p.home));
             SaveMoveResult moved;
+            if (copies.Again())
+                return finish(Result::failed, es ? "Vuelve a empezar la actualización para terminar de mover tu partida."
+                                                 : "Start the update again to finish moving your save.", "save question answered");
             try {
                 copies.Begin("region");
                 moved = save_move_for_region(p.save_root, p.region_backups, inst.region, region, NowMs());
                 if (moved.what == SaveMove::failed || moved.what == SaveMove::failed_split) throw std::runtime_error(moved.line);
                 copies.Done();
             } catch (const std::exception& e) {
-                return finish(Result::failed, FailText(Fail::write_failed, 0, es), e.what() + copies.Start());
+                return finish(Result::failed, FailText(Fail::write_failed, 0, es), e.what() + copies.Status(es));
             }
             report.log("update: " + moved.line);
             if (moved.what != SaveMove::nothing) {

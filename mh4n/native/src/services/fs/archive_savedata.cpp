@@ -136,7 +136,7 @@ Result SaveDataArchive::OpenFile(const Path& path, u32 mode, u32 attributes, std
         MH4N_LOG(Critical, kLog, "(unreachable) {}", error);
         return kResultFileNotFound;
     }
-    *file = std::make_shared<DiskFile>(std::move(opened), mode);
+    *file = std::make_shared<DiskFile>(std::move(opened), mode, full_path.ends_with("/system"));
     return kResultSuccess;
 }
 
@@ -244,6 +244,7 @@ Result SaveDataArchive::FileCreate(const Path& path, u64 size, u32 attributes) {
         return kResultUnsupportedOpenFlags;
     }
     // A sparse file (or a normal one where the host has no such thing): seek to the size, write one null byte.
+    save_activity::Change change;
     if (host::CreateEmptyFile(full_path)) {
         std::string error;
         if (const std::shared_ptr<WritableFile> file = WritableFile::Open(full_path, true, &error)) {

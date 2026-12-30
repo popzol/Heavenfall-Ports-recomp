@@ -175,6 +175,7 @@ public:
         host::CreateFullPath(base + "user/");
         host::CreateFullPath(base + "boss/");
         // heavenfall: what the program left in hf_seed/ (the flag files the game reads once a session) goes into user/ now
+        save_activity::Change change;
         ApplyExtDataSeed(host::ToPath(base));
 
         const std::array<u8, 16> bytes = EncodeFormatInfo(info);

@@ -99,7 +99,7 @@ public class SaveActivity extends Activity {
      * save_backups first. Nothing is deleted before the new save is copied whole and checked: the staged files are
      * laid out as a save root of their own and SaveFolder.copySave moves them in by renames. A hunter's file brought
      * without its system file takes the current save's (the game needs one there, and any of the same game will do:
-     * tested on the PC runner). If anything fails the current save stays as it was. Tried once: the notice says what
+     * tested on the PC runner). Failure reports the verified state. Tried once: the notice says what
      * happened ({title, text}); null when nothing was staged.
      */
     static String[] applyPending(Context c) {
@@ -144,21 +144,18 @@ public class SaveActivity extends Activity {
             Snapshots.apply(kind, root, SaveFolder.home(c), ready);
             backup = SaveFolder.describe(root).valid ? SaveFolder.backup(c, root, kind) : null;
             SaveFolder.copySave(from, root);
-            if (undoing) AppHome.write(new File(given, io.github.popzol.heavenfall.SaveTransfer.RESTORED), "");
             Snapshots.apply("done",root,SaveFolder.home(c),null);
+            if (undoing) AppHome.write(new File(given, io.github.popzol.heavenfall.SaveTransfer.RESTORED), "");
             // END heavenfall
             record(c, false, "applied in " + root + (backup != null ? ", the old save kept in " + backup : " (there was no save before)"));
         } catch (IOException | RuntimeException e) {
-            error = e + " " + Snapshots.recover(SaveFolder.home(c),root);
+            error = e + " " + Snapshots.status(SaveFolder.home(c),root);
             record(c, false, "Import failed: " + error);
         }
         SaveFolder.deleteTree(from);
         SaveFolder.deleteTree(staged);
         if (error != null)
-            return new String[] {es ? "NO SE IMPORTÓ LA PARTIDA" : "THE SAVE WASN'T IMPORTED",
-                    (es ? "No se pudo traer la partida: " : "The save couldn't be brought in: ") + error + ".\n\n"
-                    + (es ? "Tu partida quedó como estaba. Puedes intentarlo otra vez en Más, Importar partida, en el inicio de la app."
-                          : "Your save is as it was. You can try again in More, Import save, on the app's home screen.")};
+            return new String[] {es ? "IMPORTACIÓN INCOMPLETA" : "IMPORT INCOMPLETE", error};
         String who = es ? (hunters == 1 ? "1 cazador" : hunters + " cazadores") : (hunters == 1 ? "1 hunter" : hunters + " hunters");
         // (heavenfall: where to get it back, in the player's words)
         String kept = backup == null ? "" : es ? "\n\nLa partida que tenías quedó guardada: Más, Deshacer la importación, la devuelve."
@@ -784,18 +781,21 @@ public class SaveActivity extends Activity {
         say(es ? "Copiando..." : "Copying...", false);
         new Thread(() -> {
             String folder = null, error = null;
+            boolean damaged = false;
             try {
                 folder = doExport(tree);
+                damaged = Snapshots.apply("sound",SaveFolder.active(this),SaveFolder.home(this),null) != null;
             } catch (IOException | RuntimeException e) {
                 android.util.Log.e("MH4U", "save export: " + e);
                 error = e.getMessage();
             }
             final String done = folder, why = error;
+            final String warning = !damaged ? "" : es ? " Esta copia contiene un archivo dañado." : " This copy holds a damaged file.";
             runOnUiThread(() -> {
                 exportButton.setEnabled(true);
                 if (done != null)
-                    say(es ? "Listo: carpeta \"" + done + "\". Copia su carpeta sdmc sobre la de Azahar o Citra."
-                           : "Done: folder \"" + done + "\". Copy its sdmc folder over Azahar's or Citra's.", false);
+                    say(es ? "Listo: carpeta \"" + done + "\". Copia su carpeta sdmc sobre la de Azahar o Citra." + warning
+                           : "Done: folder \"" + done + "\". Copy its sdmc folder over Azahar's or Citra's." + warning, !warning.isEmpty());
                 else
                     say((es ? "No se pudo copiar: " : "Could not copy it: ") + why, true);
             });

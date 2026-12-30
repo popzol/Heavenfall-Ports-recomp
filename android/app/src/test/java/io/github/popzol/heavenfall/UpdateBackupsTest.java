@@ -109,6 +109,18 @@ public class UpdateBackupsTest {
     }
 
     @Test
+    public void personalFilesAndUnmarkedPartialDirectoriesSurviveRotation() throws Exception {
+        File old = backups().make("v1", "1.1", 1_000_000_000_000L);
+        File personal = new File(old, "00126300/data/notes.txt");
+        Files.createFile(personal.toPath());
+        File partial = new File(updates, ".partial");
+        assertTrue(partial.mkdir());
+        backups().make("v2", "1.2", 1_000_000_200_000L);
+        assertTrue(personal.isFile());
+        assertTrue(partial.isDirectory());
+    }
+
+    @Test
     public void aPreviousOneMovedOrRenamedIsNotRemoved() throws Exception {
         File first = backups().make("v0.3.0", "1.1.0", 1_000_000_000_000L);
         File renamed = new File(updates, "kept by the player");

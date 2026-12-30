@@ -977,6 +977,26 @@ public class UpdateRunnerTest {
         assertFalse(notice().exists());
     }
 
+    /** After a save question is answered the update stops with the old record, and the player starts it again. */
+    @Test
+    public void anAnsweredSaveQuestionStopsTheUpdate() throws Exception {
+        useBothRegions();
+        withSaveRule();
+        regionSave = new RegionSave(saveRoot, saveBackups, () -> 1_800_000_000_000L) {
+            @Override public Result move(String from, String to) throws java.io.IOException {
+                throw new Again();
+            }
+        };
+        publishBothRegions("v0.3");
+        writeInstalled("v0.3", false, true);
+        File americanHunter = saveWithHunter("00126300");
+        JobProgress end = run(european());
+        assertEquals(why(end), JobProgress.Phase.FAILED, end.phase);
+        assertEquals("hf_fail_start_again", end.failureReason.key);
+        assertTrue(americanHunter.isFile());
+        assertEquals(Regions.USA, installedNow().region);
+    }
+
     /** A first install on the European game: its region is recorded, its set used, and no save is touched. */
     @Test
     public void aFreshEuropeanInstallRecordsItsRegion() throws Exception {

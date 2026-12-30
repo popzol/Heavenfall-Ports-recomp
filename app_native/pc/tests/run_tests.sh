@@ -36,7 +36,7 @@ mkdir -p "$build/gen"
 } > "$build/gen/pc_home_editions.h"
 
 flags="-std=c++20 -O1 -Wall -Wextra -Werror -DMH4UHF_TEST_HOOKS -DNOMINMAX -DWIN32_LEAN_AND_MEAN -I $shared -I $jni -I $here/.."
-flags="$flags -I $here/../.. -I $build/gen"
+flags="$flags -I $here/../.. -I $build/gen -I $here/stub -I $here/../../../mh4n/native/include"
 libs="-lwinhttp -lbcrypt -lws2_32 -static"
 $CXX $flags "$here/pc_release_test.cpp" "$here/../pc_release.cpp" $objects $libs -o "$build/pc_release_test"
 if [ -f "$here/pc_home_test.cpp" ]; then

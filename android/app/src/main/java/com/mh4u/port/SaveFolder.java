@@ -30,7 +30,6 @@ import java.util.zip.CRC32;
  *                            app_native/android_main.cpp gives the runtime its sdmc/ (--saves)
  *   save_folder_pending.txt  folder=<path or nothing: the game's own>, keep=folder|device: a change chosen while the
  *                            game ran, applied before it starts again (applyPending), as an imported save is
- *   save_folder_state.txt    the folder's save as last seen: an empty folder that had one is a problem
  *   device.txt               id=, name=: this device, for the in-use marker
  *   <folder>/.mh4u-in-use    id=, name=, time=: a device has the game open with that save (android_main.cpp keeps it
  *                            fresh every few minutes and closes it at a clean exit)
@@ -40,21 +39,12 @@ import java.util.zip.CRC32;
  * (mh4n's --saves): the game says it can't read it. Nothing is overwritten without asking; the save not chosen goes to
  * the app's own save_backups/<date>, never into the shared folder.
  *
- * 1.2, khorne-ports: one folder for the saves of every port (MHGU, MHXX, MH4U, MH3U, NFSC), a folder of its own for each
- * game, which a sync app carries between the player's phones and PCs. "Use khorne-ports" makes <storage>/khorne-ports/MH4U
- * (and its README) and moves the save there as Choose folder would: copied, checked, backed up, then used. The start's
- * card offers it when another port made the folder. Also, at the start:
  *   save_folder_seen.txt     folder=, sum=: the folder's save as this device last left it (each time the game goes to the
  *                            background, and at the start): changed since, and not by this device's own last run (its
  *                            in-use mark still there), the game says it came from another device (start_notice.txt,
  *                            which android_main.cpp shows over the game)
- *   khorne_offer.txt         answer=yes|no, ports=: the start's card answered (1.2: asked once, whatever the answer;
- *                            1.1's "never" reads the same)
- *   khorne_lift.txt          answer=auto|yes|cancel, folder=: 1.1's <SUB> in khorne-ports/<PORT> moved up by itself (no
- *                            save in it), or asked once and answered
  *   sync_copies_seen.txt     the sync app's copies of the save's folders (sdmc (1), ... conflicted copy) already shown:
  *                            told once each, never deleted
- * khorne_root_test.txt (a debuggable build's only) names another khorne-ports folder, for tests.
  */
 final class SaveFolder {
     private static final String TAG = "MH4U";
@@ -253,6 +243,8 @@ final class SaveFolder {
         File target = path.isEmpty() ? local(c) : new File(path);
         String error = null;
         try {
+            if (keepFolder && !describe(path.isEmpty() ? from : target).valid)
+                throw new IOException(es ? "Falta la partida elegida." : "The selected save is missing.");
             Snapshots.apply("folder",target,home(c),pend);
             if (!path.isEmpty()) {
                 File to = new File(path);
@@ -260,7 +252,7 @@ final class SaveFolder {
                 if (AppHome.probe(to) != 0) throw new IOException(es ? "no se puede escribir en " + to : "can't write in " + to);
                 Info there = describe(to), here = describe(from);
                 if (!to.equals(from)) {
-                    if (!keepFolder || !there.valid) {
+                    if (!keepFolder) {
                         // (1.2: also files there that aren't a whole save - a sync app's half-brought one -: never written over unkept)
                         if (there.valid || fingerprint(to) != 0) backup(c, to, "folder");
                         if (here.valid) {
@@ -289,11 +281,10 @@ final class SaveFolder {
                 unmark(c, now);
                 Log.i(TAG, "save folder: back to the game's own" + (keepFolder ? " (the folder's save copied)" : ""));
             }
-            file(c, "save_folder_state.txt").delete();
             Snapshots.apply("done",target,home(c),null);
         } catch (IOException e) {
             Log.e(TAG, "save folder: " + e.getMessage());
-            error = e + Snapshots.recover(home(c),target);
+            error = e + Snapshots.status(home(c),active(c));
         }
         pend.delete();
         return error;
@@ -328,18 +319,16 @@ final class SaveFolder {
     static void copyChecked(File src, File dst) throws IOException {
         File parent = dst.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("couldn't make " + parent);
-        File tmp = new File(dst.getParentFile(), dst.getName() + ".mh4u-copy");
-        tmp.delete();
-        AppHome.copy(src, tmp);
-        if (!tmp.renameTo(dst) && !(dst.delete() && tmp.renameTo(dst))) {
-            tmp.delete();
-            throw new IOException("couldn't replace " + dst);
-        }
-        dst.setLastModified(src.lastModified());
+        File tmp = File.createTempFile("copy-", ".tmp",parent);
+        try {
+            AppHome.copy(src, tmp);
+            java.nio.file.Files.move(tmp.toPath(),dst.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            dst.setLastModified(src.lastModified());
+        } finally { tmp.delete(); }
     }
 
     static void deleteTree(File f) {
-        File[] list = f.listFiles();
+        File[] list = java.nio.file.Files.isSymbolicLink(f.toPath()) ? null : f.listFiles();
         if (list != null) for (File k : list) deleteTree(k);
         f.delete();
     }
@@ -372,7 +361,7 @@ final class SaveFolder {
     }
 
     // ---- the start gate (as MHGU's; a save that went to this device can't happen here: the runtime opens none)
-    static final int NOT_FOUND = 1, NO_PERMISSION = 2, EMPTY = 3, CONFLICT = 4, IN_USE = 6;
+    static final int NOT_FOUND = 1, NO_PERMISSION = 2, CONFLICT = 4, IN_USE = 6;
 
     static final class Problem {
         int kind;
@@ -392,17 +381,9 @@ final class SaveFolder {
             return p;
         }
         p.copies = conflicts(f);
-        if (!p.copies.isEmpty()) {
+        if (!p.copies.isEmpty() && !versions(p.copies).equals(AppHome.read(file(c,"sync_versions.txt")))) {
             p.kind = CONFLICT;
             return p;
-        }
-        Info i = describe(f);
-        if (!i.valid) {
-            if (!AppHome.read(file(c, "save_folder_state.txt")).isEmpty()) {
-                p.kind = EMPTY;
-                return p;
-            }
-            return null;
         }
         if (!ignoreInUse) {
             Map<String, String> m = markOf(f);
@@ -440,39 +421,31 @@ final class SaveFolder {
 
     /** The save file a conflict copy is a version of ("user1" for "user1 (1)"), or null for a save file itself. */
     static String base(String name) {
-        if (name.endsWith(".mh4u-copy")) return null;
+        if (!syncCopy(name)) return null;
         for (String f : FILES) if (name.startsWith(f) && name.length() > f.length()) return f;
         return null;
     }
 
-    /**
-     * CONFLICT. other: each save file takes its newest other version; else the files stay as they are. Either way
-     * everything replaced or left over is backed up here first, then the other versions are removed there.
-     */
+    private static String versions(List<File> copies) {
+        StringBuilder text = new StringBuilder();
+        for (File k : copies) text.append(k).append(' ').append(crc(k)).append('\n');
+        return text.toString().trim();
+    }
+
+    /** Sync files belong to the sync app. Leave them in place and remember which versions were offered. */
     static void settleConflict(Context c, File root, boolean other) throws IOException {
-        String stamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
-        File keep = new File(backups(c), stamp + "-conflict");
-        for (String t : TITLES) {
-            File d = dataDir(root, t);
-            File[] kids = d.listFiles(File::isFile);
-            if (kids == null) continue;
-            Map<String, File> newest = new LinkedHashMap<>();
-            for (File k : kids) {
-                String b = base(k.getName());
-                if (b == null) continue;
-                copyChecked(k, new File(keep, t + "/" + k.getName()));
-                File best = newest.get(b);
-                if (best == null || k.lastModified() > best.lastModified()) newest.put(b, k);
-            }
-            if (other)
-                for (Map.Entry<String, File> e : newest.entrySet()) {
-                    File place = new File(d, e.getKey());
-                    if (place.isFile()) copyChecked(place, new File(keep, t + "/" + e.getKey()));
-                    copyChecked(e.getValue(), place);
-                }
-            for (File k : kids) if (base(k.getName()) != null && !k.delete()) Log.w(TAG, "save folder: couldn't remove " + k);
+        List<File> files = conflicts(root);
+        AppHome.write(file(c,"sync_versions.txt"),versions(files));
+        if (!other) return;
+        Map<File, File> newest = new LinkedHashMap<>();
+        for (File k : files) {
+            File place = new File(k.getParentFile(),base(k.getName()));
+            File best = newest.get(place);
+            if (best == null || k.lastModified() > best.lastModified()) newest.put(place,k);
         }
-        Log.i(TAG, "save folder: " + (other ? "the other versions taken" : "the save kept as it was") + ", the rest in " + keep);
+        Snapshots.apply("folder",root,home(c),null);
+        for (Map.Entry<File,File> e : newest.entrySet()) copyChecked(e.getValue(),e.getKey());
+        Snapshots.apply("done",root,home(c),null);
     }
 
     /** The newest time of the save's own files, and of the other versions. */
@@ -505,26 +478,15 @@ final class SaveFolder {
     static void started(Context c) {
         File f = chosen(c);
         if (f == null) return;
-        Info i = describe(f);
-        if (i.valid) AppHome.writeText(file(c, "save_folder_state.txt"), "time=" + i.time + "\nhunters=" + i.hunters + "\n");
         writeMark(c, f, System.currentTimeMillis() / 1000);
     }
 
     static void forget(Context c) {
         file(c, "save_folder.txt").delete();
-        file(c, "save_folder_state.txt").delete();
     }
 
     // ---- khorne-ports disabled in Heavenfall (B487: saves stay strictly isolated from upstream's khorne-ports/MH4U)
-    static boolean usesKhorne(Context c) { return false; }
-
-    static boolean offerDue(Context c) { return false; }
-
     static boolean inKhorne(File f) { return false; }
-
-    static boolean legacyKhorne(Context c) { return false; }
-
-    static boolean inKhorneSub(Context c) { return false; }
 
     // ---- 1.2: the save came from another device
     /**

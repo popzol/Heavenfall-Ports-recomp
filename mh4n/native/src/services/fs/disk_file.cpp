@@ -44,11 +44,12 @@ Result DiskFile::Write(u64 offset, std::size_t length, bool flush, bool update_t
     if (sync_failed) {
         MH4N_LOG(Error, kLog, "the host could not make a flushed write durable");
     }
-    return failed || *written != length || sync_failed ? 0xC8A04586u : kResultSuccess;
+    if (failed || *written != length || sync_failed) return 0xC8A04586u;
+    if (length) wrote_ = true;
+    return kResultSuccess;
 }
 
 bool DiskFile::SetSize(u64 size) {
-    ++save_activity::writes;
     if (!file_->Resize(size)) {
         MH4N_LOG(Error, kLog, "the host could not resize a file to 0x{:X} bytes", size);
     }
@@ -60,6 +61,7 @@ bool DiskFile::SetSize(u64 size) {
 
 bool DiskFile::Close() {
     const bool ok = file_->Close();
+    if (ok && system_ && wrote_) save_activity::saved_system = true;
     Retire();
     if (!ok) {
         MH4N_LOG(Error, kLog, "the host could not make a file durable when it was closed");

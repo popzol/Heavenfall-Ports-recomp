@@ -27,6 +27,9 @@ import java.util.function.LongSupplier;
  * of both regions share a format). Without Android: the folders come in from outside.
  */
 public class RegionSave {
+    /** A note about an earlier move was just answered: this update stops, the next one moves the save. */
+    public static final class Again extends IOException { }
+
     /** The folder inside the backups' folder, and the notice's file name beside the installed record. */
     public static final String BACKUP_DIR = "region";
     public static final String NOTICE_FILE = "region_notice.txt";
@@ -195,13 +198,11 @@ public class RegionSave {
         String stamp = STAMP.format(Instant.ofEpochMilli(clock.getAsLong()).atZone(ZoneId.systemDefault()));
         File made = new File(dir, stamp);
         for (int n = 2; made.exists(); n++) made = new File(dir, stamp + "-" + n);
-        File partial = new File(dir, made.getName() + ".partial");
-        UpdateBackups.deleteTree(partial);
+        File partial = Files.createTempDirectory(Files.createDirectories(dir.toPath()), ".partial-").toFile();
         for (String region : new String[] {Regions.USA, Regions.EUR}) {
             copyTree(new File(titleDir(region), "data"), new File(partial, relative(new File(titleDir(region), "data"))));
             copyTree(extdata(region), new File(partial, relative(extdata(region))));
         }
-        if (!partial.isDirectory() && !partial.mkdirs()) throw new IOException("no folder " + partial);
         if (!partial.renameTo(made)) throw new IOException("couldn't name " + made);
         return made;
     }

@@ -384,6 +384,8 @@ public final class UpdateRunner {
                 parts.log.line(result.logLine());
                 String key = RegionSave.noticeKey(result);
                 if (key != null) writeText(new File(paths.installedFile.getParentFile(), RegionSave.NOTICE_FILE), key);
+            } catch (RegionSave.Again e) {
+                throw new UpdateException(UpdateFailure.START_AGAIN, "save question answered", e);
             } catch (IOException | RuntimeException e) {
                 throw new UpdateException(UpdateFailure.BACKUP_FAILED, String.valueOf(e.getMessage()), e);
             }
