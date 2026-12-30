@@ -10,7 +10,12 @@ namespace saves {
 // Seed before the first write. Suspend and quit only wake the worker.
 struct Worker {
     std::condition_variable wake;
-    std::atomic<bool> early{}, stop{};
+    std::atomic<bool> early{}, stop{}, failed{};
+    // The settings panel belongs to the main thread.
+    void Notify(auto notice) {
+        if (failed.exchange(false)) notice("Could not back up your save. Check the folder and free space.",
+            "No se pudo copiar la partida. Revisa la carpeta y el espacio libre.", 8);
+    }
     void Request(bool ending = false) { if (ending) stop = true; early = true; wake.notify_one(); }
     void Run(Store store) {
         using namespace mh4n::save_activity;
@@ -28,10 +33,13 @@ struct Worker {
             quiet = 0;
             saved = n;  // (a copy that fails waits for the next change in the save)
             try {
-                if (saved_system && std::filesystem::exists(store.Note())) store.Done();
+                if (saved_system && disk::exists(store.Note())) store.Done();
                 saved_system = false;
                 store.Take([&]{return !writers && n == writes;});
-            } catch (...) { std::fprintf(stderr,"[save] Automatic backup unavailable or save changed. Waiting for the next change.\n"); }
+            } catch (...) {
+                if (!writers && n == writes) failed = true;
+                std::fprintf(stderr,"[save] Automatic backup unavailable or save changed. Waiting for the next change.\n");
+            }
         } while (!stop);
     }
 };
@@ -39,9 +47,9 @@ struct AutoSave {
     std::shared_ptr<Worker> worker = std::make_shared<Worker>();
     AutoSave(const Text& root, const Text& backup) {
         Store store(PathOf(root),PathOf(backup),{});
-        store.Seed();
+        worker->failed = !store.Seed();
         try { std::thread([w=worker,store]{w->Run(store);}).detach(); }
-        catch (...) { std::fprintf(stderr,"[save] Cannot start automatic backups\n"); }
+        catch (...) { worker->failed = true; std::fprintf(stderr,"[save] Cannot start automatic backups\n"); }
     }
     ~AutoSave() { worker->Request(true); }
 };

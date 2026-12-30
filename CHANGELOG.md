@@ -15,7 +15,9 @@
 - With the Radial Menu off, holding L no longer takes the camera from the right stick.
 - With the Radial Menu on, the right stick aims it from the moment L is held.
 - The app keeps checked copies of your save while you play.
-- If a hunter or Guild Card file is damaged at start, you can restore the last good copy.
+- If a hunter, Guild Card or Heavenfall save file is damaged at startup, you can restore the last good copy.
+- Importing a save without extra data sets the old hunters’ Heavenfall files aside.
+- The app warns you if it cannot make an automatic backup.
 - After an interrupted import or folder change, you choose between the earlier save and the current one.
 
 ### 1.3.0
@@ -72,7 +74,9 @@
 - With the Radial Menu on, the right stick aims it from the moment L is held.
 - Leaving the app with a finger on the screen no longer leaves that touch held.
 - The app keeps checked copies of your save while you play.
-- If a hunter or Guild Card file is damaged at start, you can restore the last good copy.
+- If a hunter, Guild Card or Heavenfall save file is damaged at startup, you can restore the last good copy.
+- Importing a save without extra data sets the old hunters’ Heavenfall files aside.
+- The app warns you if it cannot make an automatic backup.
 - After an interrupted import or folder change, you choose between the earlier save and the current one.
 
 ### 1.3.0
@@ -979,7 +983,9 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Con el menú radial desactivado, mantener L ya no quita la cámara a la palanca derecha.
 - Con el menú radial activado, la palanca derecha lo maneja desde que se mantiene L.
 - La aplicación guarda copias comprobadas de tu partida mientras juegas.
-- Si al arrancar hay un cazador o unas tarjetas de gremio dañados, puedes restaurar la última copia buena.
+- Si al arrancar hay un archivo de cazador, de tarjetas de gremio o de Heavenfall dañado, puedes restaurar la última copia buena.
+- Al importar una partida sin datos adicionales, los archivos de Heavenfall de los cazadores anteriores se guardan aparte.
+- La aplicación te avisa si no puede hacer una copia automática.
 - Tras una importación o un cambio de carpeta interrumpidos, eliges entre la partida anterior y la actual.
 
 ### 1.3.0
@@ -1036,7 +1042,9 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Con el menú radial activado, la palanca derecha lo maneja desde que se mantiene L.
 - Salir de la aplicación con un dedo en la pantalla ya no deja ese toque pulsado.
 - La aplicación guarda copias comprobadas de tu partida mientras juegas.
-- Si al arrancar hay un cazador o unas tarjetas de gremio dañados, puedes restaurar la última copia buena.
+- Si al arrancar hay un archivo de cazador, de tarjetas de gremio o de Heavenfall dañado, puedes restaurar la última copia buena.
+- Al importar una partida sin datos adicionales, los archivos de Heavenfall de los cazadores anteriores se guardan aparte.
+- La aplicación te avisa si no puede hacer una copia automática.
 - Tras una importación o un cambio de carpeta interrumpidos, eliges entre la partida anterior y la actual.
 
 ### 1.3.0

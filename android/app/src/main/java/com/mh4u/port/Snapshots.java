@@ -27,7 +27,13 @@ public final class Snapshots {
             File home = SaveFolder.home(a), root = SaveFolder.active(a);
             String[] q;
             try { q = apply(es ? "offer-es" : "offer",root,home,null).split("\n"); }
-            catch (IOException e) { android.util.Log.w("MH4U",e.toString()); q = new String[0]; }
+            catch (IOException e) {
+                android.util.Log.w("MH4U",e.toString());
+                a.runOnUiThread(() -> android.widget.Toast.makeText(a,
+                        es ? "No se pudieron comprobar las copias de la partida." : "Could not check the save backups.",
+                        android.widget.Toast.LENGTH_LONG).show());
+                q = new String[0];
+            }
             String[] prompt = q;
             Runnable finish = () -> {
                 if (asking != a) return;

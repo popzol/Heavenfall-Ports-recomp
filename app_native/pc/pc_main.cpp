@@ -2366,6 +2366,7 @@ int main(int argc, char* argv[]) {
     };
     SDL_AddEventWatch(LiveResizeWatch, &live_draw);
     while (running) {
+        automatic.worker->Notify(settings_panel_notice);
         had_events = false;
         SDL_Event e;
         while (SDL_PollEvent(&e)) {

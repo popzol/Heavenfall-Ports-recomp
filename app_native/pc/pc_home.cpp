@@ -41,7 +41,7 @@ std::wstring Wide(const std::string& s) {
     const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
     std::wstring w(static_cast<size_t>(n > 0 ? n : 0), L'\0');
     if (n > 0) MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
-    return w;
+    return w.size() >= MAX_PATH-12 ? saves::disk::Native(w) : w;
 }
 std::string Narrow(const std::wstring& w) {
     if (w.empty()) return std::string();
@@ -50,7 +50,7 @@ std::string Narrow(const std::wstring& w) {
     if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
     return s;
 }
-fs::path P(const std::string& utf8) { return fs::path(Wide(utf8)); }
+fs::path P(const std::string& utf8) { return saves::PathOf(utf8); }
 std::string U(const fs::path& p) { return Narrow(p.wstring()); }
 
 bool Exists(const std::string& path) { return GetFileAttributesW(Wide(path).c_str()) != INVALID_FILE_ATTRIBUTES; }
@@ -75,6 +75,10 @@ int64_t ModifiedMs(const std::string& path) {
     return ticks / 10000 - 11644473600000LL;
 }
 bool MakeDirs(const std::string& path) {
+    if (path.size() >= MAX_PATH-12) try {
+        saves::disk::create_directories(P(path));
+        return true;
+    } catch (const std::exception&) { return false; }
     std::error_code ec;
     fs::create_directories(P(path), ec);
     return IsDir(path);
@@ -102,7 +106,7 @@ bool Move(const std::string& from, const std::string& to) {
 }
 void DeleteTree(const std::string& path) {
     if (!Exists(path)) return;
-    const std::wstring p = Wide(path);
+    const std::wstring p = saves::disk::Native(P(path));
     for (int i = 0; i < 20; i++) {
         pcfs::remove_tree(p);  // (not remove_all: under libc++ on Windows it descends into a junction and deletes its target)
         if (!Exists(path)) return;
@@ -148,26 +152,24 @@ bool CopyFileChecked(const std::string& from, const std::string& to, std::string
     }
     return true;
 }
-bool CopyTree(const std::string& from, const std::string& to, std::string* error) {
+bool CopyTree(const std::string& from, const std::string& to, std::string* error) try {
     if (!MakeDirs(to)) {
         *error = "could not make " + to;
         return false;
     }
-    std::error_code ec;
-    for (fs::directory_iterator it(P(from), ec), end; !ec && it != end; it.increment(ec)) {
-        const std::string name = U(it->path().filename());
-        std::error_code e2;
-        if (it->is_directory(e2)) {
+    for (auto& f : saves::disk::Children(P(from))) {
+        const std::string name = U(f.filename());
+        saves::Require(!saves::disk::is_symlink(f));
+        if (saves::disk::is_directory(f)) {
             if (!CopyTree(from + "/" + name, to + "/" + name, error)) return false;
         } else if (!CopyFileChecked(from + "/" + name, to + "/" + name, error)) {
             return false;
         }
     }
-    if (ec) {
-        *error = "could not list " + from;
-        return false;
-    }
     return true;
+} catch (const std::exception& e) {
+    *error = "could not copy " + from + ": " + e.what();
+    return false;
 }
 std::string Trim(const std::string& s) {
     size_t a = 0, b = s.size();
@@ -845,6 +847,16 @@ std::string backup_expected(const std::string& dir) {
     return magic && named ? folder : "";
 }
 
+static bool CoversSave(const fs::path& newer, const fs::path& old) {
+    namespace disk = saves::disk;
+    for (auto& f : disk::Children(old)) {
+        auto next = newer/f.filename();
+        if (disk::is_symlink(f) || disk::Type(f)!=disk::Type(next)) return false;
+        if (disk::is_directory(f) ? !CoversSave(next,f) : disk::file_size(f) && !disk::file_size(next)) return false;
+    }
+    return true;
+}
+
 std::string backup_make(const std::string& dir, const std::string& save_root, const std::string& mod_version,
                         const std::string& app_version, int64_t time_ms, std::string* error) {
     error->clear();
@@ -887,13 +899,7 @@ std::string backup_make(const std::string& dir, const std::string& save_root, co
         return "";
     }
     if (!previous.empty() && previous != made) try {
-        auto old = saves::PathOf(previous);
-        for (auto& f : std::filesystem::recursive_directory_iterator(old)) {
-            auto next = saves::PathOf(made)/f.path().lexically_relative(old);
-            if (f.is_symlink() || !std::filesystem::exists(next) ||
-                (f.is_regular_file() && f.file_size() && !std::filesystem::file_size(next))) return made;
-        }
-        DeleteTree(previous);
+        if (saves::Store(P(save_root),{},{}).Sound() && CoversSave(P(made),P(previous))) DeleteTree(previous);
     } catch (...) {} // In doubt, keep both.
     return made;
 }

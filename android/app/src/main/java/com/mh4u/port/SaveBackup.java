@@ -61,10 +61,10 @@ final class SaveBackup {
             SaveFolder.copyTree(new File(snapshot,"sdmc"),new File(tmp,"sdmc"));
             if (dest.exists() || !new File(tmp,".heavenfall-backup").createNewFile() || !tmp.renameTo(dest))
                 throw new IOException("Cannot publish " + dest);
-            prune(base, update ? "_update-" : "_daily");
+            boolean sound = Snapshots.apply("sound",snapshot,AppHome.home(c),null) == null;
+            if (sound) prune(base, update ? "_update-" : "_daily");
             AppHome.writeText(state, "installed=" + installed + "\ndaily=" + (inside ? now : lastDaily) + "\n");
-            return "the save backed up to " + dest +
-                    (Snapshots.apply("sound",root,AppHome.home(c),null) != null ? ", with a damaged file" : "");
+            return "the save backed up to " + dest + (sound ? "" : ", with a damaged file");
         } catch (IOException e) {
             SaveFolder.deleteTree(tmp);
             Log.w(TAG, "save backup: " + e);

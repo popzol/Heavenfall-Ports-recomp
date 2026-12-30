@@ -294,7 +294,7 @@ public final class UpdateService extends Service {
                     new SelfUpdate(app, Config.tuning(app)), applier, new PhoneLibraryBuilder(app, Config.tuning(app)),
                     Config.editions(app), Config.tuning(app), line -> Log.w(TAG, line), new PhoneConditions(app),
                     new UpdateBackups(HeavenfallScreens.updateBackupsFolder(app),
-                            keep -> HeavenfallScreens.copySaveForUpdate(app, keep)),
+                            keep -> HeavenfallScreens.copySaveForUpdate(app, keep), () -> HeavenfallScreens.saveIsSound(app)),
                     HeavenfallScreens.regionSave(app));   // (warnings: Share log keeps only those, and says how each job ended; E3: the save of a game that changes region)
             end = new UpdateRunner(parts, p -> {
                 publish(p);

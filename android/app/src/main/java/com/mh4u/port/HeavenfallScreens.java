@@ -410,6 +410,11 @@ public final class HeavenfallScreens {
         return SaveFolder.copySaveInto(SaveFolder.active(c), keep);
     }
 
+    public static boolean saveIsSound(Context c) {
+        try { return Snapshots.apply("sound", SaveFolder.active(c), SaveFolder.home(c), null) == null; }
+        catch (java.io.IOException e) { return false; }
+    }
+
     /**
      * Undo the import: the copy is staged as an import of its own and the app starts again, which applies it (the save
      * it replaces kept first). Null when it was staged (the app restarts), else what went wrong, for the player.

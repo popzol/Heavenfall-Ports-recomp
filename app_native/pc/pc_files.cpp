@@ -69,14 +69,17 @@ std::string Lower(std::string s) {
     return s;
 }
 bool IsDir(const fs::path& p) {
+    if (p.native().size() >= MAX_PATH-12) try { return saves::disk::is_directory(p); } catch (...) { return false; }
     std::error_code ec;
     return fs::is_directory(p, ec);
 }
 bool IsFile(const fs::path& p) {
+    if (p.native().size() >= MAX_PATH-12) try { return saves::disk::is_regular_file(p); } catch (...) { return false; }
     std::error_code ec;
     return fs::is_regular_file(p, ec);
 }
 uint64_t SizeOf(const fs::path& p) {
+    if (p.native().size() >= MAX_PATH-12) try { return saves::disk::file_size(p); } catch (...) { return 0; }
     std::error_code ec;
     const auto n = fs::file_size(p, ec);
     return ec ? 0 : n;
@@ -87,15 +90,14 @@ fs::file_time_type TimeOf(const fs::path& p) {
     return ec ? fs::file_time_type::min() : t;
 }
 void DeleteTree(const fs::path& p) {
-    pcfs::remove_tree(p.wstring());  // (not remove_all: under libc++ on Windows it descends into a junction and deletes its target)
+    if (!p.empty()) saves::disk::Discard(p);
 }
 std::vector<fs::path> Kids(const fs::path& dir, bool dirs) {
     std::vector<fs::path> out;
-    std::error_code ec;
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        std::error_code e2;
-        if (dirs ? it->is_directory(e2) : it->is_regular_file(e2)) out.push_back(it->path());
-    }
+    try {
+        for (auto& f : saves::disk::Children(dir))
+            if (dirs ? IsDir(f) : IsFile(f)) out.push_back(f);
+    } catch (const std::exception&) {}
     std::sort(out.begin(), out.end());
     return out;
 }
@@ -110,31 +112,27 @@ struct Fail {
     std::string code, detail;
 };
 // A file copied whole (beside its place first, then renamed; its date kept): throws Fail
-void CopyChecked(const fs::path& src, const fs::path& dst) {
-    std::error_code ec;
-    fs::create_directories(dst.parent_path(), ec);
+void CopyChecked(const fs::path& src, const fs::path& dst) try {
+    namespace disk = saves::disk;
+    disk::create_directories(dst.parent_path());
     fs::path tmp = dst.parent_path() / (".copy-" + saves::Stamp());
-    if (!fs::copy_file(src, tmp, fs::copy_options::none, ec) || SizeOf(tmp) != SizeOf(src)) {
-        if (!ec) fs::remove(tmp, ec);
-        throw Fail{"unwritable", "couldn't copy " + U(src) + (ec ? ": " + ec.message() : "")};
-    }
-    fs::rename(tmp, dst, ec);  // (std::filesystem's rename replaces a file on Windows)
-    if (ec) {
-        fs::remove(tmp, ec);
-        throw Fail{"unwritable", "couldn't replace " + U(dst)};
-    }
-    fs::last_write_time(dst, TimeOf(src), ec);
+    auto place = disk::Native(tmp);
+    if (!CopyFileW(disk::Native(src).c_str(), place.c_str(), TRUE)) disk::Failed(GetLastError());
+    try {
+        saves::Require(disk::file_size(tmp) == disk::file_size(src));
+        if (!MoveFileExW(place.c_str(), disk::Native(dst).c_str(), MOVEFILE_REPLACE_EXISTING)) disk::Failed(GetLastError());
+    } catch (...) { DeleteFileW(place.c_str()); throw; }
+} catch (const std::exception& e) {
+    throw Fail{"unwritable", "couldn't copy " + U(src) + ": " + e.what()};
 }
-void CopyTree(const fs::path& from, const fs::path& to) {
-    if (IsDir(from)) {
-        std::error_code ec;
-        fs::create_directories(to, ec);
-        if (ec) throw Fail{"unwritable", "couldn't make " + U(to)};
-        for (const fs::path& f : Kids(from, false)) CopyChecked(f, to / f.filename());
-        for (const fs::path& d : Kids(from, true)) CopyTree(d, to / d.filename());
-        return;
-    }
-    CopyChecked(from, to);
+void CopyTree(const fs::path& from, const fs::path& to) try {
+    namespace disk = saves::disk;
+    saves::Require(!disk::is_symlink(from));
+    if (!disk::is_directory(from)) return CopyChecked(from,to);
+    disk::create_directories(to);
+    for (auto& f : disk::Children(from)) CopyTree(f,to/f.filename());
+} catch (const std::exception& e) {
+    throw Fail{"unwritable", "couldn't copy " + U(from) + ": " + e.what()};
 }
 void WriteText(const fs::path& p, const std::string& text) {
     std::error_code ec;
@@ -1154,10 +1152,10 @@ void ExportSave(const std::string& picked) {
     const fs::path out = P(picked) / ("MH4U save " + Stamp());
     try {
         bool any = false;  // (a damaged file is exported too)
-        for (const char* t : TITLES) any |= IsFile(DataDir(SaveRoot(), t) / "system");
+        for (const char* t : TITLES) any |= saves::disk::is_regular_file(DataDir(SaveRoot(), t) / "system");
         if (!any) throw std::runtime_error("No save yet");
         auto stage = out; stage += ".partial";
-        saves::Require(fs::create_directory(stage));
+        saves::Require(saves::disk::create_directories(stage));
         auto tag = saves::Tree(SaveRoot(),stage);
         saves::Require(saves::Tree(stage) == tag);
         saves::Move(stage,out);
@@ -2063,16 +2061,18 @@ void ImportProfile(const std::string& picked) {
 
 bool pc_save_choice(bool es) {
     auto store = Copies(SaveRoot());
-    auto q = store.Offer(es);
-    if (q.id.empty()) return true;
     const char* title = es ? "PARTIDA" : "SAVE DATA";
+    saves::Store::Prompt q;
     try {
+        q = store.Offer(es);
+        if (q.id.empty()) return true;
         int answer = Ask(title,q.message,{q.restore,q.keep},false);
         if (answer < 0) return false;  // (closed: nothing changes, the game doesn't start, the next start asks again)
         store.Answer(q.id, answer == 0);
     } catch (const std::exception&) {
-        Ask(title,(es ? "No se pudo completar el cambio. " : "The change could not be completed. ") +
-            store.Status(es), {es ? "Continuar" : "Continue"});
+        Ask(title,q.id.empty() ? (es ? "No se pudieron comprobar las copias de la partida." : "Could not check the save backups.") :
+            (es ? "No se pudo completar el cambio. " : "The change could not be completed. ") + store.Status(es),
+            {es ? "Continuar" : "Continue"});
     }
     pc_paths_reload_saves();
     return true;

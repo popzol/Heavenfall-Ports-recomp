@@ -1358,6 +1358,7 @@ int main(int argc, char* argv[]) {
     bool new_top = false;    // also count consecutive CPU uploads in the presentation statistics
     bool bottom_dirty = false;  // (the touch screen changed and is not presented yet)
     while (running) {
+        automatic.worker->Notify(settings_panel_notice);
         mark.Tick(SDL_GetTicks());
         bool had_events = false;
         SDL_Event e;

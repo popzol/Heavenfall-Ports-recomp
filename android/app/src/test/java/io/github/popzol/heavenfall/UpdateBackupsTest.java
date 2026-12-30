@@ -54,7 +54,15 @@ public class UpdateBackupsTest {
     }
 
     private UpdateBackups backups() {
-        return new UpdateBackups(updates, source);
+        return new UpdateBackups(updates, source, () -> true);
+    }
+
+    @Test
+    public void aDamagedSaveKeepsThePreviousUpdateCopy() throws Exception {
+        File first = backups().make("v1", "1.4.0", 1_000_000_000_000L);
+        File second = new UpdateBackups(updates, source, () -> false).make("v2", "1.4.0", 1_000_000_100_000L);
+        assertTrue(first.exists());
+        assertEquals(second, backups().expected());
     }
 
     private String[] folders() {

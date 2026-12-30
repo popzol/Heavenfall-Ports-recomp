@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 
 /**
  * The copy of the save an update keeps (a {@link SaveBackup}), in {@code save_backups/update/}: one folder named
@@ -35,10 +36,12 @@ public final class UpdateBackups implements SaveBackup {
 
     private final File dir;
     private final Source source;
+    private final BooleanSupplier sound;
 
-    public UpdateBackups(File dir, Source source) {
+    public UpdateBackups(File dir, Source source, BooleanSupplier sound) {
         this.dir = dir;
         this.source = source;
+        this.sound = sound;
     }
 
     @Override
@@ -88,7 +91,7 @@ public final class UpdateBackups implements SaveBackup {
             deleteTree(partial);
             throw e;
         }
-        if (previous != null && !previous.equals(made) && covers(made,previous)) deleteTree(previous);
+        if (previous != null && !previous.equals(made) && sound.getAsBoolean() && covers(made,previous)) deleteTree(previous);
         return made;
     }
 

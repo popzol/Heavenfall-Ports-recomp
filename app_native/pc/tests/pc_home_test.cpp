@@ -447,6 +447,7 @@ static void swaps(const fs::path& work) {
 
 // ---- the save's copy, the flags, load_order.txt
 static const std::string ZEROS = "00000000000000000000000000000000";
+static std::string SampleRecord(unsigned size, char tag);
 static fs::path SdmcOf(const fs::path& root) { return root / "sdmc" / "Nintendo 3DS" / ZEROS / ZEROS; }
 static void MakeSave(const fs::path& root, const std::string& system) {
     const fs::path sd = SdmcOf(root);
@@ -458,10 +459,10 @@ static void backups_flags_order(const fs::path& work) {
     const fs::path root = work / "saves", dir = work / "backups" / "update";
     std::string error;
     CHECK(backup_make(dir.string(), (work / "nosave").string(), "v1", "1.0", 1700000000000LL, &error).empty() && error.empty());
-    MakeSave(root, "S1");
+    MakeSave(root, SampleRecord(512,'A'));
     const std::string first = backup_make(dir.string(), root.string(), "v0.3.3", "1.1.2", 1700000000000LL, &error);
     CHECK(!first.empty() && error.empty());
-    CHECK(Slurp(fs::path(first) / "00126300" / "data" / "system") == "S1");
+    CHECK(Slurp(fs::path(first) / "00126300" / "data" / "system") == SampleRecord(512,'A'));
     CHECK(Slurp(fs::path(first) / "00126300" / "00000001.metadata") == "meta");
     CHECK(Slurp(fs::path(first) / "00126300" / "extdata" / "user" / "card") == "ext");
     const std::string name = fs::path(first).filename().string();
@@ -469,9 +470,9 @@ static void backups_flags_order(const fs::path& work) {
     CHECK(Slurp(dir / "latest.txt") == name && backup_expected(dir.string()) == first);
     CHECK(Slurp(fs::path(first) / ".heavenfall-update-backup").rfind("heavenfall-update-backup 1\nfolder=" + name + "\nmod=v0.3.3\n", 0) == 0);
     // the next copy takes its place (one kept), the same second gets -2
-    MakeSave(root, "S2");
+    MakeSave(root, SampleRecord(512,'B'));
     const std::string second = backup_make(dir.string(), root.string(), "v0.3.3", "1.1.2", 1700000000000LL, &error);
-    CHECK(!second.empty() && second != first && !fs::exists(first) && Slurp(fs::path(second) / "00126300" / "data" / "system") == "S2");
+    CHECK(!second.empty() && second != first && !fs::exists(first) && Slurp(fs::path(second) / "00126300" / "data" / "system") == SampleRecord(512,'B'));
     CHECK(fs::path(second).filename().string() == name + "-2");
     // a pointer to a folder that is not a copy of ours: that folder is never deleted
     fs::create_directories(dir / "mine");
@@ -756,7 +757,7 @@ static bool RunLogChild(const fs::path& home, const wchar_t* how) {
     si.cb = sizeof si;
     si.dwFlags = STARTF_USESTDHANDLES;  // (all three null)
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) return false;
+    if (!CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return false;
     DWORD code = 1;
     if (WaitForSingleObject(pi.hProcess, 20000) == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hThread);
@@ -871,7 +872,7 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
                                        {"HeavenfallBeta-3ds-shared.hfpack", "shared.hfpack"}};
     Publish(server, fixtures, "v0.4.0", files);
     const fs::path home = work / "home", saves = work / "game_saves";
-    MakeSave(saves, "S");
+    MakeSave(saves, SampleRecord(512,'S'));
     const Places p = places_of(home.string(), (home / "user").string(), saves.string(), (work / "save_backups").string());
     const std::string game = (fixtures / "made_up_game.cxi.bin").string(), upd = (fixtures / "made_up_update.cia.bin").string();
     const std::string code_android = Expected(fixtures, "android"), code_variant = Expected(fixtures, "variant");
@@ -1336,27 +1337,138 @@ static size_t Asides(const fs::path& root) {
     for (auto& f : fs::directory_iterator(root)) n += f.path().filename().string().starts_with("save-damaged-");
     return n;
 }
+// Empty but sealed banks, with independently computed zlib CRCs.
+static void PutWord(std::string& b, size_t at, uint32_t v) {
+    for (int i=0; i<4; ++i) b[at+i] = char(v>>(8*i));
+}
+static std::string Bank(bool user, int version) {
+    std::string b(user ? (version==3 ? 0x9000 : 0x6000) : 0x5000,0);
+    b.replace(0,4,user ? "HFXU" : "HFXC");
+    b[4]=char(version); b[6]=1; b[7]=char(user && version>=2 ? 128 : 0); b[8]=1;
+    PutWord(b,60,user ? (version==3 ? 0x445c35e3 : version==2 ? 0x11a4c347 : 0x935c74f0)
+                      : (version==4 ? 0x1377f866 : 0xb7f5dae6));
+    return b;
+}
+static std::string Heav() {
+    std::string b(0xa000,0);
+    b.replace(0,4,"HFHV"); b[4]=b[6]=1;
+    PutWord(b,12,0xf894785e);
+    b[16]=b[18]=1; b[20]=12; b[48]=b[52]=b[56]=1;
+    PutWord(b,44,0x6c639039);
+    return b;
+}
+static void extra_copies(const fs::path& work) try {
+    // Both the live file and the nested temporary and final copies exceed MAX_PATH.
+    auto deep = work/std::string(100,'a')/std::string(100,'b');
+    saves::Store store(deep/"live",deep/"backups",deep);
+    auto data = DataOf(store.root,kEur), ext = ExtOf(store.root,kEur)/"user";
+    CHECK((data/"system").native().size()>MAX_PATH);
+    saves::disk::create_directories(data);
+    saves::disk::create_directories(ext);
+    saves::Write(data/"system",SampleRecord(512,'A'));
+    saves::Write(data/"user1",SampleRecord(81408,'A'));
+    const auto old = Bank(true,2), user = Bank(true,3), card = Bank(false,4);
+    std::vector<std::pair<std::string,std::string>> files = {
+        {"hfxu1a",user},{"hfxu1b",old},{"hfxc1a",card},{"hfxc1b",Bank(false,3)},
+        {"hfkeep1",user+card},{"hfheav1",Heav()},{"hfold1",SampleRecord(81408,'A')}};
+    std::string sets(0x2000,0), pool(0x1e000,0), dex(0x800,0);
+    for (auto b : {&sets,&pool,&dex}) {
+        (*b)[4]=(*b)[24]=1;
+        (*b)[6]=64;
+    }
+    sets.replace(0,4,"HFLS"); PutWord(sets,12,0x23bfaa39);
+    sets[26]=sets[27]=40; sets[28]=64; sets[30]=32; sets[36]=64; sets[38]=64; sets[39]=10;
+    pool.replace(0,4,"HFGQ"); PutWord(pool,12,0xb68e0cc4);
+    PutWord(pool,26,400); PutWord(pool,28,0x130); pool[30]=64; pool[36]=50;
+    dex.replace(0,4,"HFDX"); PutWord(dex,12,0x96f36275);
+    PutWord(dex,26,256); dex[28]=2; dex[30]=64;
+    files.emplace_back("hfset1a",sets);
+    files.emplace_back("hfgqp1b",pool);
+    files.emplace_back("hfdex1b",dex);
+    for (auto& [name,b] : files) saves::Write(ext/name,b);
+    CHECK(store.Sound() && store.Seed());
+    std::string error;
+    auto update = [&] { return backup_make((deep/"update").string(),store.root.string(),"v1","1.4.0",1700000000000LL,&error); };
+    auto before = update();
+    CHECK(!before.empty() && error.empty());
+    auto checked = saves::PathOf(before)/"00126100/extdata/user/hfxu1a";
+    CHECK(saves::Read(checked)==user);
+    auto first = store.Latest();
+    CHECK(!first.empty() && store.Valid(first) && saves::Read(ExtOf(first,kEur)/"user/hfxu1a")==user);
+    for (auto& [name,b] : files) {
+        auto torn = b;
+        torn[name=="hfheav1" ? 56 : b.size()-1] ^= 1;
+        saves::Write(ext/name,torn);
+        CHECK(!store.Sound() && store.Damaged().filename()==name);
+        saves::Write(ext/name,b.substr(0,17));
+        auto q = store.Offer(false);
+        CHECK(q.id==first.filename() && q.message.starts_with("Heavenfall file "+name));
+        CHECK(store.Offer(true).message.starts_with("El archivo de Heavenfall "+name));
+        saves::Write(ext/name,b);
+    }
+    // A newer copy with a good user bank but a torn card is a worse whole-save restore.
+    saves::Write(ext/"hfxc1a",card.substr(0,17));
+    CHECK(!update().empty() && error.empty() && saves::Read(checked)==user);
+    CHECK(store.Seed());
+    saves::Write(ext/"hfxc1a",card);
+    for (int i=0; i<4; ++i) {
+        saves::Write(ext/"hfxu1a",user.substr(0,17+i));
+        CHECK(store.Seed());
+    }
+    CHECK(store.Valid(first) && store.Offer(false).id==first.filename());
+    store.Answer(store.Offer(false).id,true);
+    CHECK(store.Sound() && saves::Read(ext/"hfxu1a")==user && saves::Read(ext/"hfxc1a")==card);
+    for (auto& b : {Bank(true,1)+card,old+card,old+std::string(0x3000,0)+card,
+                    std::string(0x9000,0)+card,user+std::string(0x5000,0)}) {
+        saves::Write(ext/"hfkeep1",b);
+        CHECK(store.Sound());
+    }
+    saves::Write(ext/"hfkeep1",user+card.substr(0,17));
+    CHECK(!store.Sound());
+    saves::Write(ext/"hfkeep1",user+card);
+    saves::Write(ext/"hfxu1a",user.substr(0,0x6000)); // v3 cut to the old length
+    CHECK(!store.Sound());
+    saves::Write(ext/"hfxu1a",old+std::string(0x3000,0));
+    CHECK(store.Sound());
+} catch (const std::exception& e) { std::printf("Extra copies: %s\n",e.what()); CHECK(false); }
+
 static void import_and_restore(const fs::path& work) try {
     auto root = work/"live", ext = ExtOf(root,kEur)/"user", data = DataOf(root,kEur);
     saves::Store store(root,work/"backups",work);
     CheckedRegion(root,kEur,"A",1);
     Spit(ext/"card1",SampleRecord(494592,'A'));
-    Spit(ext/"hfxu1a","ported gear"); Spit(ext/"quest1","event");
+    Spit(ext/"hfxu1a",Bank(true,3)); Spit(ext/"hfxc1b",Bank(false,4)); Spit(ext/"hfheav1",Heav());
+    Spit(ext/"hfkeep1",Bank(true,2)+Bank(false,3)); Spit(ext/"quest1","event"); Spit(ext/"hfoption","options");
+    Spit(ExtOf(root,kUsa)/"user/hfxu1a",Bank(true,3));
     Spit(data.parent_path()/"00000001.metadata","meta");
-    // A save-only backup leaves the extdata and the save's metadata alone.
+    // The title's hunter files leave play together. Shared data and the other title stay.
     auto only = work/"only";
     Spit(DataOf(only,kEur)/"system",SampleRecord(512,'B'));
     Spit(DataOf(only,kEur)/"user1",SampleRecord(81408,'B'));
     store.Begin("import"); store.Restore(only); store.Done();
     CHECK(Slurp(data/"user1")==SampleRecord(81408,'B'));
-    CHECK(Slurp(ext/"card1")==SampleRecord(494592,'A') && Slurp(ext/"hfxu1a")=="ported gear" && Slurp(ext/"quest1")=="event");
+    CHECK(Slurp(ext/"card1")==SampleRecord(494592,'A') && Slurp(ext/"quest1")=="event" && Slurp(ext/"hfoption")=="options");
+    CHECK(!fs::exists(ext/"hfxu1a") && !fs::exists(ext/"hfxc1b") && !fs::exists(ext/"hfheav1") && !fs::exists(ext/"hfkeep1"));
+    CHECK(Slurp(ExtOf(root,kUsa)/"user/hfxu1a")==Bank(true,3));
+    CHECK(Asides(root)==1);
+    for (auto& f : fs::directory_iterator(root)) if (f.path().filename().string().starts_with("save-damaged-")) {
+        auto old = ExtOf(f.path(),kEur)/"user";
+        CHECK(saves::Read(DataOf(f.path(),kEur)/"user1")==SampleRecord(81408,'A'));
+        CHECK(saves::Read(old/"hfxu1a")==Bank(true,3) && saves::Read(old/"hfxc1b")==Bank(false,4));
+        CHECK(saves::Read(old/"hfheav1")==Heav() && saves::Read(old/"hfkeep1")==Bank(true,2)+Bank(false,3));
+    }
+    // Even identical user bytes cannot establish which revision belongs to a save-only backup.
+    Spit(ext/"hfxu1b",Bank(true,1));
+    store.Restore(only);
+    CHECK(!fs::exists(ext/"hfxu1b") && Asides(root)==2);
     CHECK(Slurp(data.parent_path()/"00000001.metadata")=="meta");
     // Moving to a folder without extdata takes this one's along; a source without any adds none.
+    Spit(ext/"hfxu1a",Bank(true,3));
     saves::Store moved(work/"moved",work/"backups",work), bare(work/"bare",work/"backups",work);
     CheckedRegion(moved.root,kEur,"C",1);
     fs::remove(ExtOf(moved.root,kEur)/"user"/"cardbox");
     moved.Restore(root);
-    CHECK(Slurp(DataOf(moved.root,kEur)/"user1")==SampleRecord(81408,'B') && Slurp(ExtOf(moved.root,kEur)/"user"/"hfxu1a")=="ported gear");
+    CHECK(Slurp(DataOf(moved.root,kEur)/"user1")==SampleRecord(81408,'B') && Slurp(ExtOf(moved.root,kEur)/"user"/"hfxu1a")==Bank(true,3));
     bare.Restore(only);
     CHECK(!fs::exists(ExtOf(bare.root,kEur)/"user"/"card1") && Slurp(ext/"quest1")=="event");
     // A restore that fails, is retried as it was, then again after more play.
@@ -1395,10 +1507,16 @@ static void copy_that_fails(const fs::path& work) {
     saves::Store store(work/"live",work/"backups",work);
     CheckedRegion(store.root,kEur,"A",1);
     Spit(store.Group(),"in the way");  // the copies' folder can't be made
+    CHECK(!store.Seed());
     mh4n::save_activity::writes = 1;
     auto worker = std::make_shared<saves::Worker>();
     std::thread run([&]{ worker->Run(store); });
     std::this_thread::sleep_for(3500ms);
+    int notices = 0;
+    auto notice = [&](std::string en, std::string es, int) { if (!en.empty() && !es.empty()) ++notices; };
+    worker->Notify(notice);
+    worker->Notify(notice);
+    CHECK(notices==1);
     fs::remove(store.Group());
     std::this_thread::sleep_for(3500ms);
     CHECK(store.List().empty());  // no retry while the save stays as it is
@@ -1532,8 +1650,7 @@ int main(int argc, char** argv) {
     if (argc > 3 && std::string(argv[1]) == "--log-child") return LogChild(argv[2], argv[3]);
     const fs::path work = fs::absolute(fs::path(argc > 1 ? argv[1] : "pc_home_work"));
     const fs::path fixtures = fs::path(argc > 2 ? argv[2] : "fixtures");
-    std::error_code ec;
-    fs::remove_all(work, ec);  // (this test's own folder)
+    saves::disk::Discard(work);  // (this test's own folder, including its long paths)
     fs::create_directories(work);
     installed_json();
     editions_and_variants();
@@ -1548,6 +1665,7 @@ int main(int argc, char** argv) {
     updates(work, fixtures);
     save_choices(work/"choices");
     save_answers_end(work/"choices");
+    extra_copies(work/"extras");
     import_and_restore(work/"import_restore");
     copy_that_fails(work/"copy_fails");
     region_change(work, fixtures);
