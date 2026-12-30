@@ -328,8 +328,8 @@
     <string name="hf_note_mh4g_missing">This release has no MH4G content for your HUD size or screen choice. Heavenfall will use MH4U without it.</string>
     <string name="hf_more_mh4g">Monster Hunter 4G</string>
     <string name="hf_check_mh4g">Monster Hunter 4G (optional)</string>
-    <string name="hf_help_mh4g">Optional: with your decrypted MH4G 1.2 (Rev 1) in the same folder, Heavenfall adds its exclusive gear, looks and event quests. You can skip this.</string>
-    <string name="hf_mh4g_what">Adds to MH4U the weapons, armor, Palico gear, looks and event quests that only MH4G had, and Japanese text and keyboard.</string>
+    <string name="hf_help_mh4g">Optional: with your decrypted MH4G 1.2 (Rev 1) in the same folder, Heavenfall adds its exclusive looks and event quests, and its gear as a cheat. You can skip this.</string>
+    <string name="hf_mh4g_what">Adds to MH4U the looks and event quests that only MH4G had, and Japanese text and keyboard. Its weapons, armor and Palico gear are a cheat: Mod Settings &gt; Cheats &gt; Exclusive Gear.</string>
     <string name="hf_mh4g_where">Copy your decrypted MH4G 1.2 (Rev 1) file (.3ds, .cci or .cxi) into the game folder, with MH4U, and leave it there: updates need it too. Then come back here.</string>
     <string name="hf_mh4g_state_found">MH4G was found in the game folder.</string>
     <string name="hf_mh4g_state_in_use">MH4G is part of your Heavenfall.</string>

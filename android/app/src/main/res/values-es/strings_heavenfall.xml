@@ -328,8 +328,8 @@
     <string name="hf_note_mh4g_missing">Esta versión no incluye el contenido de MH4G para tu tamaño de HUD o tu elección de pantallas. Heavenfall usará MH4U sin él.</string>
     <string name="hf_more_mh4g">Monster Hunter 4G</string>
     <string name="hf_check_mh4g">Monster Hunter 4G (opcional)</string>
-    <string name="hf_help_mh4g">Opcional: con tu MH4G 1.2 (Rev 1) descifrado en la misma carpeta, Heavenfall añade su equipo, sus aspectos y sus misiones de evento exclusivos. Puedes saltarte esto.</string>
-    <string name="hf_mh4g_what">Añade a MH4U las armas, armaduras, equipo de camaradas, aspectos y misiones de evento que solo tenía MH4G, y el texto y el teclado en japonés.</string>
+    <string name="hf_help_mh4g">Opcional: con tu MH4G 1.2 (Rev 1) descifrado en la misma carpeta, Heavenfall añade sus aspectos y misiones de evento exclusivos, y su equipo como truco. Puedes saltarte esto.</string>
+    <string name="hf_mh4g_what">Añade a MH4U los aspectos y las misiones de evento que solo tenía MH4G, y el texto y el teclado en japonés. Sus armas, armaduras y equipo de camaradas son un truco: Mod Settings &gt; Cheats &gt; Exclusive Gear.</string>
     <string name="hf_mh4g_where">Copia tu MH4G 1.2 (Rev 1) descifrado (.3ds, .cci o .cxi) a la carpeta del juego, con MH4U, y déjalo ahí: las actualizaciones también lo necesitan. Después vuelve aquí.</string>
     <string name="hf_mh4g_state_found">MH4G está en la carpeta del juego.</string>
     <string name="hf_mh4g_state_in_use">MH4G forma parte de tu Heavenfall.</string>
