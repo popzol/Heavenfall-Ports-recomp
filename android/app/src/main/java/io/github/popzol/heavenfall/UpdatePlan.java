@@ -66,6 +66,9 @@ public final class UpdatePlan {
     /** Why no plan can be made. */
     public enum Refusal {
         BAD_TAG("hf_refusal_bad_tag"),
+        OLDER("hf_refusal_older"),
+        CHANGED("hf_refusal_changed"),
+        OPTIONS("hf_refusal_options"),
         NO_RELEASE("hf_refusal_no_release"),
         NO_SET("hf_refusal_no_set"),
         NO_SHARED("hf_refusal_no_shared"),
@@ -143,13 +146,14 @@ public final class UpdatePlan {
         public String region = Regions.USA;
         /** The mod release's tag and the set chosen for this phone (with MH XX or not), its shared file. */
         public String latestMod;
+        public boolean releaseChanged;
         public ReleaseRules.Asset setAsset;
         public boolean xx, mh4g;
         /** The set names a shared file and the release carries it. */
         public boolean setNamesShared;
         /**
          * (A16) The variant the player's options need ({@link Variants}; "" the default) and its set when the release
-         * carries it (null: the release has none, the default is installed and the options stay as the player set them).
+         * carries it (a first install can fall back to the default).
          */
         public String variant = "";
         public ReleaseRules.Asset variantAsset;
@@ -205,6 +209,11 @@ public final class UpdatePlan {
         if ((in.latestApp != null && !Version.isValid(in.latestApp))
                 || (in.latestMod != null && !Version.isValid(in.latestMod))) {
             return refused(Refusal.BAD_TAG);
+        }
+        if (in.releaseChanged) return refused(Refusal.CHANGED);
+        if (in.installed != null && in.latestMod != null) {
+            if (Version.newer(in.installed.modVersion, in.latestMod) == 1) return refused(Refusal.OLDER);
+            if (!in.variant.isEmpty() && in.variantAsset == null) return refused(Refusal.OPTIONS);
         }
         boolean appNewer = in.latestApp != null && in.appAsset != null
                 && Version.newer(in.latestApp, in.appVersion) == 1;

@@ -513,12 +513,18 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
             case START_JOB:
                 if (output == null) break;
                 StartChoice choice = StartChoice.forAction(output.action, input);
+                PhoneFacts selected = facts;
+                boolean builds = output.includesBuild;
                 // (a job that builds: Android's request to leave the app out of battery optimisation first, once)
-                Actions.askBatteryThen(this, output.includesBuild, () -> {
-                    boolean started = Actions.start(this, facts, choice);
+                Runnable start = () -> Actions.askBatteryThen(this, builds, () -> {
+                    boolean started = Actions.start(this, selected, choice);
                     if (started) recompute();
                     return started;
                 });
+                if (output.optionsQuestion == null) start.run();
+                else HeavenfallScreens.notice(this, str(output.button), str(output.optionsQuestion),
+                        new HeavenfallScreens.Choice(str(ScreenTexts.CONTINUE), true, start),
+                        new HeavenfallScreens.Choice(str(ScreenTexts.CANCEL), false, null));
                 break;
             case RESUME_JOB:
                 Actions.askBatteryThen(this, true, () -> {

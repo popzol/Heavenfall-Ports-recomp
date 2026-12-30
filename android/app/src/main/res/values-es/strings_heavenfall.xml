@@ -137,6 +137,11 @@
     <string name="hf_refusal_missing">La versión no trae un archivo que Heavenfall necesita</string>
     <string name="hf_refusal_no_release">Todavía no hay ninguna versión a la que actualizar</string>
     <string name="hf_refusal_no_set">Esta versión no trae un mod para tu juego</string>
+    <string name="hf_refusal_older">Solo hay una versión anterior. Se conserva la versión instalada.</string>
+    <string name="hf_state_keep_installed">Puedes seguir jugando a la versión %1$s.</string>
+    <string name="hf_refusal_changed">Ha cambiado la versión disponible. Vuelve a buscar actualizaciones.</string>
+    <string name="hf_refusal_options">A esta versión le faltan archivos para tus opciones.</string>
+    <string name="hf_ask_options_update">¿Actualizar a %1$s para aplicar estas opciones?</string>
     <string name="hf_refusal_no_shared">A esta versión le falta un archivo que el mod necesita</string>
     <string name="hf_refusal_needs_newer_app">Este mod necesita una versión más nueva de la app</string>
     <string name="hf_advice_try_later">Inténtalo de nuevo más tarde. No se cambió nada.</string>
@@ -323,9 +328,9 @@
     <string name="hf_state_mh4g_removed">Actualiza para jugar sin MH4G.</string>
     <string name="hf_note_remove_xx">Heavenfall se quedará sin el contenido de MH XX. Para conservarlo, vuelve a copiar MH XX en la carpeta del juego antes de continuar.</string>
     <string name="hf_note_remove_mh4g">Heavenfall se quedará sin el contenido de MH4G. Para conservarlo, vuelve a copiar MH4G en la carpeta del juego antes de continuar.</string>
-    <string name="hf_note_xx_missing">Esta versión no incluye el contenido de MH XX. Heavenfall usará MH4U sin él.</string>
-    <string name="hf_note_mh4g_save">Tu equipo exclusivo se queda en la partida, pero no podrás usarlo hasta que vuelvas a añadir MH4G.</string>
-    <string name="hf_note_mh4g_missing">Esta versión no incluye el contenido de MH4G para tu tamaño de HUD o tu elección de pantallas. Heavenfall usará MH4U sin él.</string>
+    <string name="hf_note_xx_missing">Esta versión no incluye el contenido de MH XX.</string>
+    <string name="hf_note_mh4g_save">Si rehaces el mod sin MH4G, conservarás tu equipo exclusivo, pero no podrás usarlo hasta volver a añadir MH4G.</string>
+    <string name="hf_note_mh4g_missing">Esta versión no incluye archivos de MH4G para tus opciones.</string>
     <string name="hf_more_mh4g">Monster Hunter 4G</string>
     <string name="hf_check_mh4g">Monster Hunter 4G (opcional)</string>
     <string name="hf_help_mh4g">Opcional: con tu MH4G 1.2 (Rev 1) descifrado en la misma carpeta, Heavenfall añade sus aspectos y misiones de evento exclusivos, y su equipo como truco. Puedes saltarte esto.</string>
@@ -370,7 +375,7 @@
     <string name="hf_btn_apply_options">Aplicar tus opciones de Heavenfall</string>
     <string name="hf_state_apply_options">Tus opciones de Heavenfall necesitan otra versión del mod</string>
     <string name="hf_step_variant">Descargando la versión para tus opciones</string>
-    <string name="hf_note_variant_missing">Esta versión no tiene el mod para tu tamaño de HUD o tu elección de pantallas: se usa el normal.</string>
+    <string name="hf_note_variant_missing">A esta versión le faltan archivos para tu tamaño de HUD o tu elección de pantallas.</string>
 
     <!-- (E3) El juego europeo junto al americano -->
     <string name="hf_btn_change_region">Usar este juego</string>

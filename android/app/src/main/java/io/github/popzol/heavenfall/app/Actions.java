@@ -46,8 +46,7 @@ final class Actions {
         JobPaths paths = Locations.paths(a, found.gameFile, found.updateFile, !choice.forceBuild && choice.xx ? found.xxFile : null,
                 !choice.forceBuild && choice.mh4g ? found.mh4gFile : null);
         try {
-            return UpdateService.start(a, new UpdateRequest(edition.id, paths, facts.appVersion, choice.xx, choice.mh4g,
-                    choice.forceMod, choice.forceBuild, 0, facts.options.variant(),
+            return UpdateService.start(a, new UpdateRequest(edition.id, paths, facts.appVersion, choice, facts.options.variant(),
                     found.regionOrUsa()));   // heavenfall (A16): the options' variant; (E3) the game's region
         } catch (IllegalArgumentException e) {
             // the request is not valid (the app's version could not be read): nothing starts

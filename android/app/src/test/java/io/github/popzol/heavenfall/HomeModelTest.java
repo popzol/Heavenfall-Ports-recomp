@@ -437,7 +437,43 @@ public class HomeModelTest {
         assertEquals(Action.UPDATE, run(in).action);
     }
 
-    /** Catches the player being asked to apply options the latest release has no set for: they get the default with a note. */
+    @Test
+    public void anOlderReleaseCannotOfferRemovalOptionsOrRepair() {
+        HomeModel.Input in = withVariants("HUD80");
+        in.latestMod = "v0.2.2";
+        in.installed = in.installed.applied("0.2.3", "s", sha('a'), false, true, sha('b'), sha('b'), "HUD80", Regions.USA);
+        in.mh4g = Source.GOOD;
+        in.mh4gBytes = java.util.Collections.emptyMap();
+        assertEquals(Action.PLAY, run(in).action);
+        in.chosenVariant = "HUD70";
+        HomeModel.Output out = run(in);
+        assertTrue(out.canPlay && out.notes.contains(new Text("hf_refusal_older")));
+        assertEquals(Action.PLAY, out.action);
+        assertFalse(out.more.contains(HomeModel.More.REINSTALL));
+        in.modCode = HomeModel.ModCode.MISSING;
+        assertTrue(blocked(run(in), "hf_refusal_older"));
+        in.latestMod = "v0.2.3";
+        in.modCode = HomeModel.ModCode.GOOD;
+        assertEquals(Action.PLAY, run(in).action);
+        assertTrue(run(in).notes.contains(new Text("hf_note_mh4g_missing")));
+    }
+
+    @Test
+    public void onlyAnOptionsChangeThatNeedsTheSkippedModAsksForIt() {
+        HomeModel.Input in = withVariants("");
+        in.latestMod = "v0.5.1";
+        in.skipped = run(in).skipRecord;
+        assertEquals(Action.PLAY, run(in).action);
+        in.chosenVariant = "HUD70";
+        HomeModel.Output out = run(in);
+        assertEquals(Action.APPLY_OPTIONS, out.action);
+        assertEquals(new Text("hf_ask_options_update", "0.5.1"), out.optionsQuestion);
+        assertTrue(out.canPlay);
+        in.latestMod = "v0.2.3";
+        assertNull(run(in).optionsQuestion);
+    }
+
+    /** An unavailable variant must never reset the installed options to the default. */
     @Test
     public void aVariantTheReleaseLacksIsNotOfferedAndSaysSo() {
         HomeModel.Input in = withVariants("HUD80");
@@ -447,6 +483,9 @@ public class HomeModelTest {
         boolean noted = false;
         for (Text t : out.notes) noted |= t.key.equals("hf_note_variant_missing");
         assertTrue(noted);
+        in.installed = in.installed.applied("0.2.3", "s", sha('a'), false, sha('b'), sha('b'), "HUD70");
+        in.latestMod = "v0.5.1";
+        assertEquals(Action.PLAY, run(in).action);
         in = withVariants("");
         for (Text t : run(in).notes) assertFalse("no note for the default", t.key.equals("hf_note_variant_missing"));
     }

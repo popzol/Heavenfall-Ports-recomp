@@ -181,7 +181,7 @@ bool library_matches(const LibraryFile& file, const std::string& path);
 
 // ---- the update's plan (UpdatePlan.java, without the app's own steps: the program's update is pc_updates.cpp's)
 enum class Step { set, variant, shared, apply };
-enum class Refusal { none, bad_tag, no_release, no_set, no_shared };
+enum class Refusal { none, bad_tag, older, options, no_release, no_set, no_shared };
 const char* step_name(Step step);  // the @@stage word: set, variant, shared, apply
 const char* refusal_name(Refusal refusal);
 struct PlanInput {

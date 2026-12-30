@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "../pc/pc_folder_pick.h"
+#include "../pc/pc_app.h"
 
 static int failures = 0;
 #define CHECK(cond)                                                                    \
@@ -44,6 +45,20 @@ static const std::string USA = pc_folder_pick::kUsaUpdateExefs, EUR = pc_folder_
                          OTHER = "11" + USA.substr(2);
 
 int main() {
+    // A missing library can be built. An invalid pair cannot, and a mount must never guess between regions.
+    {
+        PcGameFolder folder;
+        folder.base = "game.3ds";
+        CHECK(!folder.can_mount());
+        folder.update = "update.cia";
+        folder.problem = "wrong update";
+        CHECK(!folder.has_game_pair() && !folder.can_mount());
+        folder.problem = "missing library";
+        folder.library_problem = true;
+        CHECK(folder.can_mount());
+        folder.both_regions = true;
+        CHECK(folder.has_game_pair() && !folder.can_mount());
+    }
     // catches the first update of the folder's listing being taken over the right one beside it: another version (an
     // update of other code), a copy cut short and an encrypted copy all listed before it
     {

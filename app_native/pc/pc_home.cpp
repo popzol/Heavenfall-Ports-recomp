@@ -608,6 +608,8 @@ const char* refusal_name(Refusal r) {
     switch (r) {
         case Refusal::none: return "none";
         case Refusal::bad_tag: return "bad_tag";
+        case Refusal::older: return "older";
+        case Refusal::options: return "options";
         case Refusal::no_release: return "no_release";
         case Refusal::no_set: return "no_set";
         case Refusal::no_shared: return "no_shared";
@@ -645,7 +647,14 @@ Plan plan_make(const PlanInput& in) {
         return p;
     };
     if (in.has_release && !pcrel::version_valid(in.latest_mod)) return refused(Refusal::bad_tag);
-    const std::string variant = variant_effective(in.variant, in.variant_asset != nullptr);
+    if (in.installed && in.has_release && pcrel::version_newer(in.installed->mod_version, in.latest_mod) == 1) {
+        if (in.force_mod || in.installed->xx != in.xx || in.installed->mh4g != in.mh4g || in.installed->variant != in.variant)
+            return refused(Refusal::older);
+        return plan;
+    }
+    if (in.installed && in.has_release && !in.variant.empty() && !in.variant_asset) return refused(Refusal::options);
+    const std::string variant = !in.has_release && in.installed ? in.installed->variant
+                                                               : variant_effective(in.variant, in.variant_asset != nullptr);
     const bool mod_needed = in.force_mod || in.installed == nullptr ||
                             (in.has_release && pcrel::version_update_to(in.latest_mod, in.installed->mod_version)) ||
                             in.installed->xx != in.xx || in.installed->mh4g != in.mh4g || in.installed->variant != variant;
@@ -1359,6 +1368,10 @@ std::string StepLine(Step s, bool es) {
 std::string RefusalLine(Refusal r, bool es) {
     switch (r) {
         case Refusal::bad_tag: return T(es, "The release's version is not valid", "El número de versión no es válido");
+        case Refusal::older: return T(es, "Only an older version is available. Your installed version stays in place.",
+                                      "Solo hay una versión anterior. Se conserva la versión instalada.");
+        case Refusal::options: return T(es, "This release lacks the files for your options. Your mod stays as it is.",
+                                        "A esta versión le faltan archivos para tus opciones. Se conserva tu mod.");
         case Refusal::no_release: return T(es, "There is no release to update to yet", "Todavía no hay ninguna versión a la que actualizar");
         case Refusal::no_set: return T(es, "This release has no mod for your game", "Esta versión no trae un mod para tu juego");
         case Refusal::no_shared: return T(es, "This release lacks a file the mod needs", "A esta versión le falta un archivo que el mod necesita");
@@ -1585,7 +1598,7 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
         in.latest_mod = rel.tag;
         const std::string xx_set = ed->set_name(region, true);
         in.xx = want_xx && !xx_set.empty() && rel.has(xx_set);
-        if (rq.xx_required && !in.xx)  // (--mount --xx: it was asked for, and this release has no sets with it)
+        if ((rq.xx_required || (has && want_xx)) && !in.xx)
             return finish(Result::failed, T(es, "This release of Heavenfall has no version with MH XX", "Esta versión de Heavenfall no trae una versión con MH XX"),
                           "the release has no sets with MH XX");
         const std::string set = ed->set_name(region, in.xx);
@@ -1593,7 +1606,7 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
         // MH4G's exclusives: the difference over that set that holds the variant too, never one on top of the variant's
         const std::string mh4g_set = want_mh4g ? ed->set_name(region, in.xx, rq.variant, true) : "";
         in.mh4g = !mh4g_set.empty() && rel.has(mh4g_set);
-        if (rq.mh4g_required && !in.mh4g)
+        if ((rq.mh4g_required || (has && want_mh4g)) && !in.mh4g)
             return finish(Result::failed, T(es, "This release of Heavenfall has no version with Monster Hunter 4G's exclusives",
                                             "Esta versión de Heavenfall no trae los exclusivos de Monster Hunter 4G"),
                           "the release has no sets with MH4G");

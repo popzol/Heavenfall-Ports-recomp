@@ -127,6 +127,8 @@ public class UpdatePlanTest {
         assertEquals("", make(base()).variant);
         UpdatePlan.Input in = base();
         in.variant = "HUD80";       // chosen, but the release has no such set
+        assertEquals(UpdatePlan.Refusal.OPTIONS, make(in).refusal);
+        in.installed = null;        // first install can still use the default
         UpdatePlan p = make(in);
         assertFalse(p.has(StepKind.VARIANT));
         assertEquals("the default is installed", "", p.variant);
@@ -327,6 +329,21 @@ public class UpdatePlanTest {
         UpdatePlan p = make(in);
         assertEquals(UpdatePlan.Status.UP_TO_DATE, p.status);
         assertTrue(p.steps().isEmpty());
+    }
+
+    @Test
+    public void optionsContentAndForcedRepairCannotDowngrade() {
+        UpdatePlan.Input in = withVariant("HUD80");
+        in.latestMod = "v0.2.2";
+        assertEquals(UpdatePlan.Refusal.OLDER, make(in).refusal);
+        in.variant = "";
+        in.xx = true;
+        assertEquals(UpdatePlan.Refusal.OLDER, make(in).refusal);
+        in.xx = false;
+        in.forceMod = true;
+        assertEquals(UpdatePlan.Refusal.OLDER, make(in).refusal);
+        in.latestMod = "v0.2.3.0";
+        assertTrue(make(in).has(StepKind.APPLY));
     }
 
     /** The library missing alone is a build with no download, and not a conditional one. */

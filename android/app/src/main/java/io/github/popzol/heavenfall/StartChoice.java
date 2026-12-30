@@ -5,15 +5,17 @@ import java.util.List;
 
 /**
  * What a tap that starts the update job asks for: which optional games are wanted and whether the mod or the
- * library is made again even when they are current. The job asks GitHub and makes the plan itself, so this is all
- * the screen decides.
+ * library is made again even when they are current, and which versions the player agreed to.
  */
 public final class StartChoice {
     public final boolean xx, mh4g;
     public final boolean forceMod;
     public final boolean forceBuild;
+    public final String modTarget, appTarget;
 
-    private StartChoice(boolean xx, boolean mh4g, boolean forceMod, boolean forceBuild) {
+    private StartChoice(boolean xx, boolean mh4g, boolean forceMod, boolean forceBuild, String modTarget, String appTarget) {
+        this.modTarget = modTarget;
+        this.appTarget = appTarget;
         this.mh4g = mh4g;
         this.xx = xx;
         this.forceMod = forceMod;
@@ -23,10 +25,13 @@ public final class StartChoice {
     /** Install, Update to X, Build and Reinstall (a mod changed outside the app), from the big button. */
     public static StartChoice forAction(HomeModel.Action action, HomeModel.Input in) {
         if (action == HomeModel.Action.BUILD || action == HomeModel.Action.APPLY_OPTIONS) {   // (A16: the options keep MH XX as it is)
-            return new StartChoice(keepsXx(in), keepsMh4g(in), false, false);
+            return new StartChoice(keepsXx(in), keepsMh4g(in), false, false,
+                    action == HomeModel.Action.APPLY_OPTIONS ? in.latestMod : "", "");
         }
         if (action == HomeModel.Action.REINSTALL) return reinstall(in);
-        boolean appOnly = action == HomeModel.Action.UPDATE && !modChanges(in) && !in.mh4gChanges();
+        boolean addsXx = in.targetXx() && !keepsXx(in);
+        boolean appOnly = action == HomeModel.Action.UPDATE
+                && (in.modProblem() != null || (!modChanges(in) && !in.mh4gChanges() && !addsXx));
         return forMod(in, appOnly, false);
     }
 
@@ -40,8 +45,9 @@ public final class StartChoice {
         boolean mh4g = in.mh4g == HomeModel.Source.GOOD;
         // A request to keep installed content must not silently fall back if the release changes after the tap.
         if (keepsXx(in)) xx = appOnly || in.targetXx();
-        if (keepsMh4g(in)) mh4g = in.latestMod == null || in.targetMh4g();
-        return new StartChoice(xx, mh4g, reinstall, false);
+        if (keepsMh4g(in)) mh4g = appOnly || in.latestMod == null || in.targetMh4g();
+        return new StartChoice(xx, mh4g, reinstall, false,
+                appOnly ? "" : in.latestMod, Version.newer(in.latestApp, in.appVersion) == 1 ? in.latestApp : "");
     }
 
     /** Shown on Home or in More's confirmation, before agreeing to replace the mod. */
@@ -58,7 +64,7 @@ public final class StartChoice {
 
     /** More > Build the game's code again: the mod stays as it is. */
     public static StartChoice rebuild(HomeModel.Input in) {
-        return new StartChoice(keepsXx(in), keepsMh4g(in), false, true);
+        return new StartChoice(keepsXx(in), keepsMh4g(in), false, true, "", "");
     }
 
     private static boolean keepsMh4g(HomeModel.Input in) {

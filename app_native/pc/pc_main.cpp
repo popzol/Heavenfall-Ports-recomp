@@ -1106,8 +1106,10 @@ int MountMode(int argc, char* argv[]) {
     if (!ec) m.game_folder = mh4n::utf8::PathToUtf8(whole);
     hfhome::use_places(HfPlaces());  // (installed.json's region: the one a folder with both regions' games keeps)
     const PcGameFolder f = pc_look_at_folder(m.game_folder, es);
-    if (f.base.empty() || f.update.empty()) {
-        report.error(f.problem);
+    if (!f.can_mount()) {
+        report.error(!f.both_regions ? f.problem
+                     : es ? "La carpeta contiene ambos juegos. Deja solo el juego y la actualización de una región."
+                          : "Both games are in this folder. Keep only one region's game and update together.");
         return end(1);
     }
     report.log("mount: the " + f.region + " game, " + f.base + ", its update " + f.update);
@@ -1271,7 +1273,7 @@ private:
 // Heavenfall's start for the game folder `f` (once a folder: `done_for`), the start screen showing it: false when the
 // player closed that screen (the program ends). A folder without the game and its update has nothing to do it for.
 bool HeavenfallFor(PcGameFolder* f, std::string* done_for, bool es) {
-    if (f->base.empty() || f->update.empty() || *done_for == f->folder || !Env("MH4U_LAUNCHER_SHOT").empty()) return true;
+    if (!f->has_game_pair() || *done_for == f->folder || !Env("MH4U_LAUNCHER_SHOT").empty()) return true;
     *done_for = f->folder;
     HfStart start(f, es);
     const bool stayed = pc_start_screen(es, [&](PcStartView* v) { return start.Step(v); }, [&] { start.Cancel(); });

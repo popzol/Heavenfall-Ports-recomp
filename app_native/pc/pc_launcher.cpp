@@ -217,7 +217,8 @@ PcGameFolder pc_look_at_folder(const std::string& folder, bool es) {
     }
     const bool pair[2] = {!bases[0].empty() && !updates[0].empty(), !bases[1].empty() && !updates[1].empty()};
     // (both regions' pairs: the one Heavenfall is installed for, so that nothing changes by itself; else the American)
-    const int pick = pair[0] && pair[1] ? (hfhome::installed_region_in(hfopt::installed_dir()) == hfhome::kEur ? 1 : 0)
+    f.both_regions = pair[0] && pair[1];
+    const int pick = f.both_regions ? (hfhome::installed_region_in(hfopt::installed_dir()) == hfhome::kEur ? 1 : 0)
                      : pair[0]          ? 0
                      : pair[1]          ? 1
                                         : -1;

@@ -316,6 +316,26 @@ static void plans() {
     CHECK(kinds(plan_make(input(&old, "v0.3.1"))) == "set shared apply");     // a newer one
     CHECK(plan_make(input(&old, nullptr)).status == Plan::up_to_date);        // offline: what is installed plays
     {
+        Installed newer = old;
+        newer.mh4g = true;
+        newer.variant = "HUD70";
+        PlanInput in = input(&newer, "v0.2.9");
+        in.variant = newer.variant;
+        in.variant_asset = &variant;  // the older release only has the ordinary HUD
+        CHECK(plan_make(in).refusal == Refusal::older && plan_make(in).list.empty());
+        in.mh4g = true;
+        in.variant = "HUD80";
+        CHECK(plan_make(in).refusal == Refusal::older);
+        in.variant = newer.variant;
+        in.force_mod = true;
+        CHECK(plan_make(in).refusal == Refusal::older);
+        in.latest_mod = "0.3";
+        CHECK(kinds(plan_make(in)) == "set variant shared apply");
+        in.has_release = in.force_mod = false;
+        in.variant_asset = nullptr;
+        CHECK(plan_make(in).status == Plan::up_to_date);
+    }
+    {
         PlanInput in = input(&old, nullptr);
         in.force_mod = true;
         CHECK(plan_make(in).status == Plan::refused && plan_make(in).refusal == Refusal::no_release);
@@ -354,7 +374,7 @@ static void plans() {
         const Plan p = plan_make(in);
         CHECK(p.status == Plan::steps && kinds(p) == "set variant shared apply" && p.variant == "HUD80");
         in.variant_asset = nullptr;
-        CHECK(plan_make(in).status == Plan::up_to_date);  // (the release lacks it: the default, as installed)
+        CHECK(plan_make(in).refusal == Refusal::options);
         Installed hud = old.applied("v0.3.0", "s.hfpatch", sha('a'), false, sha('b'), sha('c'), "HUD80");
         PlanInput back = input(&hud, "v0.3.0");
         CHECK(kinds(plan_make(back)) == "set shared apply" && plan_make(back).variant.empty());  // (back to the default)
@@ -932,6 +952,20 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
     CHECK(hfopt::variant(hfopt::read(p.options_file())) == "HUD80" && hfopt::read(p.options_file()).single_screen);
     CHECK(library_now(p, lib) == Library::other_mod);
     CHECK(hfopt::installed_variant_now() == "HUD80");  // (heavenfall_options.h reads the same record: use_places)
+
+    // Neither a startup option change nor a forced mount may replace HUD80 with an older or incomplete release.
+    {
+        const std::string before = Slurp(p.installed_file());
+        Publish(server, fixtures, "v0.3.9", files);
+        c = Captured();
+        o = update(rq, c, nullptr);
+        CHECK(o.result == Result::failed && o.installed && Joined(c.stages) == "check failed");
+        CHECK(run_mount({"--mount", "--game-folder", "G"}, game) == 1);
+        CHECK(Slurp(out_file).find("@@error") != std::string::npos);
+        Publish(server, fixtures, "v0.4.0", files);
+        CHECK(run_mount({"--mount", "--game-folder", "G", "--variant", "HUD70"}, game) == 1);
+        CHECK(Slurp(p.installed_file()) == before && hfopt::installed_variant_now() == "HUD80");
+    }
 
     // back to the default by the options alone (an update at start)
     hfopt::write(p.options_file(), options_for_variant(hfopt::read(p.options_file()), ""));

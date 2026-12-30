@@ -137,6 +137,8 @@ public final class HomeModel {
         public String latestMod;
         /** The latest mod release carries the set with MH XX. */
         public boolean releaseHasXxSet;
+        /** A required base or shared file missing from a release we could read. */
+        public Text missingFile;
         /**
          * What the update check learned about the cost of an update (all "not known" by default): the app release's
          * build file ({@link BuildInfo}), the sizes of the files on offer in bytes (the APK, the set, the set with MH XX,
@@ -173,6 +175,21 @@ public final class HomeModel {
 
         boolean mh4gChanges() {
             return installed != null && latestMod != null && installed.withMh4g != targetMh4g();
+        }
+
+        /** A working installation must not be replaced with a fallback set. */
+        Text modProblem() {
+            if (installed == null || latestMod == null) return null;
+            if (Version.newer(installed.modVersion, latestMod) == 1) return new Text("hf_refusal_older");
+            if (missingFile != null) return missingFile;
+            if (xx == Source.GOOD && !releaseHasXxSet) return new Text("hf_note_xx_missing");
+            if (mh4g == Source.GOOD && !hasMh4gDelta()) return new Text("hf_note_mh4g_missing");
+            Map<String, Long> variants = targetXx() ? variantXxBytes : variantBytes;
+            if (!targetMh4g() && chosenVariant != null && !chosenVariant.isEmpty()
+                    && variants != null && !variants.containsKey(chosenVariant)) {
+                return new Text("hf_note_variant_missing");
+            }
+            return null;
         }
         /** The update the player skipped ({@link Skipped}), or null. */
         public Skipped skipped;
@@ -261,6 +278,8 @@ public final class HomeModel {
         public Action action = Action.NONE;
         /** The big button's label (null when there is no button). */
         public Text button;
+        /** Apply options also needs the mod update the player skipped. */
+        public Text optionsQuestion;
         /** The button takes a tap (false while something blocks it, or when there is no button). */
         public boolean enabled;
         /** What stops the button when it is not enabled, in the order to fix it; each has its advice. */
@@ -388,10 +407,12 @@ public final class HomeModel {
             return out;
         }
         // END heavenfall
-        boolean modNewer = in.latestMod != null && Version.updateTo(in.latestMod, installed.modVersion);
+        Text problem = in.modProblem();
+        if (problem != null) out.notes.add(problem);
+        boolean modNewer = problem == null && in.latestMod != null && Version.updateTo(in.latestMod, installed.modVersion);
         boolean appNewer = in.latestApp != null && Version.newer(in.latestApp, in.appVersion) == 1;
-        boolean xxCame = in.latestMod != null && in.targetXx() && !installed.withXx;
-        Boolean mh4g = in.mh4gChanges() ? in.targetMh4g() : null;
+        boolean xxCame = problem == null && in.latestMod != null && in.targetXx() && !installed.withXx;
+        Boolean mh4g = problem == null && in.mh4gChanges() ? in.targetMh4g() : null;
         boolean contentChanged = xxCame || mh4g != null;
         boolean libraryBad = in.library != Library.GOOD;
         boolean playable = !libraryBad;
@@ -399,7 +420,7 @@ public final class HomeModel {
         // good: skipping must not leave nothing to play.
         if (playable && in.skipped != null && (modNewer || appNewer || contentChanged)
                 && in.skipped.covers(in.latestApp, in.latestMod, appNewer, modNewer, xxCame, mh4g)) {
-            String target = displayVersion(modNewer ? in.latestMod : contentChanged ? installed.modVersion : in.latestApp);
+            String target = displayVersion(modNewer || contentChanged ? in.latestMod : in.latestApp);
             List<Text> withSkip = new ArrayList<>(out.notes);
             withSkip.add(new Text("hf_note_skipped", target));
             out.notes = withSkip;
@@ -417,7 +438,7 @@ public final class HomeModel {
                 out.targetVersion = displayVersion(in.latestMod);
                 out.state = new Text("hf_state_update_available", out.targetVersion);
             } else if (contentChanged) {
-                out.targetVersion = displayVersion(installed.modVersion);
+                out.targetVersion = displayVersion(in.latestMod);
                 out.state = new Text(xxCame ? "hf_state_xx_found" : mh4g ? "hf_state_mh4g_found" : "hf_state_mh4g_removed");
             } else {
                 out.targetVersion = displayVersion(in.latestApp);
@@ -437,9 +458,13 @@ public final class HomeModel {
             return out;
         }
         // BEGIN heavenfall (A16): the options need another version of the mod: the update's steps with the variant's set
-        String wanted = wantedVariant(in);
-        if (!wanted.equals(installed.variant)) {
+        String wanted = in.chosenVariant == null ? "" : in.chosenVariant;
+        if (problem == null && !wanted.equals(installed.variant)) {
             out.action = Action.APPLY_OPTIONS;
+            if (Version.updateTo(in.latestMod, installed.modVersion)) {
+                out.targetVersion = displayVersion(in.latestMod);
+                out.optionsQuestion = new Text("hf_ask_options_update", out.targetVersion);
+            }
             out.button = new Text("hf_btn_apply_options");
             out.state = new Text("hf_state_apply_options");
             out.includesBuild = true;
@@ -478,22 +503,10 @@ public final class HomeModel {
         out.enabled = true;
         out.canPlay = true;
         boolean unknown = in.latestMod == null || in.latestApp == null;
-        out.state = in.checking && unknown ? new Text("hf_state_checking")
+        out.state = problem != null ? new Text("hf_state_keep_installed", displayVersion(installed.modVersion))
+                : in.checking && unknown ? new Text("hf_state_checking")
                 : unknown ? new Text("hf_state_offline") : new Text("hf_state_up_to_date");
         return out;
-    }
-
-    /**
-     * (A16) The variant Home installs for the options: the chosen one when the latest release carries its set for the
-     * installed MH XX state (or the release is not known yet: the job asks), else the default.
-     */
-    static String wantedVariant(Input in) {
-        String chosen = in.chosenVariant == null ? "" : in.chosenVariant;
-        if (chosen.isEmpty() || in.installed == null) return chosen;
-        if (in.targetMh4g()) return chosen;
-        Map<String, Long> carried = in.installed.withXx ? in.variantXxBytes : in.variantBytes;
-        if (carried == null) return chosen;
-        return Variants.effective(chosen, carried.containsKey(chosen));
     }
 
     private static String displayVersion(String tag) {
@@ -561,22 +574,15 @@ public final class HomeModel {
         List<Text> list = new ArrayList<>();
         if (in.xx != Source.GOOD && in.xx != Source.MISSING) list.add(problemText("problem", "xx", in.xx));
         if (in.mh4g != Source.GOOD && in.mh4g != Source.MISSING) list.add(problemText("problem", "mh4g", in.mh4g));
-        if (in.mh4g == Source.GOOD && in.latestMod != null && !in.hasMh4gDelta()
-                && (in.installed == null || !in.installed.withMh4g)) {
+        if (in.installed == null && in.mh4g == Source.GOOD && in.latestMod != null && !in.hasMh4gDelta()) {
             list.add(new Text("hf_note_mh4g_missing"));
         }
-        if (in.installed != null && in.installed.withMh4g && (in.mh4g != Source.GOOD || in.mh4gChanges())) {
+        if (in.installed != null && in.installed.withMh4g && in.mh4g != Source.GOOD) {
             list.add(new Text("hf_note_mh4g_save"));
-        } else if (in.mh4gChanges() && (Version.updateTo(in.latestMod, in.installed.modVersion)
+        } else if (in.modProblem() == null && in.mh4gChanges() && (Version.updateTo(in.latestMod, in.installed.modVersion)
                 || (in.targetXx() && !in.installed.withXx))) {
             list.add(new Text("hf_state_mh4g_found"));
         }
-        // BEGIN heavenfall (A16): the latest release has no version of the mod for the options' HUD size or screens
-        if (in.installed != null && in.chosenVariant != null && !in.chosenVariant.isEmpty()
-                && wantedVariant(in).isEmpty()) {
-            list.add(new Text("hf_note_variant_missing"));
-        }
-        // END heavenfall
         return list;
     }
 
@@ -592,6 +598,8 @@ public final class HomeModel {
     }
 
     private static void addNetwork(Input in, List<Block> blocks) {
+        Text problem = in.modProblem();
+        if (problem != null) blocks.add(new Block(problem, new Text("hf_advice_try_later")));
         if (in.latestMod != null) return;
         if (in.checking) blocks.add(new Block(new Text("hf_block_checking"), new Text("hf_advice_wait")));
         else blocks.add(new Block(new Text("hf_block_no_network"), new Text("hf_advice_connect")));
@@ -702,6 +710,7 @@ public final class HomeModel {
                 if (in.game != Source.GOOD || in.update != Source.GOOD) return new Text("hf_more_why_dumps");
                 if (in.modCode != ModCode.GOOD) return new Text("hf_more_why_home");
                 if (m == More.REINSTALL && in.latestMod == null) return new Text("hf_more_why_offline");
+                if (m == More.REINSTALL) return in.modProblem();
                 // (E3: the mod is of the other region's game; Home's Change region makes it again)
                 if (m == More.REBUILD && !in.installed.region.equals(in.region)) return new Text("hf_more_why_home");
                 return null;

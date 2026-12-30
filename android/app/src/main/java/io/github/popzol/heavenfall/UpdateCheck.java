@@ -64,6 +64,7 @@ public final class UpdateCheck {
         in.latestAppBuild = apk != null ? latest.appBuild : null;
         in.appBytes = apk != null ? apk.size : -1;
         in.setBytes = in.setXxBytes = in.sharedBytes = -1;
+        in.missingFile = null;
         in.variantBytes = in.variantXxBytes = in.mh4gBytes = in.mh4gXxBytes = null;   // (A16: not known until the mod's release is)
         if (latest.mod.ok()) {
             in.variantBytes = deltas(latest, in.region, false, false);
@@ -74,6 +75,8 @@ public final class UpdateCheck {
             in.setBytes = sizeOf(latest.mod.release, edition.setName(in.region, false));
             in.setXxBytes = sizeOf(latest.mod.release, edition.setName(in.region, true));
             in.sharedBytes = sizeOf(latest.mod.release, edition.sharedFile);
+            if (!in.targetXx() && in.setBytes < 0) in.missingFile = new Text("hf_refusal_no_set");
+            else if (edition.sharedFile != null && in.sharedBytes < 0) in.missingFile = new Text("hf_refusal_no_shared");
         }
         // END heavenfall
     }
@@ -110,16 +113,30 @@ public final class UpdateCheck {
         in.basePermille = request.basePermille;
         if (request.forceBuild) return in;   // Build again has no release lookup.
         ReleaseRules.Asset apk = latest.apk(editions.app());
-        if (apk != null) {
+        if (apk != null && !"".equals(request.appTarget)) {
             in.latestApp = latest.app.release.tag;
             in.appAsset = apk;
+        }
+        in.releaseChanged = changed(request.appTarget, in.latestApp);
+        if ("".equals(request.modTarget)) {
+            if (installed == null) {
+                in.releaseChanged = true;
+                return in;
+            }
+            in.variant = installed.variant;
+            in.xx = installed.withXx;
+            in.mh4g = installed.withMh4g;
+            return in;
         }
         in.variant = request.variant;
         if (latest.mod.ok()) {
             ReleaseRules.Release release = latest.mod.release;
             Editions.Edition edition = latest.edition;
             in.latestMod = release.tag;
-            in.xx = request.xx && latest.modHasXxSet(request.region);
+            in.releaseChanged |= changed(request.modTarget, in.latestMod);
+            // Only a first install may fall back to a plain set. Keep the requested flags so a missing file
+            // on the second lookup stops the plan before any download.
+            in.xx = request.xx && (installed != null || latest.modHasXxSet(request.region));
             String setName = edition.setName(request.region, in.xx);
             in.setAsset = setName == null ? null : release.asset(setName);
             // BEGIN heavenfall (A16): the variant of the player's options, when the release carries its set
@@ -127,7 +144,7 @@ public final class UpdateCheck {
             if (request.mh4g) {
                 String name = edition.setName(request.region, in.xx, true, request.variant);
                 in.variantAsset = name == null ? null : release.asset(name);
-                in.mh4g = in.variantAsset != null;
+                in.mh4g = installed != null || in.variantAsset != null;
             }
             if (!in.mh4g && !request.variant.isEmpty()) {
                 String name = edition.setName(request.region, in.xx, request.variant);
@@ -137,6 +154,7 @@ public final class UpdateCheck {
             in.setNamesShared = edition.sharedFile != null;
             in.sharedAsset = edition.sharedFile == null ? null : release.asset(edition.sharedFile);
         } else {
+            if (request.modTarget != null) in.forceMod = true;  // the accepted mod still needs its release
             // Until the release answers, compare the saved choices to what is installed.
             in.xx = request.xx;
             in.mh4g = request.mh4g;
@@ -147,6 +165,10 @@ public final class UpdateCheck {
             }
         }
         return in;
+    }
+
+    private static boolean changed(String target, String latest) {
+        return target != null && !target.isEmpty() && !target.equals(latest);
     }
 
     /** {@code installed.json} at {@code file}, or null when it is missing or cannot be read. */

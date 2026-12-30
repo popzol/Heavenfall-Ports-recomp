@@ -13,6 +13,7 @@
     <string name="hf_state_rebuild_other_tools_noid">The game\'s code was built by other tools and has to be built again</string>
     <string name="hf_state_rebuild_other_mod">The game\'s code does not match the installed mod and has to be built again</string>
     <string name="hf_state_up_to_date">Up to date</string>
+    <string name="hf_state_keep_installed">You can keep playing %1$s.</string>
     <string name="hf_state_offline">Could not check for updates. You can still play.</string>
     <string name="hf_state_checking">Checking for updates…</string>
 
@@ -137,6 +138,10 @@
     <string name="hf_refusal_missing">The release does not have a file Heavenfall needs</string>
     <string name="hf_refusal_no_release">There is no release to update to yet</string>
     <string name="hf_refusal_no_set">This release has no mod for your game</string>
+    <string name="hf_refusal_older">Only an older version is available. Your installed version stays in place.</string>
+    <string name="hf_refusal_changed">The available version changed. Check for updates again.</string>
+    <string name="hf_refusal_options">This release lacks the files for your options.</string>
+    <string name="hf_ask_options_update">Update to %1$s to apply these options?</string>
     <string name="hf_refusal_no_shared">This release lacks a file the mod needs</string>
     <string name="hf_refusal_needs_newer_app">This mod needs a newer version of the app</string>
     <string name="hf_advice_try_later">Try again later. Nothing was changed.</string>
@@ -323,9 +328,9 @@
     <string name="hf_state_mh4g_removed">Update to play without MH4G.</string>
     <string name="hf_note_remove_xx">Heavenfall will lose its MH XX content. To keep it, copy MH XX back into the game folder first.</string>
     <string name="hf_note_remove_mh4g">Heavenfall will lose its MH4G content. To keep it, copy MH4G back into the game folder first.</string>
-    <string name="hf_note_xx_missing">This release has no MH XX content. Heavenfall will use MH4U without it.</string>
-    <string name="hf_note_mh4g_save">Your exclusive gear stays in your save, but you can\'t use it until you add MH4G again.</string>
-    <string name="hf_note_mh4g_missing">This release has no MH4G content for your HUD size or screen choice. Heavenfall will use MH4U without it.</string>
+    <string name="hf_note_xx_missing">This release has no MH XX content.</string>
+    <string name="hf_note_mh4g_save">Rebuilding without MH4G will leave your exclusive gear saved but unusable until you add MH4G again.</string>
+    <string name="hf_note_mh4g_missing">This release has no MH4G files for your options.</string>
     <string name="hf_more_mh4g">Monster Hunter 4G</string>
     <string name="hf_check_mh4g">Monster Hunter 4G (optional)</string>
     <string name="hf_help_mh4g">Optional: with your decrypted MH4G 1.2 (Rev 1) in the same folder, Heavenfall adds its exclusive looks and event quests, and its gear as a cheat. You can skip this.</string>
@@ -370,7 +375,7 @@
     <string name="hf_btn_apply_options">Apply your Heavenfall options</string>
     <string name="hf_state_apply_options">Your Heavenfall options need another version of the mod</string>
     <string name="hf_step_variant">Downloading the version for your options</string>
-    <string name="hf_note_variant_missing">This release has no version of the mod for your HUD size or screen choice: the standard one is used.</string>
+    <string name="hf_note_variant_missing">This release lacks the files for your HUD size or screen choice.</string>
 
     <!-- (E3) The European game beside the American one -->
     <string name="hf_btn_change_region">Use this game</string>

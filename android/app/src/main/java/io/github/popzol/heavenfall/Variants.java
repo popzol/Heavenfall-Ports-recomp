@@ -57,8 +57,8 @@ public final class Variants {
     }
 
     /**
-     * The variant to install: {@code wanted} when the release carries its set ({@code carried}), else the default (the
-     * release is older than the options, or made without it): the player is told by a note, never refused.
+     * A first install can use the default when the release lacks the requested variant.
+     * UpdatePlan refuses that fallback when a mod is already installed.
      */
     public static String effective(String wanted, boolean carried) {
         return wanted == null || wanted.isEmpty() || !carried ? DEFAULT : wanted;

@@ -688,6 +688,93 @@ public class UpdateRunnerTest {
         assertEquals(2, backups.size());
     }
 
+    @Test
+    public void interruptedRepairStaysForcedUntilTheModIsApplied() throws Exception {
+        publishMod("v0.3", false);
+        writeInstalled("v0.3", false, true);
+        UpdateRequest repair = new UpdateRequest(beta.id, paths, "1.0.0", false, true, false, 0);
+        repair.save();
+        Files.createDirectories(paths.staging.toPath());
+        Files.write(new File(paths.staging, "half.bin").toPath(), new byte[] {1});
+        assertEquals(HomeModel.Job.HALF_DONE, JobState.left(paths.places, gameFolder, "1.0.0", false));
+        UpdateRequest retry = JobState.savedRequest(paths.places, gameFolder).resumed(null, "1.0.0");
+        assertTrue(retry.forceMod);
+        applyFails = new UpdateException(UpdateFailure.UNEXPECTED, "interrupted");
+        assertEquals(JobProgress.Phase.FAILED, run(retry).phase);
+        retry = JobState.savedRequest(paths.places, gameFolder).resumed(null, "1.0.0");
+        assertTrue(retry.forceMod);
+        applyFails = null;
+        appliedCode = Support.sha('d');
+        buildFails = new UpdateException(UpdateFailure.BUILD_MEMORY, "interrupted");
+        assertEquals(JobProgress.Phase.FAILED, run(retry).phase);
+        retry = JobState.savedRequest(paths.places, gameFolder).resumed(null, "1.0.0");
+        assertFalse(retry.forceMod);
+        buildFails = null;
+        calls.clear();
+        assertEquals(JobProgress.Phase.DONE, run(retry).phase);
+        assertEquals(java.util.Collections.singletonList("build"), calls);
+    }
+
+    @Test
+    public void aGoodLibraryCannotFinishAJobWithChangedOrMissingCode() throws Exception {
+        publishMod("v0.3", false);
+        writeInstalled("v0.3", false, true);
+        writeMod("edited");
+        assertEquals(JobProgress.Phase.FAILED, run(request("1.0.0", false)).phase);
+        Files.delete(new File(paths.modDir, "exefs/code.bin").toPath());
+        assertEquals(JobProgress.Phase.FAILED, run(request("1.0.0", false)).phase);
+        UpdateRequest repair = new UpdateRequest(beta.id, paths, "1.0.0", false, true, false, 0);
+        assertEquals(JobProgress.Phase.DONE, run(repair.resumed(null, "1.0.0")).phase);
+        assertTrue(calls.get(0).startsWith("apply "));
+    }
+
+    @Test
+    public void applyingOptionsUsesOnlyTheAgreedModAndNeverTheSkippedApk() throws Exception {
+        writeInstalled("v0.3", false, true);
+        publishApp("v1.1");
+        HomeModel.Input in = new HomeModel.Input();
+        in.installed = InstalledStore.read(paths.installedFile);
+        in.appVersion = "1.0.0";
+        in.latestApp = "v1.1";
+        in.latestMod = "v0.4";
+        StartChoice choice = StartChoice.forAction(HomeModel.Action.APPLY_OPTIONS, in);
+        new UpdateRequest(beta.id, paths, in.appVersion, choice, "HUD70", Regions.USA).save();
+        UpdateRequest retry = JobState.savedRequest(paths.places, gameFolder).resumed(null, in.appVersion);
+        publishModWithVariant("v0.5", "HUD70", false);
+        assertEquals(JobProgress.Phase.FAILED, run(retry).phase);
+        publishModWithVariant("v0.2", "HUD70", false);
+        assertEquals(JobProgress.Phase.FAILED, run(retry).phase);
+        publishMod("v0.4", false);
+        assertEquals(JobProgress.Phase.FAILED, run(retry).phase);
+        assertTrue(calls.isEmpty());
+        assertEquals("v0.3", InstalledStore.read(paths.installedFile).modVersion);
+        publishModWithVariant("v0.4", "HUD70", false);
+        assertEquals(JobProgress.Phase.DONE, run(retry).phase);
+        assertEquals("v0.4", InstalledStore.read(paths.installedFile).modVersion);
+        assertEquals("HUD70", InstalledStore.read(paths.installedFile).variant);
+        assertNull(installedApkBytes);
+    }
+
+    @Test
+    public void anAppOnlyUpdateStaysAppOnlyAfterRestart() throws Exception {
+        writeInstalled("v0.5.1", false, true);
+        publishApp("v1.1");
+        publishMod("v0.5.0", false);
+        HomeModel.Input in = new HomeModel.Input();
+        in.installed = InstalledStore.read(paths.installedFile);
+        in.appVersion = "1.0.0";
+        in.latestApp = "v1.1";
+        in.latestMod = "v0.5.0";
+        StartChoice choice = StartChoice.forAction(HomeModel.Action.UPDATE, in);
+        UpdateRequest request = new UpdateRequest(beta.id, paths, in.appVersion, choice, "HUD70", Regions.USA);
+        assertEquals(JobProgress.Phase.RESTARTING, run(request).phase);
+        publishModWithVariant("v0.5.2", "HUD70", false);
+        UpdateRequest saved = JobState.savedRequest(paths.places, gameFolder);
+        assertEquals(JobProgress.Phase.DONE, run(saved.resumed(JobState.note(paths.places), "1.1")).phase);
+        assertEquals("v0.5.1", InstalledStore.read(paths.installedFile).modVersion);
+        assertEquals(java.util.Collections.singletonList("install " + editions.app().apk), calls);
+    }
+
     /** Nothing to update, nothing backed up. */
     @Test
     public void aJobWithNothingToUpdateMakesNoBackup() throws Exception {

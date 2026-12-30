@@ -173,11 +173,6 @@ public final class UpdateRunner {
                 throw new UpdateException(plan.refusal);
             }
             if (plan.has(UpdatePlan.StepKind.APPLY)) {
-                // A release fetched again after Home (or on resume) may no longer carry a set the player kept.
-                if (installed != null && ((installed.withXx && request.xx && !plan.withXx)
-                        || (installed.withMh4g && request.mh4g && !plan.withMh4g))) {
-                    throw new UpdateException(UpdatePlan.Refusal.NO_SET);
-                }
                 if (plan.withXx && (paths.xxDump == null || !paths.xxDump.isFile())) {
                     throw BuilderApplier.exception(ApplyError.of(ApplyError.Failure.XX_NEEDED), null);
                 }
@@ -363,6 +358,7 @@ public final class UpdateRunner {
             installed = InstalledStore.after(installed, edition.id, release.tag, setName, setAsset.sha256,
                     plan.withXx, plan.withMh4g, applied.codeSha256, applied.modCodeSha256, plan.variant, region);
             writeText(paths.installedFile, installed.toJson());
+            if (request.forceMod || request.modTarget != null) request.afterApply().save();
             parts.log.line("update job: applied " + release.tag + (plan.withXx ? " with MH XX" : "")
                     + (plan.withMh4g ? " with MH4G" : request.mh4g ? " without MH4G (no matching delta)" : "")
                     + (plan.variant.isEmpty() ? "" : ", variant " + plan.variant));
@@ -418,7 +414,8 @@ public final class UpdateRunner {
             parts.log.line("update job: library built by " + built.toolsId);
         }
 
-        void done() {
+        void done() throws UpdateException {
+            if (installed != null) modCodeChecked(paths.modDir, installed);
             delete(paths.resumeFile);
             delete(paths.jobFile);
             ByHandInstall.forget(paths.places);

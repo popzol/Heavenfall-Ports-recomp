@@ -51,6 +51,13 @@ struct PcGameFolder {
     std::string library_id;          // its id (the one inside it, else the .id file's; "" none)
     std::string problem;             // what keeps it from being played, in the player's language ("" none)
     bool library_problem = false;    // it is only the code library: missing, or made with other tools
+    bool both_regions = false;       // --mount cannot tell which pair the installer intended
+
+    bool has_game_pair() const {
+        return !base.empty() && !update.empty() && (problem.empty() || library_problem);
+    }
+
+    bool can_mount() const { return has_game_pair() && !both_regions; }
 };
 // MH4U_CODE_LIBRARY=<a mh4u_code_native.dll elsewhere> (a test) stands in for a library the folder doesn't have.
 PcGameFolder pc_look_at_folder(const std::string& folder, bool spanish);

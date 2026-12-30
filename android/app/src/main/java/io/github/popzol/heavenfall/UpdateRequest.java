@@ -26,11 +26,13 @@ public final class UpdateRequest {
     /** More > Reinstall and More > Rebuild. */
     public final boolean forceMod;
     public final boolean forceBuild;
+    /** The releases accepted on screen. Empty keeps that component, null reads an older job without a target. */
+    public final String modTarget, appTarget;
     /** Where the bar starts (0..999): after the app replaced itself, where it stood. */
     public final int basePermille;
     /**
      * BEGIN heavenfall (A16): the variant of the set the player's options need ({@link Variants}; "" the default). The job
-     * asks the release for it and installs the default when the release lacks it.
+     * can use the default on a first install when the release lacks it.
      */
     public final String variant;
     // END heavenfall
@@ -57,6 +59,18 @@ public final class UpdateRequest {
 
     public UpdateRequest(String editionId, JobPaths paths, String appVersion, boolean xx, boolean mh4g, boolean forceMod,
                          boolean forceBuild, int basePermille, String variant, String region) {
+        this(editionId, paths, appVersion, xx, mh4g, forceMod, forceBuild, basePermille, variant, region, null, null);
+    }
+
+    public UpdateRequest(String editionId, JobPaths paths, String appVersion, StartChoice choice, String variant, String region) {
+        this(editionId, paths, appVersion, choice.xx, choice.mh4g, choice.forceMod, choice.forceBuild, 0,
+                variant, region, choice.modTarget, choice.appTarget);
+    }
+
+    private UpdateRequest(String editionId, JobPaths paths, String appVersion, boolean xx, boolean mh4g, boolean forceMod,
+                          boolean forceBuild, int basePermille, String variant, String region, String modTarget, String appTarget) {
+        this.modTarget = modTarget;
+        this.appTarget = appTarget;
         this.mh4g = mh4g;
         if (!Regions.isKnown(region)) throw new IllegalArgumentException("update request: region " + region);
         this.region = region;
@@ -81,8 +95,14 @@ public final class UpdateRequest {
      */
     public UpdateRequest resumed(Resume note, String runningApp) {
         return new UpdateRequest(editionId, paths, runningApp, note != null ? note.withXx : xx,
-                note != null ? note.withMh4g : mh4g, false, forceBuild,
-                note != null ? note.basePermille : 0, variant, region);
+                note != null ? note.withMh4g : mh4g, forceMod, forceBuild,
+                note != null ? note.basePermille : 0, variant, region, modTarget, note != null ? "" : appTarget);
+    }
+
+    /** After the swap and installed.json, a cut build or an APK restart must not repeat the repair. */
+    UpdateRequest afterApply() {
+        return new UpdateRequest(editionId, paths, appVersion, xx, mh4g, false, forceBuild, basePermille,
+                variant, region, "", appTarget);
     }
 
     /** Saves the request in {@link JobPaths#jobFile}: a job that was interrupted can be started again from it. */
@@ -99,6 +119,8 @@ public final class UpdateRequest {
         Json.put(o, "mh4g", mh4g);
         Json.put(o, "force_mod", forceMod);
         Json.put(o, "force_build", forceBuild);
+        if (modTarget != null) Json.put(o, "mod_target", modTarget);
+        if (appTarget != null) Json.put(o, "app_target", appTarget);
         Json.put(o, "base_permille", basePermille);
         if (!variant.isEmpty()) Json.put(o, "variant", variant);   // heavenfall (A16)
         if (!Regions.USA.equals(region)) Json.put(o, "region", region);   // heavenfall (E3): absent = the American game's job
@@ -128,7 +150,8 @@ public final class UpdateRequest {
         String region = o.has("region") ? Json.string(o, "region") : Regions.USA;
         try {
             return new UpdateRequest(Json.string(o, "edition"), paths, Json.string(o, "app_version"), xx, mh4g, forceMod,
-                    forceBuild, base.intValue(), Json.string(o, "variant"), region);
+                    forceBuild, base.intValue(), Json.string(o, "variant"), region,
+                    Json.string(o, "mod_target"), Json.string(o, "app_target"));
         } catch (IllegalArgumentException e) {
             return null;
         }

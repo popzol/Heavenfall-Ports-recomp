@@ -64,6 +64,20 @@ public class UpdateCheckTest {
         assertFalse(in.releaseHasXxSet);
     }
 
+    @Test
+    public void aMissingBaseOrSharedFileLeavesPlayAvailable() {
+        for (String only : new String[] {beta.sharedFile, beta.setName("usa", false)}) {
+            publish(beta.repository, "v0.4", only);
+            HomeModel.Input in = check();
+            in.game = in.update = HomeModel.Source.GOOD;
+            in.installed = Support.installed("beta", "v0.3", "s", Support.sha('a'), false, Support.sha('b'), "t", Support.sha('b'));
+            in.library = HomeModel.Library.GOOD;
+            HomeModel.Output out = new HomeModel(Support.tuning(), BuildNeeds.NONE).compute(in);
+            assertEquals(HomeModel.Action.PLAY, out.action);
+            assertTrue(out.notes.contains(new Text(only.equals(beta.sharedFile) ? "hf_refusal_no_set" : "hf_refusal_no_shared")));
+        }
+    }
+
     /** Offline: nothing is known, which never takes Play away (the home model's rule). */
     @Test
     public void offlineLeavesEverythingUnknown() {
