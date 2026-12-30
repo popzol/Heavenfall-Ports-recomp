@@ -1,16 +1,62 @@
 package com.mh4u.port;
 
+import android.app.Activity;
 import java.io.File;
 import java.io.IOException;
 
-final class Snapshots {
+public final class Snapshots {
     static { System.loadLibrary("heavenfall"); }
     private static native String run(String action, String root, String home, String file) throws IOException;
     static String apply(String action, File root, File home, File file) throws IOException {
         return run(action, root.getAbsolutePath(), home.getAbsolutePath(), file == null ? null : file.getAbsolutePath());
     }
-    static String recover(File home, File root) {
-        try { return apply("start",root,home,null); }
+    static String status(File home, File root) {
+        try { return " " + apply(Look.es() ? "status-es" : "status",root,home,null); }
         catch (IOException e) { return e.toString(); }
+    }
+
+    private static boolean answered;
+    private static Activity asking;
+    public static void enter(Activity a, Runnable next) {
+        if (answered) { next.run(); return; }
+        if (asking == a) return;
+        asking = a;
+        boolean es = Look.es();
+        new Thread(() -> {
+            AppHome.ensure(a);
+            File home = SaveFolder.home(a), root = SaveFolder.active(a);
+            String[] q;
+            try { q = apply(es ? "offer-es" : "offer",root,home,null).split("\n"); }
+            catch (IOException e) { android.util.Log.w("MH4U",e.toString()); q = new String[0]; }
+            String[] prompt = q;
+            Runnable finish = () -> {
+                if (asking != a) return;
+                asking = null;
+                if (!a.isDestroyed()) { answered = true; next.run(); }
+            };
+            if (prompt.length != 4) {
+                try { apply("seed",root,home,null); } catch (IOException e) { android.util.Log.w("MH4U",e.toString()); }
+                a.runOnUiThread(finish);
+            } else a.runOnUiThread(() -> {
+                if (asking != a || a.isDestroyed()) return;
+                Look.Choice[] choices = new Look.Choice[2];
+                for (int i=0; i<2; ++i) {
+                    String action = i==0 ? "restore" : "keep";
+                    choices[i] = new Look.Choice(prompt[i+2], i==1, () -> new Thread(() -> {
+                        try {
+                            boolean migration = AppHome.read(new File(home,"save_backups/auto/operation")).startsWith("migration\n");
+                            apply(action,root,home,new File(prompt[0]));
+                            if (migration) AppHome.keepHunters(a);
+                        }
+                        catch (IOException e) {
+                            String message = (es ? "No se pudo completar el cambio." : "The change could not be completed.") + status(home,SaveFolder.active(a));
+                            a.runOnUiThread(() -> android.widget.Toast.makeText(a,message,android.widget.Toast.LENGTH_LONG).show());
+                        }
+                        a.runOnUiThread(finish);
+                    }).start());
+                }
+                Look.notice(a,es ? "PARTIDA" : "SAVE DATA",prompt[1],choices);
+            });
+        }).start();
     }
 }

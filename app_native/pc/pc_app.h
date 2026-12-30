@@ -74,6 +74,7 @@ bool pc_files_action(const std::string& method);
 // Before the game starts, with its files ready (pc_files.cpp): a change of save folder, a save and event quests imported
 // (each waits for the next start, as on Android), and the game folder's mods/ into the user folder. What the player has to
 // be told: {title, text} pairs.
+void pc_save_choice(bool es);
 std::vector<std::pair<std::string, std::string>> pc_files_before_game(const std::string& game_folder);
 // BEGIN heavenfall: the modes with no window and no game, run before SDL starts (pc_files.cpp). `find_paths` makes pc_paths()
 // ready; it is called only by the modes that need the program's folders. Each mode writes `@@stage <word>`, `@@progress <0-100>`

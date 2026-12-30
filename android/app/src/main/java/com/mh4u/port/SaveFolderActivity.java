@@ -359,12 +359,14 @@ public class SaveFolderActivity extends Activity {
      * each problem is shown in the game's style until there is none (or the player leaves), then `then` runs.
      */
     static void gate(Activity a, Runnable then) {
+        Snapshots.enter(a, () -> pending(a, then));
+    }
+
+    private static void pending(Activity a, Runnable then) {
         boolean es = Look.es();
         String failed = SaveFolder.applyPending(a);
         if (failed != null) {
-            Look.notice(a, es ? "NO SE CAMBIÓ LA CARPETA DE PARTIDAS" : "THE SAVE FOLDER WASN'T CHANGED",
-                    (es ? "No se pudo cambiar: " : "It couldn't be changed: ") + failed + "\n\n"
-                    + (es ? "No se cambió nada: tu partida sigue donde estaba." : "Nothing was changed: your save is where it was."),
+            Look.notice(a, es ? "CAMBIO DE CARPETA INCOMPLETO" : "FOLDER CHANGE INCOMPLETE", failed,
                     new Look.Choice(es ? "Continuar" : "Continue", true, () -> gate(a, then)));
             return;
         }
@@ -459,34 +461,6 @@ public class SaveFolderActivity extends Activity {
                     }),
                     useMine, exit);
             break;
-        case SaveFolder.EMPTY: {
-            List<Look.Choice> c = new ArrayList<>();
-            c.add(new Look.Choice(es ? "Reintentar" : "Try again", true, again));
-            if (mine.valid)
-                c.add(new Look.Choice(es ? "Poner ahí la partida de este dispositivo (" + SaveFolder.when(mine.time) + ")"
-                                         : "Put this device's save there (" + SaveFolder.when(mine.time) + ")", false, () -> {
-                    try {
-                        Snapshots.apply("folder",p.folder,SaveFolder.home(a),null);
-                        SaveFolder.copySave(SaveFolder.local(a), p.folder);
-                        Snapshots.apply("done",p.folder,SaveFolder.home(a),null);
-                    } catch (IOException e) {
-                        android.widget.Toast.makeText(a,e + Snapshots.recover(SaveFolder.home(a),p.folder),android.widget.Toast.LENGTH_LONG).show();
-                    }
-                    again.run();
-                }));
-            c.add(exit);
-            long had = 0;
-            for (String l : AppHome.read(new File(SaveFolder.home(a), "save_folder_state.txt")).split("\n"))
-                if (l.startsWith("time=")) try { had = Long.parseLong(l.substring(5).trim()); } catch (NumberFormatException ignored) {}
-            String date = had > 0 ? SaveFolder.when(had) : "?";
-            Look.notice(a, es ? "LA CARPETA DE PARTIDAS ESTÁ VACÍA" : "THE SAVE FOLDER IS EMPTY",
-                    es ? "No hay ninguna partida en " + path + ", pero había una (" + date + "). Puede que tu app de sincronización "
-                         + "todavía la esté trayendo: espera y vuelve a intentar."
-                       : "There is no save in " + path + ", but there was one (" + date + "). Your sync app may still be bringing it: "
-                         + "wait and try again.",
-                    c.toArray(new Look.Choice[0]));
-            break;
-        }
         case SaveFolder.CONFLICT: {
             long[] t = SaveFolder.conflictTimes(p.folder);
             Look.notice(a, es ? "DOS PARTIDAS EN LA CARPETA" : "TWO SAVES IN THE FOLDER",
@@ -517,7 +491,7 @@ public class SaveFolderActivity extends Activity {
         try {
             SaveFolder.settleConflict(a, folder, other);
         } catch (IOException e) {
-            android.util.Log.e("MH4U", "save folder: " + e.getMessage());
+            android.widget.Toast.makeText(a,e + Snapshots.status(SaveFolder.home(a),folder),android.widget.Toast.LENGTH_LONG).show();
         }
         again.run();
     }

@@ -10,13 +10,23 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_mh4u_port_Snapshots_run(
     };
     auto h = path(home), action = path(op);
     saves::Store store(path(root), h/"save_backups", h);
-    if (action == "start") return env->NewStringUTF(store.Start().c_str());
-    if (action == "export") {
-        auto path = store.Take([]{return true;}).u16string();
-        return env->NewString(reinterpret_cast<const jchar*>(path.data()),path.size());
+    if (action == "offer" || action == "offer-es") {
+        auto q = store.Offer(action=="offer-es");
+        return env->NewStringUTF(q.id.empty() ? "" : (q.id+"\n"+q.message+"\n"+q.restore+"\n"+q.keep).c_str());
     }
-    if (action == "done") store.Done();
-    else if (action == "copy") store.Restore(path(extra),true);
+    if (action == "status" || action == "status-es") return env->NewStringUTF(store.Status(action=="status-es").c_str());
+    if (action == "region" && store.SkipRegion()) return env->NewStringUTF("answered");
+    if (action == "export") {
+        // The live save's own checked copy: the last one again when nothing changed.
+        auto copy = store.Take([]{return true;});
+        saves::Require(saves::fs::exists(copy/"sdmc"));
+        auto name = copy.u16string();
+        return env->NewString(reinterpret_cast<const jchar*>(name.data()),name.size());
+    }
+    if (action == "restore" || action == "keep") store.Answer(path(extra).filename().string(),action=="restore");
+    else if (action == "seed") store.Seed();
+    else if (action == "done") store.Done();
+    else if (action == "copy") store.Restore(path(extra));
     else store.Begin(action.string(),path(extra));
     return nullptr;
 } catch (const std::exception& e) {

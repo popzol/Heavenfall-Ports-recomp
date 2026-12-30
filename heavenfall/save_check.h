@@ -5,6 +5,7 @@
 #include <cstring>
 #include <fstream>
 #include <filesystem>
+#include <vector>
 
 namespace saves {
 // The documented MH4U little-endian save format (core/save/crypt.py). Only run off the write path.
@@ -50,12 +51,14 @@ struct Cipher {
         for (size_t i = 0; i < w.size(); i += 2) { block(a,b,0,1); w[i] = a; w[i+1] = b; }
     }
 };
-inline uint64_t Check(const std::filesystem::path& file, size_t bytes) {
+inline uint64_t Check(const std::string& raw, size_t bytes) {
     static const Cipher cipher;
-    std::array<uint32_t, 81408 / 4> data;
-    if (!std::ifstream(file, std::ios::binary).read(reinterpret_cast<char*>(data.data()), bytes))
-        throw std::runtime_error("Cannot read save");
-    for (size_t i = 0; i < bytes/4; i += 2) cipher.block(data[i], data[i+1], 17, -1);
+    if (raw.size() != bytes && !(bytes == 81408 && raw.size() == 0x14000 && raw.find_first_not_of('\0', bytes) == raw.npos))
+        throw std::invalid_argument("Wrong save length");
+    std::vector<uint32_t> data(bytes / 4);
+    std::memcpy(data.data(),raw.data(),bytes);
+    // The guild cards alone leave the first 24 bytes outside the block cipher.
+    for (size_t i = bytes == 494592 ? 6 : 0; i < bytes/4; i += 2) cipher.block(data[i], data[i+1], 17, -1);
     auto* p = reinterpret_cast<unsigned char*>(data.data());
     unsigned seed = data[0] >> 16, sum = 0;
     for (size_t i = 4; i < bytes; i += 2) {

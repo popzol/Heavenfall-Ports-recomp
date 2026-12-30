@@ -13,7 +13,7 @@ import java.util.Locale;
  * it ({@code <title>/data}, {@code <title>/extdata}, ...), and {@link #MARKER}, written last, which says the copy is
  * whole and which folder it marks.
  *
- * <p>At most one such copy stays. {@link #POINTER} names the folder the last update made; the next update makes its own
+ * <p>A copy with unique files stays. {@link #POINTER} names the folder the last update made; the next update makes its own
  * copy first and removes that one afterwards, and only when it is still that folder with its marker intact (a folder
  * the player renamed or moved, or whose marker is gone, is theirs and stays). A copy that cannot be made leaves the
  * previous one as it was and the update stops. Nothing else is read or removed: not the import's copies
@@ -57,9 +57,7 @@ public final class UpdateBackups implements SaveBackup {
     public File make(String modVersion, String appVersion, long timeMs) throws IOException {
         File previous = expected();
         if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) throw new IOException("no folder " + dir);
-        File partial = new File(dir, PARTIAL);
-        deleteTree(partial);   // (only this name: a cut copy of our own)
-        if (!partial.mkdirs()) throw new IOException("no folder " + partial);
+        File partial = Files.createTempDirectory(Files.createDirectories(dir.toPath()), PARTIAL).toFile();
         boolean any;
         try {
             any = source.copyInto(partial);
@@ -90,7 +88,7 @@ public final class UpdateBackups implements SaveBackup {
             deleteTree(partial);
             throw e;
         }
-        if (previous != null && !previous.equals(made)) deleteTree(previous);
+        if (previous != null && !previous.equals(made) && covers(made,previous)) deleteTree(previous);
         return made;
     }
 
@@ -119,6 +117,16 @@ public final class UpdateBackups implements SaveBackup {
     static String clean(String version) {
         String v = version == null ? "" : version.replaceAll("[^A-Za-z0-9._-]+", "_");
         return v.isEmpty() ? "unknown" : v;
+    }
+
+    /** Retain copies with extra files, including anything added by hand after publication. */
+    public static boolean covers(File newer, File old) {
+        if (Files.isSymbolicLink(old.toPath()) || Files.isSymbolicLink(newer.toPath())) return false;
+        if (old.isFile()) return newer.isFile() && (old.length()==0 || newer.length()>0);
+        File[] children = old.listFiles();
+        if (children==null || !newer.isDirectory()) return false;
+        for (File child : children) if (!covers(new File(newer,child.getName()),child)) return false;
+        return true;
     }
 
     /** Removes a folder with what is in it; a link is removed itself, never followed. */

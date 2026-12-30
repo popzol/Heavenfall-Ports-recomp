@@ -231,6 +231,11 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
         }
         resumed = true;
         SongJob.get().listen(this);
+        com.mh4u.port.Snapshots.enter(this, this::ready);
+    }
+
+    private void ready() {
+        if (!resumed) return;
         Actions.backFromTheInstaller(facts.appVersion);   // heavenfall (B367): a cancel in Android's installer is logged
         refresh();
         openRequest();   // heavenfall: what the options left for Home

@@ -113,11 +113,9 @@ struct Fail {
 void CopyChecked(const fs::path& src, const fs::path& dst) {
     std::error_code ec;
     fs::create_directories(dst.parent_path(), ec);
-    fs::path tmp = dst;
-    tmp += ".mh4u-copy";
-    fs::remove(tmp, ec);
-    if (!fs::copy_file(src, tmp, fs::copy_options::overwrite_existing, ec) || SizeOf(tmp) != SizeOf(src)) {
-        fs::remove(tmp, ec);
+    fs::path tmp = dst.parent_path() / (".copy-" + saves::Stamp());
+    if (!fs::copy_file(src, tmp, fs::copy_options::none, ec) || SizeOf(tmp) != SizeOf(src)) {
+        if (!ec) fs::remove(tmp, ec);
         throw Fail{"unwritable", "couldn't copy " + U(src) + (ec ? ": " + ec.message() : "")};
     }
     fs::rename(tmp, dst, ec);  // (std::filesystem's rename replaces a file on Windows)
@@ -725,7 +723,7 @@ fs::path Backup(const fs::path& root, const std::string& what) {
     Log("the save of " + U(root) + " kept in " + U(keep));
     return keep;
 }
-void CopySave(const fs::path& from, const fs::path& to) { Copies(to).Restore(from,true); }
+void CopySave(const fs::path& from, const fs::path& to) { Copies(to).Restore(from); }
 
 // ---- Import save: what a folder holds
 struct Source {
@@ -1125,20 +1123,17 @@ std::pair<std::string, std::string> ApplySaveImport(bool es, bool* applied = nul
         Copies(root).Begin(undo.empty() ? "import" : "undo", staged/"ready");
         if (DescribeSave(root).valid) backup = Backup(root, undo.empty() ? "import" : "undo");
         CopySave(from, root);
-        if (!undo.empty()) saves::Write(Backups() / undo / kRestored, "");  // (not offered again)
         Copies(root).Done();
+        if (!undo.empty()) saves::Write(Backups() / undo / kRestored, "");
         Log("save import applied in " + U(root) + (backup.empty() ? " (there was no save before)" : ", the old save kept in " + U(backup)));
     } catch (const Fail& f) {
         error = f.detail;
     } catch (const std::exception& e) { error = std::string("Save: ") + e.what(); }
-    if (!error.empty()) Log("save import: " + error + " " + Copies(root).Start());
+    if (!error.empty()) Log("save import: " + error);
     DeleteTree(staged);
     if (applied != nullptr) *applied = error.empty();
     if (!error.empty())
-        return {es ? "NO SE IMPORTÓ LA PARTIDA" : "THE SAVE WASN'T IMPORTED",
-                (es ? "No se pudo traer la partida: " : "The save couldn't be brought in: ") + error + ".\n\n" +
-                    (es ? "Tu partida quedó como estaba. Puedes intentarlo otra vez en los ajustes (Esc o F1), Sistema, Tu partida, Importar partida."
-                        : "Your save is as it was. You can try again in the settings (Esc or F1), System, Your game, Import save.")};
+        return {es ? "IMPORTACIÓN INCOMPLETA" : "IMPORT INCOMPLETE", error + "\n" + Copies(root).Status(es)};
     const std::string who = es ? (hunters == 1 ? "1 cazador" : std::to_string(hunters) + " cazadores")
                                : (hunters == 1 ? "1 hunter" : std::to_string(hunters) + " hunters");
     const std::string kept = backup.empty() ? ""
@@ -1162,8 +1157,8 @@ void ExportSave(const std::string& picked) {
         auto stage = out; stage += ".partial";
         saves::Require(fs::create_directory(stage));
         auto tag = saves::Tree(SaveRoot(),stage);
-        saves::Inspect(stage);
-        saves::Require(saves::Tree(stage) == tag);
+        saves::Files checked;
+        saves::Require(saves::Tree(stage,{},&checked) == tag);
         saves::Move(stage,out);
     } catch (const std::exception& e) {
         Ask(es ? "EXPORTAR PARTIDA" : "EXPORT SAVE", std::string(es ? "No se pudo copiar: " : "Could not copy it: ") + e.what(), {es ? "Entendido" : "OK"});
@@ -1186,7 +1181,7 @@ void SaveFolderChosen(const std::string& picked) {
         Ask(title, es ? "Esa es la carpeta del programa (o la contiene). Elige otra." : "That is the program's own folder (or holds it). Choose another one.", {ok});
         return;
     }
-    const fs::path probe = to / ".mh4u_write_test";
+    const fs::path probe = to / (".mh4u_write_test-" + saves::Stamp());
     WriteText(probe, "0");
     if (!IsFile(probe)) {
         Ask(title, es ? "El juego no puede escribir en esa carpeta. Elige otra." : "The game can't write in that folder. Choose another one.", {ok});
@@ -1260,6 +1255,10 @@ std::string ApplySaveFolder() {
     auto copies = Copies(k["folder"].empty() ? own : P(k["folder"]));
     std::string error;
     try {
+        if (keep_folder && !DescribeSave(k["folder"].empty() ? from : copies.root).valid) {
+            fs::remove(pend);
+            throw Fail{"", "The selected save is missing."};
+        }
         copies.Begin("folder", pend);
         if (!k["folder"].empty()) {
             const fs::path to = P(k["folder"]);
@@ -1268,7 +1267,7 @@ std::string ApplySaveFolder() {
             if (ec) throw Fail{"", "couldn't make " + U(to / "sdmc")};
             const SaveInfo there = DescribeSave(to), here = DescribeSave(from);
             if (Lower(U(to)) != Lower(U(from))) {
-                if (!keep_folder || !there.valid) {
+                if (!keep_folder) {
                     if (there.valid) Backup(to, "folder");
                     if (here.valid) {
                         CopySave(from, to);     // (copied and checked: CopySave)
@@ -1293,7 +1292,11 @@ std::string ApplySaveFolder() {
         copies.Done();
     } catch (const Fail& f) { error = f.detail; }
     catch (const std::exception& e) { error = std::string("Save: ") + e.what(); }
-    if (!error.empty()) Log("save folder: " + error + " " + copies.Start());
+    if (!error.empty()) {
+        pc_paths_reload_saves();
+        error += " " + Copies(SaveRoot()).Status(Spanish());
+        Log("save folder: " + error);
+    }
     return error;
 }
 
@@ -1746,7 +1749,7 @@ std::string ApplyExtra() {
         return {};
     } catch (const Fail& f) { error = f.detail; }
     catch (const std::exception& e) { error = std::string("Save: ") + e.what(); }
-    return error + " " + copies.Start();
+    return error + " " + copies.Status(Spanish());
 }
 
 // ---- the game folder's mods (GameFolderActivity.syncMods)
@@ -2054,6 +2057,21 @@ void ImportProfile(const std::string& picked) {
 }
 }  // namespace
 
+void pc_save_choice(bool es) {
+    auto store = Copies(SaveRoot());
+    auto q = store.Offer(es);
+    if (q.id.empty()) return;
+    const char* title = es ? "PARTIDA" : "SAVE DATA";
+    try {
+        int answer = Ask(title,q.message,{q.restore,q.keep});
+        if (answer >= 0) store.Answer(q.id, answer == 0);
+    } catch (const std::exception&) {
+        Ask(title,(es ? "No se pudo completar el cambio. " : "The change could not be completed. ") +
+            store.Status(es), {es ? "Continuar" : "Continue"});
+    }
+    pc_paths_reload_saves();
+}
+
 std::vector<std::pair<std::string, std::string>> pc_files_before_game(const std::string& game_folder) {
     const bool es = Spanish();
     TestActions();
@@ -2280,7 +2298,6 @@ int pc_cli(int argc, char** argv, void (*find_paths)()) {
             hfhome::RunLock lock;  // (one program at a time: not while the window plays or another mode works)
             if (!lock.take(pc_paths().home + "/heavenfall", kCliLockWaitMs))
                 return CliError(hfhome::running_text(Spanish()), hfhome::kExitRunning);
-            if (auto e = Copies(SaveRoot()).Start(); !e.empty()) return CliError(e, 1);
             return import ? CliImportSave(argv[i + 1]) : CliUndoImport();
         }
     }

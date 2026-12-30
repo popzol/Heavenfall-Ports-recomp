@@ -105,7 +105,7 @@ public class ExtraImportActivity extends Activity {
             Snapshots.apply("done",SaveFolder.active(c),SaveFolder.home(c),null);
             SaveFolder.deleteTree(staged);
         } catch (IOException | RuntimeException e) {
-            String error = "Quest import: " + e + " " + Snapshots.recover(SaveFolder.home(c),SaveFolder.active(c));
+            String error = "Quest import: " + e + " " + Snapshots.status(SaveFolder.home(c),SaveFolder.active(c));
             Log.e(TAG, error);
             android.widget.Toast.makeText(c,error,android.widget.Toast.LENGTH_LONG).show();
         }

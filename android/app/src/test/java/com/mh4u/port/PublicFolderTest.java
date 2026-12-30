@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
+import java.nio.file.Files;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -13,6 +14,32 @@ import org.junit.rules.TemporaryFolder;
 public class PublicFolderTest {
     @Rule
     public TemporaryFolder tmp = new TemporaryFolder();
+
+    @Test
+    public void migrationChoosesTheFolderThatStillHasHunters() throws Exception {
+        File home = tmp.newFolder("private"), ext = tmp.newFolder("external"), active = new File(home,"user");
+        File original = new File(ext,"user"), selector = new File(home,"save_folder.txt");
+        File source = SaveFolder.dataDir(original,"00126100");
+        assertTrue(source.mkdirs());
+        Files.write(new File(source,"system").toPath(),new byte[512]);
+        Files.write(new File(source,"user1").toPath(),new byte[81408]);
+        AppHome.keepHunters(home,active,ext);
+        assertEquals(original.getAbsolutePath(),AppHome.read(selector));
+        assertFalse(active.exists());
+        AppHome.write(selector,active.getAbsolutePath());
+        File dst = SaveFolder.dataDir(active,"00126300");
+        assertTrue(dst.mkdirs());
+        Files.write(new File(dst,"system").toPath(),new byte[512]);
+        Files.write(new File(dst,"user2").toPath(),new byte[81408]);
+        AppHome.keepHunters(home,active,ext);
+        assertEquals(active.getAbsolutePath(),AppHome.read(selector));
+    }
+
+    @Test
+    public void onlySyncCopiesAreOffered() {
+        assertEquals(null,SaveFolder.base("user1.notes"));
+        assertEquals("user2",SaveFolder.base("user2 (1)"));
+    }
 
     @Test
     public void testBackupsCannotReplaceOrPruneThePlayersCopies() throws Exception {

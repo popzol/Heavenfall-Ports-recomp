@@ -1111,8 +1111,6 @@ int MountMode(int argc, char* argv[]) {
         return end(1);
     }
     report.log("mount: the " + f.region + " game, " + f.base + ", its update " + f.update);
-    auto notice = saves::Store(P(g_paths.save_folder), P(g_paths.backups), P(g_paths.home)).Start();
-    if (!notice.empty()) { pc_paths_reload_saves(); report.log(notice); }
     const int rc = hfhome::mount(m, HfPlaces(), f.base, f.update, f.region, es, MH4U_APP_VERSION, report);
     if (rc == 0) WriteText(g_paths.home + "/game_folder.txt", f.folder + "\n");
     return end(rc);
@@ -1380,12 +1378,7 @@ int main(int argc, char* argv[]) {
     }
     // END heavenfall
     OpenLog();
-    auto recovered = saves::Store(P(g_paths.save_folder), P(g_paths.backups), P(g_paths.home)).Start();
-    if (!recovered.empty()) {
-        pc_paths_reload_saves();
-        Logf("%s", recovered.c_str());
-        if (Env("MH4U_TEST_ANSWER").empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, kPcTitle, recovered.c_str(), nullptr);
-    }
+    pc_save_choice(settings_spanish());
     std::fprintf(stderr, "[Info] App: MH4U Heavenfall PC %s\n", MH4U_APP_VERSION);
     diag_log_env();
     Logf("home %s, saves in %s", g_paths.home.c_str(), g_paths.save_folder.c_str());
