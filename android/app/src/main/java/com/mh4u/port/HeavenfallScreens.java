@@ -391,7 +391,17 @@ public final class HeavenfallScreens {
      * save the game uses (the chosen folder's, or the app's own); its copy goes to {@code save_backups/region}.
      */
     public static io.github.popzol.heavenfall.RegionSave regionSave(Context c) {
-        return new io.github.popzol.heavenfall.RegionSave(SaveFolder.active(c), SaveFolder.backups(c));
+        File root = SaveFolder.active(c), home = SaveFolder.home(c);
+        return new io.github.popzol.heavenfall.RegionSave(root, SaveFolder.backups(c)) {
+            @Override public Result move(String from, String to) throws java.io.IOException {
+                try {
+                    Snapshots.apply("region",root,home,null);
+                    Result result = super.move(from,to);
+                    Snapshots.apply("done",root,home,null);
+                    return result;
+                } catch (java.io.IOException e) { throw new java.io.IOException(e + Snapshots.recover(home,root), e); }
+            }
+        };
     }
 
     /** Copies the save the game uses (the chosen save folder's, or the app's own) into {@code keep}; false when there is none. */

@@ -20,6 +20,7 @@
 
 #include "test_server.h"
 #include "../pc_home.h"
+#include "../../../heavenfall/save_check.h"
 #include "../../../mh4n/native/src/services/fs/extdata_seed.h"  // heavenfall: the extdata service's seed (P8)
 
 namespace fs = std::filesystem;
@@ -1099,6 +1100,27 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
 // ---- the game folder's game changes region: the update over the same fixtures. The European sets are the American fixture
 // sets served under the European names (the update chooses the sets by the region it is given; the applier's own refusal of
 // a set of another region is its own tests', and the American refusal is the case above)
+// Synthetic, checksummed MH4U records. A short dummy hunter must fail the snapshot preflight.
+static std::string SampleRecord(unsigned size, char tag) {
+    static const saves::Cipher cipher;
+    std::vector<uint32_t> words(size / 4);
+    words[0] = 16;
+    words[1] = words[2] = tag;
+    uint32_t seed = 1;
+    for (unsigned i = 2; i < size / 2; ++i) {
+        seed = seed * 176 % 0xff53;
+        words[i / 2] ^= seed << (i % 2 * 16);
+    }
+    for (unsigned i = 0; i < words.size(); i += 2) cipher.block(words[i], words[i+1], 0, 1);
+    return {reinterpret_cast<const char*>(words.data()), size};
+}
+static void CheckedRegion(const fs::path& root, const std::string& region, const std::string& tag, int hunters) {
+    RegionSave(root, region, tag, hunters);
+    Spit(DataOf(root, region) / "system", SampleRecord(512, tag.front()));
+    for (int u = 1; u <= hunters; ++u)
+        Spit(DataOf(root, region) / ("user" + std::to_string(u)), SampleRecord(81408, tag.front()));
+}
+
 static void region_change(const fs::path& work, const fs::path& fixtures) {
     if (!fs::exists(fixtures / "android.hfpatch")) {
         std::printf("SKIP the change of region: no fixtures at %s\n", fixtures.string().c_str());
@@ -1114,7 +1136,7 @@ static void region_change(const fs::path& work, const fs::path& fixtures) {
     const Places p = places_of(home.string(), (home / "user").string(), saves.string(), (work / "rc_save_backups").string());
     CHECK(fs::path(p.region_backups).filename() == "region" && fs::path(p.backups).filename() == "update");
     const std::string game = (fixtures / "made_up_game.cxi.bin").string(), upd = (fixtures / "made_up_update.cia.bin").string();
-    RegionSave(saves, kUsa, "A", 2);
+    CheckedRegion(saves, kUsa, "A", 2);
     Request rq;
     rq.places = p, rq.base = game, rq.update = upd, rq.app_version = "1.2.0", rq.region = kUsa;
     Installed inst;
@@ -1140,7 +1162,7 @@ static void region_change(const fs::path& work, const fs::path& fixtures) {
     CHECK(o.result == Result::updated && !o.wrong_region && o.installed_region == kEur && Joined(c.stages) == "check set shared backup apply done");
     CHECK(read_installed(p, &inst) && inst.region == kEur && inst.set_name == "HeavenfallBeta-android-EUR.hfpatch" && !inst.has_library);
     CHECK(library_now(p, lib) == Library::unknown);
-    CHECK(Slurp(DataOf(saves, kEur) / "user1") == std::string(100, 'h') + "A" && !fs::exists(DataOf(saves, kUsa)));
+    CHECK(Slurp(DataOf(saves, kEur) / "user1") == SampleRecord(81408, 'A') && !fs::exists(DataOf(saves, kUsa)));
     CHECK(Slurp(ExtOf(saves, kEur) / "user" / "cardbox") == "ext A" && fs::exists(ExtOf(saves, kEur) / "user" / "hfoption") == false);
     CHECK(Count(fs::path(p.region_backups)) == 1);
     CHECK(Slurp(p.region_notice_file()) == "moved eur\n");
@@ -1154,15 +1176,15 @@ static void region_change(const fs::path& work, const fs::path& fixtures) {
     rq.region = kUsa;
     o = update(rq, c, nullptr);
     CHECK(o.result == Result::updated && read_installed(p, &inst) && inst.region == kUsa && inst.set_name == "HeavenfallBeta-android-USA.hfpatch");
-    CHECK(Slurp(DataOf(saves, kUsa) / "user1") == std::string(100, 'h') + "A" && !fs::exists(DataOf(saves, kEur)));
+    CHECK(Slurp(DataOf(saves, kUsa) / "user1") == SampleRecord(81408, 'A') && !fs::exists(DataOf(saves, kEur)));
     CHECK(take_region_notice(p, true) == "Tu partida pasó al juego americano (hay una copia en save_backups/region).");
 
     // both games with hunters: nothing moves, the notice says how to bring one into the other
-    RegionSave(saves, kEur, "E", 1);
+    CheckedRegion(saves, kEur, "E", 1);
     rq.region = kEur;
     o = update(rq, c, nullptr);
     CHECK(o.result == Result::updated && read_installed(p, &inst) && inst.region == kEur);
-    CHECK(Slurp(DataOf(saves, kUsa) / "system") == "system A" && Slurp(DataOf(saves, kEur) / "system") == "system E");
+    CHECK(Slurp(DataOf(saves, kUsa) / "system") == SampleRecord(512, 'A') && Slurp(DataOf(saves, kEur) / "system") == SampleRecord(512, 'E'));
     CHECK(take_region_notice(p, false) == "Each game keeps its own save; System, Your game, Import brings one into the other.");
     const int copies = Count(fs::path(p.region_backups));
     CHECK(copies == 2);
@@ -1176,7 +1198,7 @@ static void region_change(const fs::path& work, const fs::path& fixtures) {
     o = update(rq, c, nullptr);
     CHECK(o.result == Result::failed && o.offline && o.installed && o.wrong_region && o.installed_region == kEur);
     CHECK(Slurp(p.installed_file()) == kept && !fs::exists(p.region_notice_file()) && Count(fs::path(p.region_backups)) == copies);
-    CHECK(Slurp(DataOf(saves, kUsa) / "system") == "system A" && Slurp(DataOf(saves, kEur) / "system") == "system E");
+    CHECK(Slurp(DataOf(saves, kUsa) / "system") == SampleRecord(512, 'A') && Slurp(DataOf(saves, kEur) / "system") == SampleRecord(512, 'E'));
     // the same game as the mod's, offline: it plays
     rq.region = kEur;
     o = update(rq, c, nullptr);

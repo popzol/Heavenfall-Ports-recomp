@@ -51,6 +51,7 @@
 #include "app_palette.h"
 #include "app_live.h"
 #include "app_settings.h"
+#include "auto_save.h"
 #include "app_version.h"
 #include "colour_filter.h"
 #include "cache_clear.h"
@@ -742,6 +743,7 @@ int main(int argc, char* argv[]) {
     if (!own_user && FileExists(ext + "/save_folder.txt")) {
         Logf("a test run's user folder (%s): the player's save folder is not used", user.c_str());
     }
+    saves::AutoSave automatic(save_folder.empty() ? user : save_folder, ext + "/save_backups");
     SaveFolderMark mark;
     if (!save_folder.empty()) {
         auto device = ReadKeyValues(ext + "/device.txt");
@@ -1423,6 +1425,7 @@ int main(int argc, char* argv[]) {
                 quitting = true;
                 break;
             case SDL_EVENT_DID_ENTER_BACKGROUND:
+                automatic.worker->Request();
                 // the game stops where it is while the app is away (its clock stands still: no time is made up), unless
                 // the player wants it to go on ([Interface] PauseInBackground off: a hunt with others online)
                 if (auto* rt = g_runtime.load(); rt != nullptr && app_setting_bool("Interface", "PauseInBackground", true)) {
@@ -1913,6 +1916,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (auto* rt = g_runtime.load()) {
+        automatic.worker->Request();
         rt->RequestExit(0, "the app is closing");
     }
     // the screens' pictures go before the game does (the renderer's buffers are its own)

@@ -250,8 +250,10 @@ final class SaveFolder {
         String path = k.containsKey("folder") ? k.get("folder") : "";
         boolean keepFolder = "folder".equals(k.get("keep"));
         File now = chosen(c), from = active(c);
+        File target = path.isEmpty() ? local(c) : new File(path);
         String error = null;
         try {
+            Snapshots.apply("folder",target,home(c),pend);
             if (!path.isEmpty()) {
                 File to = new File(path);
                 if (!to.isDirectory() && !to.mkdirs()) throw new IOException(es ? "no se pudo crear " + to : "couldn't make " + to);
@@ -264,7 +266,6 @@ final class SaveFolder {
                         if (here.valid) {
                             // (1.2: copied, checked file by file, and a copy of it kept too; only then the folder is used)
                             copySave(from, to);
-                            verifySave(from, to);
                             backup(c, from, "moved");
                         }
                     } else if (here.valid) {
@@ -289,60 +290,17 @@ final class SaveFolder {
                 Log.i(TAG, "save folder: back to the game's own" + (keepFolder ? " (the folder's save copied)" : ""));
             }
             file(c, "save_folder_state.txt").delete();
+            Snapshots.apply("done",target,home(c),null);
         } catch (IOException e) {
             Log.e(TAG, "save folder: " + e.getMessage());
-            error = e.getMessage();
+            error = e + Snapshots.recover(home(c),target);
         }
         pend.delete();
         return error;
     }
 
-    /**
-     * The save of one root (the folder that holds sdmc/) into another, for each title it has: its save folder, its
-     * format record and its extra data are copied first into <to>/.mh4u-incoming (each file checked), then each takes
-     * the old one's place by renames, so the destination never holds a mix of two saves.
-     */
     static void copySave(File from, File to) throws IOException {
-        File incoming = new File(to, ".mh4u-incoming"), old = new File(to, ".mh4u-old");
-        deleteTree(incoming);
-        deleteTree(old);
-        List<String> titles = new ArrayList<>();
-        for (String t : TITLES) {
-            if (!new File(dataDir(from, t), "system").isFile()) continue;
-            titles.add(t);
-            copyTree(dataDir(from, t), new File(incoming, t + "/data"));
-            if (metaFile(from, t).isFile()) copyChecked(metaFile(from, t), new File(incoming, t + "/meta"));
-            if (extDir(from, t).isDirectory()) copyTree(extDir(from, t), new File(incoming, t + "/extdata"));
-        }
-        for (String t : titles) {
-            swap(new File(incoming, t + "/data"), dataDir(to, t), new File(old, t + "/data"));
-            File meta = new File(incoming, t + "/meta");
-            if (meta.isFile()) swap(meta, metaFile(to, t), new File(old, t + "/meta"));
-            File ext = new File(incoming, t + "/extdata");
-            if (ext.isDirectory()) swap(ext, extDir(to, t), new File(old, t + "/extdata"));
-        }
-        deleteTree(incoming);
-        deleteTree(old);
-    }
-
-    /** Every file of the save in `from` is in `to`, the same bytes (what copySave just made): else why not. */
-    static void verifySave(File from, File to) throws IOException {
-        for (String t : TITLES) {
-            if (!new File(dataDir(from, t), "system").isFile()) continue;
-            sameTree(dataDir(from, t), dataDir(to, t));
-            if (metaFile(from, t).isFile()) sameTree(metaFile(from, t), metaFile(to, t));
-            if (extDir(from, t).isDirectory()) sameTree(extDir(from, t), extDir(to, t));
-        }
-    }
-
-    private static void sameTree(File a, File b) throws IOException {
-        if (a.isDirectory()) {
-            File[] kids = a.listFiles();
-            if (kids == null) throw new IOException("can't read " + a);
-            for (File k : kids) if (!k.getName().startsWith(".")) sameTree(k, new File(b, k.getName()));
-            return;
-        }
-        if (!b.isFile() || a.length() != b.length() || crc(a) != crc(b)) throw new IOException("the copy of " + a.getName() + " differs: " + b);
+        Snapshots.apply("copy", to, to, from);
     }
 
     static long crc(File f) {
@@ -354,19 +312,6 @@ final class SaveFolder {
             return -1;
         }
         return c.getValue();
-    }
-
-    private static void swap(File staged, File place, File aside) throws IOException {
-        File parent = place.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("couldn't make " + parent);
-        if (place.exists()) {
-            aside.getParentFile().mkdirs();
-            if (!place.renameTo(aside)) throw new IOException("couldn't move " + place + " aside");
-        }
-        if (!staged.renameTo(place)) {
-            if (aside.exists()) aside.renameTo(place);  // (the old one back)
-            throw new IOException("couldn't put " + place + " in place");
-        }
     }
 
     static void copyTree(File from, File to) throws IOException {

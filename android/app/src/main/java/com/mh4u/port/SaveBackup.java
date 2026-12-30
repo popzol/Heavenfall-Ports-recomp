@@ -70,17 +70,16 @@ final class SaveBackup {
             File base = PublicFolder.backups(c);
             if (base == null) base = SaveFolder.backups(c);
             String name = new SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.ROOT).format(new Date(now)) + "_" + kind;
-            File dest = new File(base, name), tmp = new File(base, name + ".part");
+            File dest = new File(base, name), tmp = new File(base, name + "." + java.util.UUID.randomUUID() + ".part");
             try {
                 base.mkdirs();
-                deleteTree(tmp);
-                copyTree(sdmc, new File(tmp, "sdmc"));
-                deleteTree(dest);
+                SaveFolder.copyTree(sdmc, new File(tmp, "sdmc"));
+                if (dest.exists() || !new File(tmp,".heavenfall-backup").createNewFile()) throw new IOException("Occupied " + dest);
                 if (!tmp.renameTo(dest)) throw new IOException("can't name " + dest);
                 prune(base, update ? "_update-" : "_daily");
                 done = "the save backed up to " + dest + " (" + (size >> 10) + " KB" + (inside ? ", the save is in the app's own folder" : "") + ")";
             } catch (IOException e) {
-                deleteTree(tmp);
+                SaveFolder.deleteTree(tmp);
                 Log.w(TAG, "save backup: " + e);
                 return "failed: " + e.getMessage();
             }
@@ -108,17 +107,16 @@ final class SaveBackup {
         if (base == null) base = SaveFolder.backups(c);
         String name = new SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.ROOT).format(new Date()) + "_before-update-"
                       + to.replaceAll("[^0-9A-Za-z.]", "");
-        File dest = new File(base, name), tmp = new File(base, name + ".part");
+        File dest = new File(base, name), tmp = new File(base, name + "." + java.util.UUID.randomUUID() + ".part");
         try {
             base.mkdirs();
-            deleteTree(tmp);
-            copyTree(sdmc, new File(tmp, "sdmc"));
-            deleteTree(dest);
+            SaveFolder.copyTree(sdmc, new File(tmp, "sdmc"));
+            if (dest.exists() || !new File(tmp,".heavenfall-backup").createNewFile()) throw new IOException("Occupied " + dest);
             if (!tmp.renameTo(dest)) throw new IOException("can't name " + dest);
             prune(base, "_before-update-");
             return "the save backed up to " + dest + " (" + (size >> 10) + " KB)";
         } catch (IOException e) {
-            deleteTree(tmp);
+            SaveFolder.deleteTree(tmp);
             Log.w(TAG, "save backup before the update: " + e);
             throw new Failed(e.getMessage() != null ? e.getMessage() : e.toString());
         }
@@ -126,10 +124,10 @@ final class SaveBackup {
 
     /** The last KEEP backups of a kind (their names end with it, after the date) kept; the older ones deleted. */
     static void prune(File base, String kind) {
-        File[] all = base.listFiles((d, n) -> n.matches("\\d{4}-\\d{2}-\\d{2}_\\d{4}" + kind + ".*") && !n.endsWith(".part"));
+        File[] all = base.listFiles((d, n) -> n.matches("\\d{4}-\\d{2}-\\d{2}_\\d{4}" + kind + ".*") && !n.endsWith(".part") && new File(new File(d,n),".heavenfall-backup").isFile());
         if (all == null || all.length <= KEEP) return;
         Arrays.sort(all, (a, b) -> a.getName().compareTo(b.getName()));
-        for (int i = 0; i < all.length - KEEP; i++) deleteTree(all[i]);
+        for (int i = 0; i < all.length - KEEP; i++) SaveFolder.deleteTree(all[i]);
     }
 
     static long sizeOf(File f) {
@@ -138,21 +136,5 @@ final class SaveBackup {
         File[] kids = f.listFiles();
         if (kids != null) for (File k : kids) n += sizeOf(k);
         return n;
-    }
-
-    static void copyTree(File from, File to) throws IOException {
-        if (from.isDirectory()) {
-            if (!to.isDirectory() && !to.mkdirs()) throw new IOException("can't make " + to);
-            File[] kids = from.listFiles();
-            if (kids != null) for (File k : kids) copyTree(k, new File(to, k.getName()));
-        } else if (from.isFile()) {
-            PublicFolder.copy(from, to);
-        }
-    }
-
-    static void deleteTree(File f) {
-        File[] kids = f.listFiles();
-        if (kids != null) for (File k : kids) deleteTree(k);
-        f.delete();
     }
 }

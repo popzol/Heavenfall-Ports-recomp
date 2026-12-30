@@ -38,6 +38,7 @@
 #include "pc_app.h"
 #include "pc_fsutil.h"
 #include "pc_home.h"
+#include "../../heavenfall/save_snapshots.h"
 #include "services/fs/dump_source.h"
 #include "services/fs/positioned_file.h"
 #include "settings_panel.h"
@@ -185,6 +186,7 @@ fs::path User() { return P(pc_paths().user); }
 fs::path ModsDir() { return User() / "load" / "mods"; }
 fs::path SaveRoot() { return P(pc_paths().save_folder); }  // (the folder that holds sdmc/)
 fs::path Backups() { return P(pc_paths().backups); }
+saves::Store Copies(const fs::path& root) { return {root, Backups(), Home()}; }
 fs::path Sdmc(const fs::path& root) { return root / "sdmc" / "Nintendo 3DS" / ZEROS / ZEROS; }
 fs::path DataDir(const fs::path& root, const std::string& t) { return Sdmc(root) / "title" / "00040000" / t / "data" / "00000001"; }
 fs::path MetaFile(const fs::path& root, const std::string& t) {
@@ -710,37 +712,6 @@ std::string SaveLine(const SaveInfo& i, bool es) {
                                  : (i.hunters == 1 ? "1 hunter" : std::to_string(i.hunters) + " hunters");
     return who + (es ? " · guardada el " : " · saved ") + When(i.time) + " · " + SizeText(i.size);
 }
-// ---- 1.2: a file's CRC-32 (the copy checked, and the save's fingerprint)
-uint32_t Crc32(const fs::path& p) {
-    static uint32_t table[256];
-    static const bool made = [] {
-        for (uint32_t n = 0; n < 256; n++) {
-            uint32_t c = n;
-            for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            table[n] = c;
-        }
-        return true;
-    }();
-    (void)made;
-    std::ifstream in(p, std::ios::binary);
-    uint32_t c = 0xFFFFFFFFu;
-    std::vector<char> buf(1 << 16);
-    while (in) {
-        in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
-        for (std::streamsize i = 0; i < in.gcount(); i++) c = table[(c ^ static_cast<unsigned char>(buf[i])) & 0xFF] ^ (c >> 8);
-    }
-    return c ^ 0xFFFFFFFFu;
-}
-// Every file of `from`'s tree is in `to`, the same bytes; throws Fail
-void SameTree(const fs::path& from, const fs::path& to) {
-    if (IsDir(from)) {
-        for (const fs::path& f : Kids(from, false))
-            if (Name(f)[0] != '.') SameTree(f, to / f.filename());
-        for (const fs::path& d : Kids(from, true)) SameTree(d, to / d.filename());
-        return;
-    }
-    if (!IsFile(to) || SizeOf(from) != SizeOf(to) || Crc32(from) != Crc32(to)) throw Fail{"unwritable", "the copy of " + U(from) + " differs"};
-}
 // A copy of the save of root in save_backups/<date>-<what>/<title>/{data, extdata, 00000001.metadata}
 fs::path Backup(const fs::path& root, const std::string& what) {
     fs::path keep = Backups() / (Stamp() + "-" + what);
@@ -754,49 +725,7 @@ fs::path Backup(const fs::path& root, const std::string& what) {
     Log("the save of " + U(root) + " kept in " + U(keep));
     return keep;
 }
-void Swap(const fs::path& staged, const fs::path& place, const fs::path& aside) {
-    std::error_code ec;
-    fs::create_directories(place.parent_path(), ec);
-    if (fs::exists(place, ec)) {
-        fs::create_directories(aside.parent_path(), ec);
-        fs::rename(place, aside, ec);
-        if (ec) throw Fail{"unwritable", "couldn't move " + U(place) + " aside"};
-    }
-    fs::rename(staged, place, ec);
-    if (ec) {
-        std::error_code e2;
-        if (fs::exists(aside, e2)) fs::rename(aside, place, e2);  // (the old one back)
-        throw Fail{"unwritable", "couldn't put " + U(place) + " in place"};
-    }
-}
-// The save of one root (the folder that holds sdmc/) into another, for each title it has: copied first into
-// <to>/.mh4u-incoming (each file checked), then each part takes the old one's place by renames
-void CopySave(const fs::path& from, const fs::path& to) {
-    const fs::path incoming = to / ".mh4u-incoming", old = to / ".mh4u-old";
-    DeleteTree(incoming);
-    DeleteTree(old);
-    std::vector<std::string> titles;
-    for (const char* t : TITLES) {
-        if (!IsFile(DataDir(from, t) / "system")) continue;
-        titles.push_back(t);
-        CopyTree(DataDir(from, t), incoming / t / "data");
-        if (IsFile(MetaFile(from, t))) CopyChecked(MetaFile(from, t), incoming / t / "meta");
-        if (IsDir(ExtDir(from, t))) CopyTree(ExtDir(from, t), incoming / t / "extdata");
-    }
-    for (const std::string& t : titles) {
-        Swap(incoming / t / "data", DataDir(to, t), old / t / "data");
-        if (IsFile(incoming / t / "meta")) Swap(incoming / t / "meta", MetaFile(to, t), old / t / "meta");
-        if (IsDir(incoming / t / "extdata")) Swap(incoming / t / "extdata", ExtDir(to, t), old / t / "extdata");
-    }
-    DeleteTree(incoming);
-    DeleteTree(old);
-    // (1.2) checked: every file of the save is there with the same bytes
-    for (const std::string& t : titles) {
-        SameTree(DataDir(from, t), DataDir(to, t));
-        if (IsFile(MetaFile(from, t))) SameTree(MetaFile(from, t), MetaFile(to, t));
-        if (IsDir(ExtDir(from, t))) SameTree(ExtDir(from, t), ExtDir(to, t));
-    }
-}
+void CopySave(const fs::path& from, const fs::path& to) { Copies(to).Restore(from,true); }
 
 // ---- Import save: what a folder holds
 struct Source {
@@ -1192,14 +1121,17 @@ std::pair<std::string, std::string> ApplySaveImport(bool es, bool* applied = nul
             if (IsDir(src / "extdata")) CopyTree(src / "extdata", ExtDir(from, t));
         }
         if (titles == 0) throw Fail{"", es ? "no había nada preparado" : "nothing was staged"};
+        if (fs::exists(staged/"undo") && !IsImportCopyName(undo)) throw Fail{"", "Cannot read Undo instruction"};
+        Copies(root).Begin(undo.empty() ? "import" : "undo", staged/"ready");
         if (DescribeSave(root).valid) backup = Backup(root, undo.empty() ? "import" : "undo");
         CopySave(from, root);
-        if (!undo.empty()) WriteText(Backups() / undo / kRestored, "");  // (not offered again)
+        if (!undo.empty()) saves::Write(Backups() / undo / kRestored, "");  // (not offered again)
+        Copies(root).Done();
         Log("save import applied in " + U(root) + (backup.empty() ? " (there was no save before)" : ", the old save kept in " + U(backup)));
     } catch (const Fail& f) {
         error = f.detail;
-        Log("save import NOT applied, the save stays as it was: " + error);
-    }
+    } catch (const std::exception& e) { error = std::string("Save: ") + e.what(); }
+    if (!error.empty()) Log("save import: " + error + " " + Copies(root).Start());
     DeleteTree(staged);
     if (applied != nullptr) *applied = error.empty();
     if (!error.empty())
@@ -1225,19 +1157,16 @@ std::pair<std::string, std::string> ApplySaveImport(bool es, bool* applied = nul
 void ExportSave(const std::string& picked) {
     const bool es = Spanish();
     const fs::path out = P(picked) / ("MH4U save " + Stamp());
-    int copied = 0;
     try {
-        for (const char* t : TITLES) {
-            const fs::path save = DataDir(SaveRoot(), t);
-            if (!IsFile(save / "system")) continue;
-            CopyTree(save, DataDir(out, t));
-            if (IsFile(MetaFile(SaveRoot(), t))) CopyChecked(MetaFile(SaveRoot(), t), MetaFile(out, t));
-            if (IsDir(ExtDir(SaveRoot(), t))) CopyTree(ExtDir(SaveRoot(), t), ExtDir(out, t));
-            copied++;
-        }
-        if (copied == 0) throw Fail{"", es ? "todavía no hay una partida" : "there is no save yet"};
-    } catch (const Fail& f) {
-        Ask(es ? "EXPORTAR PARTIDA" : "EXPORT SAVE", (es ? "No se pudo copiar: " : "Could not copy it: ") + f.detail, {es ? "Entendido" : "OK"});
+        if (!DescribeSave(SaveRoot()).valid) throw std::runtime_error("No save yet");
+        auto stage = out; stage += ".partial";
+        saves::Require(fs::create_directory(stage));
+        auto tag = saves::Tree(SaveRoot(),stage);
+        saves::Inspect(stage);
+        saves::Require(saves::Tree(stage) == tag);
+        saves::Move(stage,out);
+    } catch (const std::exception& e) {
+        Ask(es ? "EXPORTAR PARTIDA" : "EXPORT SAVE", std::string(es ? "No se pudo copiar: " : "Could not copy it: ") + e.what(), {es ? "Entendido" : "OK"});
         return;
     }
     Log("save export: " + U(out));
@@ -1328,8 +1257,10 @@ std::string ApplySaveFolder() {
         if (const size_t eq = l.find('='); eq != std::string::npos) k[l.substr(0, eq)] = l.substr(eq + 1);
     const bool keep_folder = k["keep"] == "folder";
     const fs::path from = SaveRoot(), own = P(pc_paths().own_saves);
+    auto copies = Copies(k["folder"].empty() ? own : P(k["folder"]));
     std::string error;
     try {
+        copies.Begin("folder", pend);
         if (!k["folder"].empty()) {
             const fs::path to = P(k["folder"]);
             std::error_code ec;
@@ -1347,7 +1278,7 @@ std::string ApplySaveFolder() {
                     Backup(from, "device");
                 }
             }
-            WriteText(Home() / "save_folder.txt", U(to) + "\n");
+            saves::Write(Home() / "save_folder.txt", U(to) + "\n");
             Log("save folder: " + U(to) + (keep_folder ? " (its save kept)" : " (this PC's save copied there)"));
         } else {
             const SaveInfo there = DescribeSave(from), here = DescribeSave(own);
@@ -1356,15 +1287,13 @@ std::string ApplySaveFolder() {
                 CopySave(from, own);
             }
             std::error_code ec;
-            fs::remove(Home() / "save_folder.txt", ec);
+            fs::remove(Home() / "save_folder.txt");
             Log(std::string("save folder: back to the game's own") + (keep_folder ? " (the folder's save copied)" : ""));
         }
-    } catch (const Fail& f) {
-        error = f.detail;
-        Log("save folder: " + error);
-    }
-    std::error_code ec;
-    fs::remove(pend, ec);
+        copies.Done();
+    } catch (const Fail& f) { error = f.detail; }
+    catch (const std::exception& e) { error = std::string("Save: ") + e.what(); }
+    if (!error.empty()) Log("save folder: " + error + " " + copies.Start());
     return error;
 }
 
@@ -1786,10 +1715,13 @@ void ImportExtra(const std::string& picked) {
     Restart();
 }
 // Before the game starts (ExtraImportActivity.applyPending): the staged quest files into the extra data
-void ApplyExtra() {
+std::string ApplyExtra() {
     const fs::path staged = Home() / "save_import_extra";
-    if (!IsFile(staged / "ready")) return;
+    if (!IsFile(staged / "ready")) return {};
+    auto copies = Copies(SaveRoot());
+    std::string error;
     try {
+        copies.Begin("quests", staged/"ready");
         int copied = 0;
         for (const char* t : TITLES) {
             std::vector<fs::path> files;
@@ -1809,10 +1741,12 @@ void ApplyExtra() {
             Log("dlc import: " + std::to_string(files.size()) + " quest files into " + U(user) + (keep.empty() ? "" : ", the old ones in " + U(keep)));
         }
         if (copied == 0) throw Fail{"", "nothing staged"};
+        copies.Done();
         DeleteTree(staged);
-    } catch (const Fail& f) {
-        Log("dlc import: " + f.detail);
-    }
+        return {};
+    } catch (const Fail& f) { error = f.detail; }
+    catch (const std::exception& e) { error = std::string("Save: ") + e.what(); }
+    return error + " " + copies.Start();
 }
 
 // ---- the game folder's mods (GameFolderActivity.syncMods)
@@ -2132,7 +2066,7 @@ std::vector<std::pair<std::string, std::string>> pc_files_before_game(const std:
         Log("saves in " + pc_paths().save_folder);
     }
     if (auto n = ApplySaveImport(es); !n.first.empty()) notices.push_back(n);
-    ApplyExtra();
+    if (auto e = ApplyExtra(); !e.empty()) notices.emplace_back("Event quests",e);
     SyncMods(game_folder);
     return notices;
 }
@@ -2346,6 +2280,7 @@ int pc_cli(int argc, char** argv, void (*find_paths)()) {
             hfhome::RunLock lock;  // (one program at a time: not while the window plays or another mode works)
             if (!lock.take(pc_paths().home + "/heavenfall", kCliLockWaitMs))
                 return CliError(hfhome::running_text(Spanish()), hfhome::kExitRunning);
+            if (auto e = Copies(SaveRoot()).Start(); !e.empty()) return CliError(e, 1);
             return import ? CliImportSave(argv[i + 1]) : CliUndoImport();
         }
     }

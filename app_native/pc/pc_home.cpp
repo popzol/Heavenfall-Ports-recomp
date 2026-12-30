@@ -2,6 +2,7 @@
 // the JSON read by Heavenfall's strict reader (heavenfall/c/json.c), the mod made by its applier (heavenfall/jni/hf_core.c,
 // the Android app's), the releases by pc_release.cpp.
 #include "pc_home.h"
+#include "../../heavenfall/save_snapshots.h"
 
 #include <windows.h>
 #include <fcntl.h>
@@ -1677,7 +1678,16 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
             // the library was built from the other region's game: built again. The save follows the new mod, before its
             // record (a start cut between the two finds the change again, and the move then has nothing left to move)
             next = next.without_library();
-            const SaveMoveResult moved = save_move_for_region(p.save_root, p.region_backups, inst.region, region, NowMs());
+            saves::Store copies(saves::PathOf(p.save_root),saves::PathOf(p.backups).parent_path(),saves::PathOf(p.home));
+            SaveMoveResult moved;
+            try {
+                copies.Begin("region");
+                moved = save_move_for_region(p.save_root, p.region_backups, inst.region, region, NowMs());
+                if (moved.what == SaveMove::failed || moved.what == SaveMove::failed_split) throw std::runtime_error(moved.line);
+                copies.Done();
+            } catch (const std::exception& e) {
+                return finish(Result::failed, FailText(Fail::write_failed, 0, es), e.what() + copies.Start());
+            }
             report.log("update: " + moved.line);
             if (moved.what != SaveMove::nothing) {
                 const char* word = moved.what == SaveMove::moved       ? "moved"

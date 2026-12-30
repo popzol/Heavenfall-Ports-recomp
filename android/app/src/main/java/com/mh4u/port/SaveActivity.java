@@ -136,18 +136,21 @@ public class SaveActivity extends Activity {
             // BEGIN heavenfall: an undo (More's Undo the import) keeps the save it replaces as an undo's copy, never
             // offered by Undo again, and marks the import's copy it brought back as given back
             File undo = new File(staged, io.github.popzol.heavenfall.SaveTransfer.UNDO_MARK);
-            String kind = io.github.popzol.heavenfall.SaveTransfer.backupKind(undo.isFile());
+            boolean undoing = !java.nio.file.Files.notExists(undo.toPath());
+            File given = undoing ? new File(AppHome.read(undo)) : null;
+            if (undoing && (!given.isDirectory() || !SaveFolder.backups(c).equals(given.getParentFile())))
+                throw new IOException("Cannot read Undo instruction");
+            String kind = io.github.popzol.heavenfall.SaveTransfer.backupKind(undoing);
+            Snapshots.apply(kind, root, SaveFolder.home(c), ready);
             backup = SaveFolder.describe(root).valid ? SaveFolder.backup(c, root, kind) : null;
             SaveFolder.copySave(from, root);
-            if (undo.isFile()) {
-                File given = new File(AppHome.read(undo));
-                if (given.isDirectory()) writeBytes(new File(given, io.github.popzol.heavenfall.SaveTransfer.RESTORED), new byte[0]);
-            }
+            if (undoing) AppHome.write(new File(given, io.github.popzol.heavenfall.SaveTransfer.RESTORED), "");
+            Snapshots.apply("done",root,SaveFolder.home(c),null);
             // END heavenfall
             record(c, false, "applied in " + root + (backup != null ? ", the old save kept in " + backup : " (there was no save before)"));
-        } catch (IOException e) {
-            error = e.getMessage();
-            record(c, false, "NOT applied, the save stays as it was: " + error);
+        } catch (IOException | RuntimeException e) {
+            error = e + " " + Snapshots.recover(SaveFolder.home(c),root);
+            record(c, false, "Import failed: " + error);
         }
         SaveFolder.deleteTree(from);
         SaveFolder.deleteTree(staged);
@@ -673,7 +676,7 @@ public class SaveActivity extends Activity {
             return;
         }
         File staged = importDir(this);
-        deleteTree(staged);
+        SaveFolder.deleteTree(staged);
         File to = new File(staged, game);
         File data = new File(to, "data");
         data.mkdirs();
@@ -686,7 +689,7 @@ public class SaveActivity extends Activity {
             }
             if (s.ext != null) SaveFolder.copyTree(s.ext, new File(to, "extdata"));
         } catch (IOException e) {
-            deleteTree(staged);
+            SaveFolder.deleteTree(staged);
             record(this, false, "not copied: " + e.getMessage());
             say(es ? "No se pudo copiar esa partida. Cópiala a la memoria del teléfono y vuelve a intentarlo."
                    : "That save could not be copied. Copy it to the phone's storage and try again.", true);
@@ -804,42 +807,55 @@ public class SaveActivity extends Activity {
         ContentResolver cr = getContentResolver();
         Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
         String name = "MH4U save " + new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ROOT).format(new Date());
-        Uri out = DocumentsContract.createDocument(cr, parent, DocumentsContract.Document.MIME_TYPE_DIR, name);
+        File snapshot = new File(Snapshots.apply("export",SaveFolder.active(this),SaveFolder.home(this),null));
+        Uri out = DocumentsContract.createDocument(cr, parent, DocumentsContract.Document.MIME_TYPE_DIR, name + ".partial");
         if (out == null) throw new IOException(es ? "esa carpeta no admite archivos nuevos" : "that folder takes no new files");
-        int copied = 0;
-        for (String t : new String[] {"00126300", "00126100"}) {
-            File save = saveDir(this, t);
-            if (!new File(save, "system").exists()) continue;
-            Uri base = dirs(cr, out, "sdmc", "Nintendo 3DS", ZEROS, ZEROS);
-            Uri title = dirs(cr, base, "title", "00040000", t, "data");
-            copyOut(cr, save, title);  // (data/00000001/, the save's own folder name)
-            File meta = new File(save.getParentFile(), "00000001.metadata");
-            if (meta.exists()) copyOut(cr, meta, title);
-            File ext = extDir(this, t);
-            if (ext.isDirectory()) copyOut(cr, ext, dirs(cr, base, "extdata", "00000000"));
-            copied++;
-        }
-        if (copied == 0) throw new IOException(es ? "todavía no hay una partida" : "there is no save yet");
+        File sd = new File(snapshot, "sdmc");
+        copyOut(cr, sd, out);
+        Uri published = DocumentsContract.renameDocument(cr, out, name);
+        if (published == null) throw new IOException("Provider could not publish the save. Local copy kept.");
+        if (!published.equals(children(cr, parent, name).get(name))) throw new IOException("Changed " + name);
+        Map<String, Uri> top = children(cr, published, null);
+        if (top.size() != 1) throw new IOException("Unexpected export contents");
+        verifyTree(cr, sd, top.get("sdmc"));
         android.util.Log.i("MH4U", "save export: " + name);
         return name;
     }
 
-    /** The folders `names` under `at`, made one inside the other (a folder already there is used). */
-    private static Uri dirs(ContentResolver cr, Uri at, String... names) throws IOException {
-        for (String n : names) at = child(cr, at, n, true);
-        return at;
-    }
-
-    /** The child called `name` of the folder `dir`, made if it isn't there (a folder, or an empty file). */
-    private static Uri child(ContentResolver cr, Uri dir, String name, boolean folder) throws IOException {
+    private static Map<String, Uri> children(ContentResolver cr, Uri dir, String only) throws IOException {
         Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(dir, DocumentsContract.getDocumentId(dir));
+        Map<String, Uri> found = new LinkedHashMap<>();
         try (android.database.Cursor c = cr.query(kids, new String[] {DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
-            while (c != null && c.moveToNext())
-                if (name.equals(c.getString(1))) return DocumentsContract.buildDocumentUriUsingTree(dir, c.getString(0));
+            if (c == null) throw new IOException("Cannot list " + dir);
+            while (c.moveToNext()) {
+                String name = c.getString(1);
+                if (only != null && !only.equals(name)) continue;
+                Uri child = DocumentsContract.buildDocumentUriUsingTree(dir, c.getString(0));
+                if (found.put(name, child) != null) throw new IOException("Duplicate document " + name);
+            }
         }
-        Uri made = DocumentsContract.createDocument(cr, dir, folder ? DocumentsContract.Document.MIME_TYPE_DIR : "application/octet-stream", name);
-        if (made == null) throw new IOException(name);
+        return found;
+    }
+
+    private static void verifyTree(ContentResolver cr, File from, Uri file) throws IOException {
+        if (file == null) throw new IOException("Missing " + from);
+        if (from.isDirectory()) {
+            File[] files = from.listFiles();
+            if (files == null) throw new IOException("Cannot inspect " + from);
+            Map<String, Uri> actual = children(cr, file, null);
+            for (File child : files) if (!child.getName().startsWith(".mh4n-"))
+                verifyTree(cr, child, actual.remove(child.getName()));
+            if (!actual.isEmpty()) throw new IOException("Unexpected documents in " + from);
+        } else try (java.io.InputStream in = cr.openInputStream(file)) {
+            verify(in,from);
+        }
+    }
+
+    private static Uri child(ContentResolver cr, Uri dir, String name, boolean folder) throws IOException {
+        Uri made = DocumentsContract.createDocument(cr, dir, folder ? DocumentsContract.Document.MIME_TYPE_DIR :
+                "application/octet-stream", name);
+        if (made == null || !made.equals(children(cr, dir, name).get(name))) throw new IOException(name);
         return made;
     }
 
@@ -848,44 +864,35 @@ public class SaveActivity extends Activity {
         if (from.isDirectory()) {
             Uri dir = child(cr, to, from.getName(), true);
             File[] list = from.listFiles();
-            if (list != null) for (File f : list) copyOut(cr, f, dir);
+            if (list == null) throw new IOException("can't read " + from);
+            for (File f : list) if (!f.getName().startsWith(".mh4n-")) copyOut(cr, f, dir);
             return;
         }
         Uri file = child(cr, to, from.getName(), false);
-        long copied = 0;
-        try (FileInputStream in = new FileInputStream(from); OutputStream out = cr.openOutputStream(file, "wt")) {
-            if (out == null) throw new IOException(from.getName());
+        android.os.ParcelFileDescriptor fd = cr.openFileDescriptor(file, "wt");
+        if (fd == null) throw new IOException(from.getName());
+        try (FileOutputStream out = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(fd);
+             FileInputStream in = new FileInputStream(from)) {
             byte[] buf = new byte[1 << 16];
-            for (int n; (n = in.read(buf)) > 0; copied += n) out.write(buf, 0, n);
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            out.getFD().sync();
         }
-        if (copied != from.length()) throw new IOException(from.getName());
+    }
+
+    private static void verify(java.io.InputStream stream, File file) throws IOException {
+        if (stream == null) throw new IOException("Cannot check " + file);
+        java.io.DataInputStream actual = new java.io.DataInputStream(stream);
+        try (FileInputStream in = new FileInputStream(file)) {
+            byte[] a = new byte[65536], b = new byte[65536];
+            for (int n; (n = in.read(a)) != -1;) {
+                actual.readFully(b,0,n);
+                for (int i=0; i<n; i++) if (a[i]!=b[i]) throw new IOException("Changed " + file);
+            }
+            if (actual.read()!=-1) throw new IOException("Long copy " + file);
+        }
     }
 
     // ---- files
-    static void copyTree(File from, File to) {
-        if (!from.exists()) return;
-        if (from.isDirectory()) {
-            to.mkdirs();
-            File[] list = from.listFiles();
-            if (list != null) for (File f : list) copyTree(f, new File(to, f.getName()));
-            return;
-        }
-        to.getParentFile().mkdirs();
-        try (FileInputStream in = new FileInputStream(from); FileOutputStream out = new FileOutputStream(to)) {
-            byte[] buf = new byte[1 << 16];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        } catch (IOException e) {
-            android.util.Log.e("MH4U", "copy " + from + ": " + e);
-        }
-    }
-
-    static void deleteTree(File f) {
-        File[] list = f.listFiles();
-        if (list != null) for (File k : list) deleteTree(k);
-        f.delete();
-    }
-
     static void writeBytes(File f, byte[] bytes) {
         f.getParentFile().mkdirs();
         try (FileOutputStream out = new FileOutputStream(f)) {

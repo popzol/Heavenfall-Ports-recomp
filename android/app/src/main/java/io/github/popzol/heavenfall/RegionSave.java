@@ -26,7 +26,7 @@ import java.util.function.LongSupplier;
  * A save is never deleted without its copy, no other title's file is touched and no save file's bytes change (the saves
  * of both regions share a format). Without Android: the folders come in from outside.
  */
-public final class RegionSave {
+public class RegionSave {
     /** The folder inside the backups' folder, and the notice's file name beside the installed record. */
     public static final String BACKUP_DIR = "region";
     public static final String NOTICE_FILE = "region_notice.txt";

@@ -72,12 +72,13 @@ public class ExtraImportActivity extends Activity {
     /**
      * The quest files staged in save_import_extra/<title>/ go into that game's extra data, in the save folder in use:
      * the ones of the same names that were there are copied to save_backups/<date>-dlc first; the other files (the
-     * guild cards, the Palico) are not touched. If anything fails, what is staged stays and the next start tries again.
+     * guild cards, the Palico) are not touched. The instruction is consumed once, even on failure.
      */
     static void applyPending(Context c) {
         File staged = stagedDir(c), ready = new File(staged, "ready");
         if (!ready.exists()) return;
         try {
+            Snapshots.apply("quests",SaveFolder.active(c),SaveFolder.home(c),ready);
             int copied = 0;
             for (String t : SaveFolder.TITLES) {
                 File[] files = new File(staged, t).listFiles(f -> f.isFile() && QUEST.matcher(f.getName()).matches());
@@ -101,9 +102,12 @@ public class ExtraImportActivity extends Activity {
                 Log.i(TAG, "dlc import: " + files.length + " quest files into " + user + (keep != null ? ", the old ones in " + keep : ""));
             }
             if (copied == 0) throw new IOException("nothing staged");
-            SaveActivity.deleteTree(staged);
-        } catch (IOException e) {
-            Log.e(TAG, "dlc import: " + e.getMessage());
+            Snapshots.apply("done",SaveFolder.active(c),SaveFolder.home(c),null);
+            SaveFolder.deleteTree(staged);
+        } catch (IOException | RuntimeException e) {
+            String error = "Quest import: " + e + " " + Snapshots.recover(SaveFolder.home(c),SaveFolder.active(c));
+            Log.e(TAG, error);
+            android.widget.Toast.makeText(c,error,android.widget.Toast.LENGTH_LONG).show();
         }
     }
 
@@ -429,12 +433,12 @@ public class ExtraImportActivity extends Activity {
     /** The quest files (if any) staged for GameActivity, then the restart. */
     private void stageQuestsAndRestart() {
         File staged = stagedDir(this);
-        SaveActivity.deleteTree(staged);
+        SaveFolder.deleteTree(staged);
         File to = new File(staged, playerTitle());
         try {
             for (File q : found.quests) SaveFolder.copyChecked(q, new File(to, q.getName().toLowerCase(Locale.ROOT)));
         } catch (IOException e) {
-            SaveActivity.deleteTree(staged);
+            SaveFolder.deleteTree(staged);
             Log.e(TAG, "dlc import: " + e.getMessage());
             boolean dlcIn = !found.dlc.isEmpty();
             say(es ? "No se pudieron copiar las misiones. Cópialas a la memoria del teléfono y vuelve a intentarlo. "

@@ -40,7 +40,10 @@ flags="$flags -I $here/../.. -I $build/gen"
 libs="-lwinhttp -lbcrypt -lws2_32 -static"
 $CXX $flags "$here/pc_release_test.cpp" "$here/../pc_release.cpp" $objects $libs -o "$build/pc_release_test"
 if [ -f "$here/pc_home_test.cpp" ]; then
-    $CXX $flags "$here/pc_home_test.cpp" "$here/../pc_home.cpp" "$here/../pc_release.cpp" $objects $libs -o "$build/pc_home_test"
+    # The snapshot's nested save paths need the same long-path support as the application.
+    printf '1 24 "MH4U.manifest"\n' > "$build/pc_home.rc"
+    windres -I "$here/.." "$build/pc_home.rc" "$build/pc_home_manifest.o"
+    $CXX $flags "$build/pc_home_manifest.o" "$here/pc_home_test.cpp" "$here/../pc_home.cpp" "$here/../pc_release.cpp" $objects $libs -o "$build/pc_home_test"
 fi
 
 $CXX $flags "$here/pc_builder_tools_test.cpp" $libs -o "$build/pc_builder_tools_test"

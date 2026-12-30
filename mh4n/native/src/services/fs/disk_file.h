@@ -25,13 +25,17 @@
 
 #include "fs_types.h"
 #include "host_files.h"
+#include "mh4n/save_activity.h"
 
 namespace mh4n::fs {
 
 class DiskFile : public FileBackend {
 public:
-    DiskFile(std::shared_ptr<WritableFile> file, u32 mode) : file_(std::move(file)), mode_(mode) {}
-    ~DiskFile() override = default;
+    DiskFile(std::shared_ptr<WritableFile> file, u32 mode) : file_(std::move(file)), mode_(mode) {
+        if (CanWrite()) ++save_activity::writers;
+    }
+    ~DiskFile() override { Retire(); }
+    void Retire() { if (counted_) { counted_ = false; --save_activity::writers; } }
 
     // Mode bits: 0 read, 1 write, 2 create.
     bool CanRead() const { return (mode_ & 1) != 0; }
@@ -50,6 +54,7 @@ public:
 protected:
     std::shared_ptr<WritableFile> file_;
     u32 mode_;
+    bool counted_ = CanWrite();
 };
 
 // An extdata file: it never grows or shrinks.

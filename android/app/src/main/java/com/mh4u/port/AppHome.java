@@ -44,7 +44,7 @@ final class AppHome {
 
     /** The folder: the private one once ensure() moved there, else the external one (the private one with no external storage). */
     static File home(Context c) {
-        // BEGIN heavenfall: Android 9 and 10, the private folder always (privateFromStart)
+        // BEGIN heavenfall: Android 9 and 10, the private folder always
         if (privateOnly()) return c.getFilesDir();
         // END heavenfall
         File moved = chosen(c);
@@ -65,16 +65,24 @@ final class AppHome {
 
     /** At the start, before anything is written (GameFolderActivity, and GameActivity for a test run started with adb). */
     static synchronized void ensure(Context c) {
-        // BEGIN heavenfall
-        if (privateOnly()) {
-            privateFromStart(c);
-            return;
+        File own = c.getFilesDir(), local = new File(own,"user");
+        String notice = new File(own,"save_backups/auto/operation").exists() ? Snapshots.recover(own,local) : "";
+        try { ensureHome(c); }
+        catch (IOException e) { notice += e + " " + Snapshots.recover(own,local); }
+        notice += Snapshots.recover(home(c),SaveFolder.active(c));
+        if (!notice.isEmpty()) {
+            String message = notice;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
+                    android.widget.Toast.makeText(c,message,android.widget.Toast.LENGTH_LONG).show());
         }
-        // END heavenfall
-        if (chosen(c) != null) return;
+    }
+
+    private static void ensureHome(Context c) throws IOException {
+        File chosen = chosen(c);
+        if (chosen != null && (!privateOnly() || chosen.equals(c.getFilesDir()))) return;
         File ext = c.getExternalFilesDir(null);
         if (ext == null) return;  // (no external storage at this moment: the private folder for this run, nothing decided)
-        int err = probe(ext);
+        int err = privateOnly() ? OsConstants.EACCES : probe(ext);
         if (err == 0) {
             repair(ext, 0, new int[] {0});
             return;
@@ -84,57 +92,35 @@ final class AppHome {
             return;
         }
         File own = c.getFilesDir();
-        Log.w(TAG, "home: " + ext + " belongs to another app (" + OsConstants.errnoName(err) + "): the private folder " + own + " is used");
-        // (only what is the app's: its small files at the top and the folders it writes in. A player's folders there - the
-        // game's files, a backup - and big files stay where they are: copying them would take minutes for nothing)
         int[] count = {0};
+        Snapshots.apply("migration",new File(own,"user"),own,null);
         File[] kids = ext.listFiles();
-        if (kids != null)
-            for (File k : kids)
-                if (!skipped(k.getName()) && (k.isDirectory() ? owned(k.getName()) : k.isFile() && k.length() <= TOP_FILE_MAX))
-                    copyTree(k, new File(own, k.getName()), count);
-        writeText(new File(own, MOVED), ext.getAbsolutePath());
-        writeText(new File(own, MARK), own.getAbsolutePath());
+        if (kids == null) throw new IOException("Cannot list " + ext);
+        for (File k : kids) {
+            if (skipped(k.getName())) continue;
+            if (privateOnly() && k.isDirectory() && k.getName().equals("user")) copyUser(k,new File(own,"user"),count);
+            else if (k.isDirectory() ? owned(k.getName()) : k.isFile() && k.length() <= TOP_FILE_MAX)
+                copyTree(k, new File(own,k.getName()),count);
+        }
+        if (!privateOnly()) writeText(new File(own,MOVED),ext.getAbsolutePath());
+        write(new File(own,MARK),own.getAbsolutePath());
+        Snapshots.apply("done",new File(own,"user"),own,null);
         Log.i(TAG, "home: " + count[0] + " file(s) copied from " + ext);
     }
 
-    // BEGIN heavenfall: on Android 9 and 10 any app with the storage permission can write Android/data, so there the
-    // whole home (the mod, the saves, the settings) is the private folder from the start, and home.txt says so to the
-    // game. What the app made in the external folder is copied once, as for a move, but not user/load/mods: code can be
-    // among the mods (the launcher makes its mod again; the Mods page copies the game folder's). No notice: nothing the
-    // player chose moved.
-    static boolean privateOnly() {
-        return android.os.Build.VERSION.SDK_INT < 30;
-    }
-
-    private static void privateFromStart(Context c) {
-        File own = c.getFilesDir();
-        File mark = new File(own, MARK);
-        if (mark.isFile() && own.getAbsolutePath().equals(read(mark))) return;
-        File ext = c.getExternalFilesDir(null);
-        int[] count = {0};
-        File[] kids = ext == null ? null : ext.listFiles();
-        if (kids != null)
-            for (File k : kids) {
-                if (skipped(k.getName())) continue;
-                if (k.isDirectory() && k.getName().equals("user")) copyUser(k, new File(own, "user"), count);
-                else if (k.isDirectory() ? owned(k.getName()) : k.isFile() && k.length() <= TOP_FILE_MAX)
-                    copyTree(k, new File(own, k.getName()), count);
-            }
-        writeText(mark, own.getAbsolutePath());
-        Log.i(TAG, "home: the private folder " + own + " (Android 9 and 10); " + count[0] + " file(s) copied from " + ext);
-    }
+    // Before Android 11 keep the home private and never import executable mods.
+    static boolean privateOnly() { return android.os.Build.VERSION.SDK_INT < 30; }
 
     /** user/ without load/mods. */
-    private static void copyUser(File user, File to, int[] count) {
+    private static void copyUser(File user, File to, int[] count) throws IOException {
         to.mkdirs();
         File[] list = user.listFiles();
-        if (list == null) return;
+        if (list == null) throw new IOException("Cannot list " + user);
         for (File f : list) {
             if (f.isDirectory() && f.getName().equals("load")) {
                 File[] load = f.listFiles();
-                if (load != null)
-                    for (File g : load)
+                if (load == null) throw new IOException("Cannot list " + f);
+                for (File g : load)
                         if (!(g.isDirectory() && g.getName().equals("mods"))) copyTree(g, new File(new File(to, "load"), g.getName()), count);
             } else {
                 copyTree(f, new File(to, f.getName()), count);
@@ -183,7 +169,7 @@ final class AppHome {
     }
 
     /** What another app made in the folder becomes the app's again (see above); a few levels, a few thousand files. */
-    private static void repair(File dir, int depth, int[] seen) {
+    private static void repair(File dir, int depth, int[] seen) throws IOException {
         File[] kids = dir.listFiles();
         if (kids == null || depth > 5) return;
         String stamp = null;
@@ -253,15 +239,16 @@ final class AppHome {
         }
     }
 
-    private static void copyTree(File from, File to, int[] count) {
+    private static void copyTree(File from, File to, int[] count) throws IOException {
         if (from.isDirectory() && from.getName().equals("cache")) return;  // (user/cache: the pipelines, made again)
         if (from.isDirectory()) {
             to.mkdirs();
             File[] list = from.listFiles();
-            if (list != null) for (File f : list) copyTree(f, new File(to, f.getName()), count);
+            if (list == null) throw new IOException("Cannot list " + from);
+            for (File f : list) copyTree(f, new File(to, f.getName()), count);
             return;
         }
-        if (!from.canRead() || to.exists()) return;
+        if (to.exists()) return;
         // (through a temporary file: a copy cut short - the app closed meanwhile - is never taken for a whole one by the
         // next start, which skips what is there)
         File tmp = new File(to.getParentFile(), to.getName() + ".copy.tmp");
@@ -271,7 +258,7 @@ final class AppHome {
             count[0]++;
         } catch (IOException e) {
             tmp.delete();
-            Log.w(TAG, "home: copying " + from + ": " + e.getMessage());
+            throw e;
         }
     }
 

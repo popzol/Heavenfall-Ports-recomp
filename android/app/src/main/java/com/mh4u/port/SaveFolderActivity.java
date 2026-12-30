@@ -466,9 +466,11 @@ public class SaveFolderActivity extends Activity {
                 c.add(new Look.Choice(es ? "Poner ahí la partida de este dispositivo (" + SaveFolder.when(mine.time) + ")"
                                          : "Put this device's save there (" + SaveFolder.when(mine.time) + ")", false, () -> {
                     try {
+                        Snapshots.apply("folder",p.folder,SaveFolder.home(a),null);
                         SaveFolder.copySave(SaveFolder.local(a), p.folder);
+                        Snapshots.apply("done",p.folder,SaveFolder.home(a),null);
                     } catch (IOException e) {
-                        android.util.Log.e("MH4U", "save folder: " + e.getMessage());
+                        android.widget.Toast.makeText(a,e + Snapshots.recover(SaveFolder.home(a),p.folder),android.widget.Toast.LENGTH_LONG).show();
                     }
                     again.run();
                 }));
