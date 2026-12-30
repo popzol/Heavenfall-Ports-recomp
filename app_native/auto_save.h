@@ -26,12 +26,12 @@ struct Worker {
             last = n;
             if ((!early.exchange(false) && quiet < 8) || n == saved || writers) continue;
             quiet = 0;
+            saved = n;  // (a copy that fails waits for the next change in the save)
             try {
                 if (saved_system && std::filesystem::exists(store.Note())) store.Done();
                 saved_system = false;
                 store.Take([&]{return !writers && n == writes;});
-                saved = n;
-            } catch (...) { std::fprintf(stderr,"[save] Automatic backup unavailable or save changed. Will retry.\n"); }
+            } catch (...) { std::fprintf(stderr,"[save] Automatic backup unavailable or save changed. Waiting for the next change.\n"); }
         } while (!stop);
     }
 };

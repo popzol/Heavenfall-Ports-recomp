@@ -151,6 +151,11 @@ final class Look {
      * presses the last one; a touch outside does nothing. Shown at once; the dialog is returned.
      */
     static Dialog notice(Activity a, String title, CharSequence body, Choice... choices) {
+        return notice(a, title, body, (Runnable) null, choices);
+    }
+
+    /** The same, where Back does {@code close} instead of pressing the last choice. */
+    static Dialog notice(Activity a, String title, CharSequence body, Runnable close, Choice... choices) {
         Dialog d = new Dialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         d.setCancelable(false);
@@ -202,9 +207,10 @@ final class Look {
                 return true;
             }
             if (key != KeyEvent.KEYCODE_BACK && key != KeyEvent.KEYCODE_BUTTON_B && key != KeyEvent.KEYCODE_ESCAPE) return false;
-            if (event.getAction() == KeyEvent.ACTION_UP && last != null) {
+            if (event.getAction() == KeyEvent.ACTION_UP && (close != null || last != null)) {
                 d.dismiss();
-                if (last.action != null) last.action.run();
+                Runnable back = close != null ? close : last.action;
+                if (back != null) back.run();
             }
             return true;
         });

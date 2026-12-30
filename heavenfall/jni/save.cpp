@@ -15,7 +15,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_mh4u_port_Snapshots_run(
         return env->NewStringUTF(q.id.empty() ? "" : (q.id+"\n"+q.message+"\n"+q.restore+"\n"+q.keep).c_str());
     }
     if (action == "status" || action == "status-es") return env->NewStringUTF(store.Status(action=="status-es").c_str());
-    if (action == "region" && store.SkipRegion()) return env->NewStringUTF("answered");
+    if (action == "region" && store.Again()) return env->NewStringUTF("again");
+    if (action == "sound") return store.Sound() ? nullptr : env->NewStringUTF("damaged");
     if (action == "export") {
         // The live save's own checked copy: the last one again when nothing changed.
         auto copy = store.Take([]{return true;});
@@ -24,7 +25,6 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_mh4u_port_Snapshots_run(
         return env->NewString(reinterpret_cast<const jchar*>(name.data()),name.size());
     }
     if (action == "restore" || action == "keep") store.Answer(path(extra).filename().string(),action=="restore");
-    else if (action == "seed") store.Seed();
     else if (action == "done") store.Done();
     else if (action == "copy") store.Restore(path(extra));
     else store.Begin(action.string(),path(extra));

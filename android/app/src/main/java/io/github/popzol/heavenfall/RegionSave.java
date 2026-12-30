@@ -27,6 +27,9 @@ import java.util.function.LongSupplier;
  * of both regions share a format). Without Android: the folders come in from outside.
  */
 public class RegionSave {
+    /** A note about an earlier move was just answered: this update stops, the next one moves the save. */
+    public static final class Again extends IOException { }
+
     /** The folder inside the backups' folder, and the notice's file name beside the installed record. */
     public static final String BACKUP_DIR = "region";
     public static final String NOTICE_FILE = "region_notice.txt";

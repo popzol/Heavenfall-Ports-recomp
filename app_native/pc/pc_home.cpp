@@ -891,6 +891,11 @@ std::string backup_make(const std::string& dir, const std::string& save_root, co
 
 // ---- the save when the game's region changes ---------------------------------------------------------------------
 
+int dialog_choice(int pressed, int buttons, bool closable) {
+    if (pressed >= 100 && pressed < 100 + buttons) return pressed - 100;
+    return closable ? buttons - 1 : -1;
+}
+
 bool save_has_hunters(const std::string& save_root, const std::string& region) {
     if (save_root.empty() || !region_known(region)) return false;
     const std::string data = DataDir(save_root, region_save_title(region));
@@ -1685,7 +1690,10 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
             next = next.without_library();
             saves::Store copies(saves::PathOf(p.save_root),saves::PathOf(p.backups).parent_path(),saves::PathOf(p.home));
             SaveMoveResult moved;
-            if (!copies.SkipRegion()) try {
+            if (copies.Again())
+                return finish(Result::failed, es ? "Vuelve a empezar la actualización para terminar de mover tu partida."
+                                                 : "Start the update again to finish moving your save.", "save question answered");
+            try {
                 copies.Begin("region");
                 moved = save_move_for_region(p.save_root, p.region_backups, inst.region, region, NowMs());
                 if (moved.what == SaveMove::failed || moved.what == SaveMove::failed_split) throw std::runtime_error(moved.line);

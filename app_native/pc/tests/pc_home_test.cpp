@@ -20,7 +20,7 @@
 
 #include "test_server.h"
 #include "../pc_home.h"
-#include "../../../heavenfall/save_snapshots.h"
+#include "../../auto_save.h"
 #include "../../../mh4n/native/src/services/fs/extdata_seed.h"  // heavenfall: the extdata service's seed (P8)
 
 namespace fs = std::filesystem;
@@ -1157,6 +1157,9 @@ static void save_choices(const fs::path& work) try {
     CHECK(store.Offer(true).keep=="Jugar tal cual");
     store.Answer(q.id,false);
     CHECK(!fs::file_size(slot) && Slurp(DataOf(root,kUsa)/"user1")==b);
+    CHECK(store.Offer(false).id.empty()); // "Play as it is" holds while the file stays the same.
+    Spit(slot,"short");
+    CHECK(!store.Offer(false).id.empty());
     Spit(slot,a); Spit(sys,"x");
     CHECK(store.Offer(false).message.starts_with("System data"));
     Spit(sys,SampleRecord(512,'A'));
@@ -1168,7 +1171,9 @@ static void save_choices(const fs::path& work) try {
     CloseHandle(held);
     auto after = store.Offer(false);
     CHECK(after.id==q.id && after.restore=="Restore that copy" && after.message.starts_with("Restoring"));
-    auto aside = root/("save-damaged-"+store.Pending().stamp);
+    fs::path aside;
+    for (auto& f : fs::directory_iterator(root))
+        if (f.path().filename().string().starts_with("save-damaged-"+store.Pending().stamp)) aside = f.path();
     CHECK(Slurp(DataOf(aside,kEur)/"user1")==bad && Slurp(DataOf(aside,kUsa)/"user1")==b);
     store.Answer(after.id,true);
     CHECK(Slurp(slot)==a && !fs::exists(DataOf(root,kUsa)/"user1") && !fs::exists(store.Note()));
@@ -1193,8 +1198,8 @@ static void save_choices(const fs::path& work) try {
         CHECK(Slurp(slot)==c && !fs::exists(store.Note()));
         Spit(slot,a);
     }
-    CHECK(store.SkipRegion());
-    CHECK(!saves::Store(work/"other",work/"backups",work).SkipRegion());
+    CHECK(!saves::Store(work/"other",work/"backups",work).Again());
+    CHECK(store.Again() && !store.Again()); // One update stops after a region note is answered.
     store.Begin("import"); Spit(slot,b);
     held = CreateFileW(store.Note().c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
     CHECK(held!=INVALID_HANDLE_VALUE && rejects([&]{ store.Answer(store.Offer(false).id,false); }));
@@ -1209,15 +1214,17 @@ static void save_choices(const fs::path& work) try {
     // A card torn 64 KiB into a full-size write, then a damaged cardbox. Neither can retire A.
     Spit(card,bb.substr(0,65536)+aa.substr(65536));
     auto take = [&]{store.Take([]{return true;});};
-    CHECK(rejects(take));
+    take(); // A damaged file doesn't stop copies of the rest, and it is offered back.
+    CHECK(!store.Sound() && store.Offer(false).message.starts_with("Guild Card data (EUR) is damaged."));
     Spit(card,aa); auto brokenBox = Slurp(box); brokenBox.back() ^= 2; Spit(box,brokenBox);
-    CHECK(rejects(take));
+    take();
     Spit(box,SampleRecord(270336,'A'));
+    CHECK(store.Sound());
     auto reader = saves::Reader(card);
     CHECK(reader!=INVALID_HANDLE_VALUE && DeleteFileW(card.c_str()));
     CloseHandle(reader);
     for (char tag : std::string("DEF")) { Spit(sys,SampleRecord(512,tag)); take(); }
-    CHECK(store.Valid(baseline) && store.List().size()==4); // Newer saves lack card1.
+    CHECK(store.Valid(baseline)); // Newer saves lack card1.
     Spit(baseline/"personal","keep");
     Spit(card,bb);
     take();
@@ -1227,7 +1234,7 @@ static void save_choices(const fs::path& work) try {
     auto source = work/"import";
     Spit(DataOf(source,kEur)/"user1",b); Spit(DataOf(source,kEur)/"system",SampleRecord(512,'B'));
     store.Begin("import"); store.Restore(source); store.Done();
-    CHECK(Slurp(slot)==b && !fs::exists(card) && Slurp(other)=="unrelated" && Slurp(ext/"personal")=="keep");
+    CHECK(Slurp(slot)==b && fs::exists(card) && Slurp(other)=="unrelated" && Slurp(ext/"personal")=="keep");
     // A USA save imported on its own lands in the USA folders and leaves EUR alone.
     auto usa = work/"import-usa";
     CheckedRegion(usa,kUsa,"C",1);
@@ -1236,7 +1243,6 @@ static void save_choices(const fs::path& work) try {
     // A damaged live save is kept aside as it is and does not block bringing in a good one.
     Spit(slot,bad);
     store.Begin("import");
-    CHECK(!fs::exists(store.Note()));
     store.Restore(source); store.Done();
     CHECK(Slurp(slot)==b);
     bool keptAside = false;
@@ -1263,6 +1269,84 @@ static void save_choices(const fs::path& work) try {
 } catch (const std::exception& e) {
     std::printf("Unexpected save exception: %s\n",e.what());
     CHECK(false);
+}
+
+static size_t Asides(const fs::path& root) {
+    size_t n = 0;
+    for (auto& f : fs::directory_iterator(root)) n += f.path().filename().string().starts_with("save-damaged-");
+    return n;
+}
+static void import_and_restore(const fs::path& work) try {
+    auto root = work/"live", ext = ExtOf(root,kEur)/"user", data = DataOf(root,kEur);
+    saves::Store store(root,work/"backups",work);
+    CheckedRegion(root,kEur,"A",1);
+    Spit(ext/"card1",SampleRecord(494592,'A'));
+    Spit(ext/"hfxu1a","ported gear"); Spit(ext/"quest1","event");
+    Spit(data.parent_path()/"00000001.metadata","meta");
+    // A save-only backup leaves the extdata and the save's metadata alone.
+    auto only = work/"only";
+    Spit(DataOf(only,kEur)/"system",SampleRecord(512,'B'));
+    Spit(DataOf(only,kEur)/"user1",SampleRecord(81408,'B'));
+    store.Begin("import"); store.Restore(only); store.Done();
+    CHECK(Slurp(data/"user1")==SampleRecord(81408,'B'));
+    CHECK(Slurp(ext/"card1")==SampleRecord(494592,'A') && Slurp(ext/"hfxu1a")=="ported gear" && Slurp(ext/"quest1")=="event");
+    CHECK(Slurp(data.parent_path()/"00000001.metadata")=="meta");
+    // Moving to a folder without extdata takes this one's along; a source without any adds none.
+    saves::Store moved(work/"moved",work/"backups",work), bare(work/"bare",work/"backups",work);
+    CheckedRegion(moved.root,kEur,"C",1);
+    fs::remove(ExtOf(moved.root,kEur)/"user"/"cardbox");
+    moved.Restore(root);
+    CHECK(Slurp(DataOf(moved.root,kEur)/"user1")==SampleRecord(81408,'B') && Slurp(ExtOf(moved.root,kEur)/"user"/"hfxu1a")=="ported gear");
+    bare.Restore(only);
+    CHECK(!fs::exists(ExtOf(bare.root,kEur)/"user"/"card1") && Slurp(ext/"quest1")=="event");
+    // A restore that fails, is retried as it was, then again after more play.
+    Spit(ext/"card1",SampleRecord(494592,'A'));
+    store.Begin("import");
+    Spit(data/"user1",SampleRecord(81408,'C'));
+    auto id = store.Offer(false).id;
+    HANDLE held = CreateFileW((ext/"card1").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+    CHECK(held!=INVALID_HANDLE_VALUE);
+    auto fails = [&]{ try { store.Answer(id,true); } catch (const std::exception&) { return true; } return false; };
+    CHECK(fails());
+    auto kept = Asides(root);
+    CHECK(fails() && Asides(root)==kept);
+    CloseHandle(held);
+    Spit(data/"user1",SampleRecord(81408,'D'));
+    store.Answer(id,true);
+    CHECK(Asides(root)==kept+1);
+    bool found = false;
+    for (auto& f : fs::directory_iterator(root))
+        found |= f.path().filename().string().starts_with("save-damaged-") && Slurp(DataOf(f.path(),kEur)/"user1")==SampleRecord(81408,'D');
+    CHECK(found);
+    // A save completed in one folder says nothing about another folder's unfinished operation.
+    moved.Begin("folder");
+    store.Done();
+    CHECK(fs::exists(moved.Note()));
+    moved.Done();
+    CHECK(!fs::exists(moved.Note()));
+    // Closing a question answers nothing.
+    CHECK(hfhome::dialog_choice(2,2,false)==-1 && hfhome::dialog_choice(101,2,false)==1 && hfhome::dialog_choice(2,3,true)==2);
+} catch (const std::exception& e) {
+    std::printf("Unexpected save exception: %s\n",e.what());
+    CHECK(false);
+}
+static void copy_that_fails(const fs::path& work) {
+    using namespace std::chrono_literals;
+    saves::Store store(work/"live",work/"backups",work);
+    CheckedRegion(store.root,kEur,"A",1);
+    Spit(store.Group(),"in the way");  // the copies' folder can't be made
+    mh4n::save_activity::writes = 1;
+    auto worker = std::make_shared<saves::Worker>();
+    std::thread run([&]{ worker->Run(store); });
+    std::this_thread::sleep_for(3500ms);
+    fs::remove(store.Group());
+    std::this_thread::sleep_for(3500ms);
+    CHECK(store.List().empty());  // no retry while the save stays as it is
+    ++mh4n::save_activity::writes;
+    std::this_thread::sleep_for(3500ms);
+    CHECK(store.List().size()==1);
+    worker->Request(true);
+    run.join();
 }
 
 static void region_change(const fs::path& work, const fs::path& fixtures) {
@@ -1315,6 +1399,17 @@ static void region_change(const fs::path& work, const fs::path& fixtures) {
     CHECK(take_region_notice(p, false).empty() && !fs::exists(p.region_notice_file()));  // (once)
     o = update(rq, c, nullptr);
     CHECK(o.result == Result::up_to_date && !fs::exists(p.region_notice_file()));
+
+    // a note about an earlier move, answered: this update stops and records nothing; the next one moves the save
+    {
+        saves::Store note(saves::PathOf(p.save_root),saves::PathOf(p.backups).parent_path(),saves::PathOf(p.home));
+        note.Begin("region");
+        note.Answer(note.Offer(false).id,false);
+        rq.region = kUsa;
+        o = update(rq, c, nullptr);
+        CHECK(o.result == Result::failed && read_installed(p, &inst) && inst.region == kEur);
+        CHECK(Slurp(DataOf(saves, kEur) / "user1") == SampleRecord(81408, 'A'));
+    }
 
     // back to the American game: the American places are empty, so it moves back
     rq.region = kUsa;
@@ -1392,6 +1487,8 @@ int main(int argc, char** argv) {
     small_things(work);
     updates(work, fixtures);
     save_choices(work/"choices");
+    import_and_restore(work/"import_restore");
+    copy_that_fails(work/"copy_fails");
     region_change(work, fixtures);
     std::printf("pc_home_test: %d failed\n", failures);
     return failures;

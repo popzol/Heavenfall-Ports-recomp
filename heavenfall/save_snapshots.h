@@ -127,19 +127,27 @@ inline Files Inventory(const Path& root, bool moving = false) {
     }
     return files;
 }
-inline Text Tree(const Path& root, const Path& to = {}, Files* coverage = nullptr) {
+// The length of a file the game checksums, 0 for the others.
+inline size_t Bytes(const Text& name) {
+    if (name=="system") return 512;
+    if (name=="cardbox") return 270336;
+    if (name=="card1" || name=="card2" || name=="card3") return 494592;
+    return name.starts_with("user") ? 81408 : 0;
+}
+// `good` lists what the game would accept, `bad` what it would refuse. Both are copied all the same.
+inline Text Tree(const Path& root, const Path& to = {}, Files* good = nullptr, Files* bad = nullptr) {
     uint64_t tag = 0;
     for (auto& n : Inventory(root)) {
         auto bytes = Read(root/n);
         auto name = Utf(n.filename());
-        if (coverage && !(name.starts_with("user") && bytes.empty())) {
-            if (name.starts_with("user")) {
+        bool hunter = name.starts_with("user");
+        if (good && !(hunter && bytes.empty())) try {
+            if (hunter) {
                 Require(fs::exists(root/n.parent_path()/"system"));
-                coverage->insert(n/std::to_string(Check(bytes,81408)));
-            } else if (name=="system") Check(bytes,512);
-            else if (name.starts_with("card")) Check(bytes,name=="cardbox" ? 270336 : 494592);
-            coverage->insert(n);
-        }
+                good->insert(n/std::to_string(Check(bytes,81408)));
+            } else if (Bytes(name)) Check(bytes,Bytes(name));
+            good->insert(n);
+        } catch (...) { if (bad) bad->insert(n); }
         tag = Hash(bytes,Hash(std::to_string(bytes.size()),Hash(Utf(n),tag)));
         if (!to.empty()) { fs::create_directories((to/n).parent_path()); Write(to/n,bytes); }
     }
@@ -154,15 +162,22 @@ struct Store {
     Path root, backups, home;
     Store(Path r, Path b, Path h) : root(r.lexically_normal()), backups(std::move(b)), home(std::move(h)) {}
     inline static Path answeredRegion;
-    bool SkipRegion() const { return answeredRegion==root; }
+    // True once after a region note was answered: that update stops, and the next one moves the save.
+    bool Again() const {
+        if (answeredRegion!=root) return false;
+        answeredRegion.clear();
+        return true;
+    }
     Path Note() const { return backups/"auto/operation"; }
     Path Group() const { return Note().parent_path()/std::to_string(Hash(Utf(root))); }
     Text Seal(const Path& p, const Text& tag) const { return "HF1.4 "+Utf(root)+"\n"+Utf(p.filename())+"\n"+tag; }
-    bool Valid(const Path& p, Files* coverage = nullptr) const try {
-        Files files;
-        if (fs::is_symlink(p) || Read(p/".complete") != Seal(p,Tree(p,{},&files))) return false;
-        if (coverage) *coverage = std::move(files);
-        return true;
+    bool Valid(const Path& p, Files* good = nullptr) const try {
+        return !fs::is_symlink(p) && Read(p/".complete") == Seal(p,Tree(p,{},good));
+    } catch (...) { return false; }
+    bool Sound() const try {
+        Files good, bad;
+        Tree(root,{},&good,&bad);
+        return bad.empty();
     } catch (...) { return false; }
     std::set<Path,std::greater<>> List() const {
         std::set<Path,std::greater<>> found;
@@ -170,28 +185,37 @@ struct Store {
             if (!d.is_symlink() && d.is_directory() && fs::is_regular_file(d.path()/".complete")) found.insert(d.path());
         return found;
     }
+    // The newest copy, or the newest one where `required` is still good.
     Path Latest(const Path& required = {}) const {
-        for (auto& d : List()) if ((required.empty() || (fs::exists(d/required) && fs::file_size(d/required))) && Valid(d)) return d;
+        for (auto& d : List()) {
+            Files good;
+            if (Valid(d,required.empty() ? nullptr : &good) && (required.empty() || good.contains(required))) return d;
+        }
         return {};
+    }
+    // "Play as it is" holds for that file as it is now.
+    Path Accepted() const { return Note().parent_path()/"accepted"; }
+    Text Mark(const Path& n) const {
+        auto bytes = Read(root/n);
+        return Utf(root/n)+"\t"+std::to_string(bytes.size())+"\t"+std::to_string(Hash(bytes))+"\n";
     }
     // A missing slot is normal. An empty file is ambiguous until a checked copy shows it was occupied.
     Path Damaged() const {
-        for (int i : {2,3}) for (auto name : {"user1","user2","user3","system"}) {
-            auto n = Parts()[i]/"00000001"/name;
-            if (fs::is_regular_file(root/n)) try {
-                if (fs::file_size(root/n)>0x14000) throw std::invalid_argument("Wrong save length");
-                Check(Read(root/n), n.filename()=="system" ? 512 : 81408);
-            } catch (const std::invalid_argument&) { if (!Latest(n).empty()) return n; }
+        for (bool cards : {false,true}) for (auto& n : Inventory(root)) {
+            auto name = Utf(n.filename());
+            if (!Bytes(name) || name.starts_with("card")!=cards) continue;
+            try { Check(Read(root/n),Bytes(name)); }
+            catch (const std::invalid_argument&) {
+                if (!Latest(n).empty() && (!fs::exists(Accepted()) || Read(Accepted()).find(Mark(n))==Text::npos)) return n;
+            }
         }
         return {};
     }
     Path Take(const auto& unchanged) const {
-        Files coverage;
-        auto tag = Tree(root,{},&coverage);
+        auto tag = Tree(root);
         {
             auto last = Latest();
             if (!last.empty() && Read(last/".complete")==Seal(last,tag)) { Require(unchanged()); return last; }
-            Require(Damaged().empty());
         }
         auto stamp = Stamp(); auto tmp = Group()/("."+stamp), dest = Group()/stamp;
         SafeDir(Group(),backups);
@@ -255,57 +279,62 @@ struct Store {
         Path tmp = copy/("."+Stamp());
         Write(tmp,note); Move(tmp,Note());
     }
+    // The live save as it is, in a folder of its own inside the save folder, unless one already holds all of it.
+    void KeepAside(const Text& name) const {
+        auto live = Inventory(root);
+        auto now = Tree(root);
+        for (auto& e : fs::directory_iterator(root)) {
+            if (!Utf(e.path().filename()).starts_with("save-damaged-") || e.is_symlink() || !e.is_directory()) continue;
+            if (std::all_of(live.begin(),live.end(),[&](auto& n){
+                return fs::exists(e.path()/n) && Read(e.path()/n)==Read(root/n); })) return;
+        }
+        auto stage = root/(".save-"+Stamp());
+        Require(fs::create_directory(stage));
+        Require(Tree(root,stage)==now && Tree(stage)==now);
+        Move(stage,root/("save-damaged-"+name));
+    }
     void Begin(Text kind, const Path& instruction = {}) const {
         Require(!fs::exists(Note()));
         if (!instruction.empty()) { Require(fs::remove(instruction)); Sync(instruction.parent_path()); }
         if (kind=="region") Inventory(root,true);
         fs::create_directories(root);
-        Path copy;
-        try { copy = Take([]{return true;}); }
-        catch (...) {
-            // A save that can't be verified must not block bringing in a good one: keep it as it is, with no note.
-            auto aside = root/("save-damaged-"+Stamp());
-            Require(fs::create_directory(aside));
-            auto old = Tree(root,aside);
-            Require(old==Tree(aside));
-            return;
-        }
-        Record(kind,copy);
+        if (!Sound()) KeepAside(Stamp());  // (copies get pruned; what the player replaces stays)
+        Record(kind,Take([]{return true;}));
     }
     void Clear() const {
         if (!Pending().id.empty()) { Require(fs::remove(Note())); Sync(Note().parent_path()); }
     }
+    // Only for the folder the note names: a save somewhere else says nothing about it.
     void Done() const {
-        if (!fs::exists(Note())) return;
-        Files verified;
-        Tree(root,{},&verified);
-        Clear();
+        if (Pending().path==Utf(root)) Clear();
     }
     void Restore(const Path& copy, const Text& asideId = {}) const {
         bool importing = asideId.empty();
         Require(importing || Valid(copy));
         SafeDir(root,root);
-        auto aside = root/("save-damaged-"+asideId), stage = root/(".save-"+Stamp());
+        auto stage = root/(".save-"+Stamp());
         Require(fs::create_directories(stage));
         struct Cleanup {
             Path p;
             ~Cleanup() { std::error_code ec; fs::remove_all(p,ec); }
         } cleanup{stage};
-        Files checked;
-        auto tag = Tree(copy,stage,&checked);
+        auto tag = Tree(copy,stage);
         Require(tag==Tree(stage) && (importing || Read(copy/".complete")==Seal(copy,tag)));
-        if (!importing && !fs::exists(aside)) {
-            Require(fs::create_directory(stage/"old"));
-            auto old = Tree(root,stage/"old");
-            Require(old==Tree(stage/"old"));
-            Move(stage/"old",aside);
-        }
+        if (!importing) KeepAside(asideId+"-"+Stamp());
         auto next = Inventory(stage), live = Inventory(root);
         auto parts = Parts();
+        auto part = [&](const Path& n) {
+            int i = 0;
+            while (i<3 && !n.generic_string().starts_with(parts[i].generic_string()+"/")) ++i;
+            return i;
+        };
+        // An import replaces a title's save when the source has its system file, and a part of the
+        // extdata only when the source has files in that same part.
         auto replacing = [&](const Path& n) {
-            auto name = n.generic_string();
-            auto title = parts[name.starts_with(parts[1].generic_string()) || name.starts_with(parts[3].generic_string()) ? 3 : 2];
-            return !importing || next.contains(title/"00000001/system");
+            if (!importing) return true;
+            int i = part(n);
+            if (i<2) return std::any_of(next.begin(),next.end(),[&](auto& m){ return part(m)==i; });
+            return next.contains(parts[i]/"00000001/system") && (n.filename()!="00000001.metadata" || next.contains(n));
         };
         for (auto& n : next) SafeDir((root/n).parent_path(),root);
         for (auto& n : live) if (replacing(n)) Require(fs::remove(root/n));
@@ -330,10 +359,14 @@ struct Store {
             if (bad.empty()) return {};
             id = Utf(Latest(bad).filename());
             auto file = Utf(bad.filename());
-            Text name = file=="system" ? (es ? "Los datos del sistema" : "System data") :
-                (es ? "El archivo del cazador " : "Hunter slot ") + file.substr(4);
-            what = name + (Utf(bad).find("00126100")!=Text::npos ? " (EUR)" : " (USA)") +
-                (es ? (file=="system" ? " están dañados." : " está dañado.") : " is damaged.");
+            auto where = Utf(bad.generic_u8string().c_str());
+            Text region = where.find("00126100")!=Text::npos || where.find("00001261/")!=Text::npos ? " (EUR)" : " (USA)";
+            if (file.starts_with("user"))
+                what = (es ? "El archivo del cazador " : "Hunter slot ") + file.substr(4) + region + (es ? " está dañado." : " is damaged.");
+            else
+                what = (file=="system" ? (es ? "Los datos del sistema" : "System data") :
+                    (es ? "Los datos de las tarjetas de gremio" : "Guild Card data")) + region +
+                    (es ? " están dañados." : " is damaged.");
         }
         auto time = id.substr(11,8);
         std::replace(time.begin(),time.end(),'-',':');
@@ -350,7 +383,7 @@ struct Store {
         for (auto& n : checked) if (Utf(n.filename()).starts_with("user"))
             names += Text(names.empty() ? " " : ", ")+Utf(n.filename()).substr(4)+
                 (Utf(n).find("00126100")!=Text::npos ? " (EUR)" : " (USA)");
-        auto result = names.empty() ? Text(es ? "No hay cazadores." : "No hunters found.") :
+        auto result = names.empty() ? Text(es ? "No hay cazadores verificados." : "No verified hunters.") :
             (es ? "Cazadores verificados:" : "Verified hunters:")+names+".";
         try {
             auto op = Pending();
@@ -363,8 +396,14 @@ struct Store {
     } catch (...) { return es ? "No se pudo verificar la partida actual." : "The current save could not be verified."; }
     void Answer(const Text& selected, bool restore) const {
         Require(!selected.empty() && Offer(false).id==selected);
-        if (Pending().kind=="region") answeredRegion = root;
-        if (!restore) { Clear(); return; }
+        auto asked = Pending();
+        if (asked.kind=="region") answeredRegion = root;
+        if (!restore) {
+            if (asked.id.empty() || asked.kind=="restore") if (auto bad = Damaged(); !bad.empty())
+                Write(Accepted(),(fs::exists(Accepted()) ? Read(Accepted()) : Text())+Mark(bad));
+            Clear();
+            return;
+        }
         if (!fs::exists(Note())) Record("restore",Group()/selected);
         auto op = Pending();
         Store dest{PathOf(op.path),backups,home};

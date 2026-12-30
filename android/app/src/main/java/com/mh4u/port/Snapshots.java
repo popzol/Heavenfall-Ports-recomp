@@ -34,10 +34,8 @@ public final class Snapshots {
                 asking = null;
                 if (!a.isDestroyed()) { answered = true; next.run(); }
             };
-            if (prompt.length != 4) {
-                try { apply("seed",root,home,null); } catch (IOException e) { android.util.Log.w("MH4U",e.toString()); }
-                a.runOnUiThread(finish);
-            } else a.runOnUiThread(() -> {
+            if (prompt.length != 4) a.runOnUiThread(finish);  // (the game makes its own copy before it opens the save)
+            else a.runOnUiThread(() -> {
                 if (asking != a || a.isDestroyed()) return;
                 Look.Choice[] choices = new Look.Choice[2];
                 for (int i=0; i<2; ++i) {
@@ -55,7 +53,8 @@ public final class Snapshots {
                         a.runOnUiThread(finish);
                     }).start());
                 }
-                Look.notice(a,es ? "PARTIDA" : "SAVE DATA",prompt[1],choices);
+                // Back is no answer: nothing changes, the app closes and the next start asks again.
+                Look.notice(a,es ? "PARTIDA" : "SAVE DATA",prompt[1],() -> { asking = null; a.finishAffinity(); },choices);
             });
         }).start();
     }

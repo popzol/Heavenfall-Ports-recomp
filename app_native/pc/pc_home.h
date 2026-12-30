@@ -259,6 +259,8 @@ struct SaveMoveResult {
     std::string backup;  // the copy's folder ("" none made)
     std::string line;    // one line for the log
 };
+// The button of a task dialog (ids from 100), else Esc and the X: the last button, or none (-1) where closing is no answer.
+int dialog_choice(int pressed, int buttons, bool closable);
 bool save_has_hunters(const std::string& save_root, const std::string& region);
 SaveMoveResult save_move_for_region(const std::string& save_root, const std::string& region_backups, const std::string& from,
                                     const std::string& to, int64_t time_ms);

@@ -38,6 +38,7 @@ public enum UpdateFailure {
     SELF_FAILED("hf_fail_self_failed", "hf_advice_resume"),
     /** The copy of the save an update keeps before it writes anything could not be made: the update did not start ({@link UpdateBackups}). */
     BACKUP_FAILED("hf_fail_backup_failed", "hf_advice_backup_failed"),
+    START_AGAIN("hf_fail_start_again", "hf_advice_start_again"),
     // applying the mod and building the library
     APPLY_FAILED("hf_fail_apply_failed", "hf_advice_resume"),
     BUILD_SPACE("hf_fail_build_space", "hf_advice_space"),

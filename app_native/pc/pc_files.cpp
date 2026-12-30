@@ -247,6 +247,7 @@ struct AskArg {
     std::string title, text;
     std::vector<std::string> buttons;
     int answer = -1;
+    bool closable = true;
 };
 // Windows' task dialog (comctl32 6, MH4U.manifest): the question as Windows' own, its text wrapped and its buttons as wide
 // as their words at any display scaling (SDL's box cut long ones short at 150 %); false when it can't be shown
@@ -273,8 +274,7 @@ bool TaskDialogAsk(AskArg* a) {
     c.nDefaultButton = 100;
     int pressed = 0;
     if (FAILED(fn(&c, &pressed, nullptr, nullptr))) return false;
-    a->answer = pressed >= 100 && pressed < 100 + static_cast<int>(buttons.size()) ? pressed - 100
-                                                                                  : static_cast<int>(buttons.size()) - 1;  // (Esc)
+    a->answer = hfhome::dialog_choice(pressed, static_cast<int>(buttons.size()), a->closable);
     return true;
 }
 void SDLCALL AskOnMain(void* ud) {
@@ -286,7 +286,7 @@ void SDLCALL AskOnMain(void* ud) {
         d.buttonID = static_cast<int>(i);
         d.text = a->buttons[i].c_str();
         if (i == 0) d.flags |= SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
-        if (i + 1 == a->buttons.size()) d.flags |= SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
+        if (a->closable && i + 1 == a->buttons.size()) d.flags |= SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
         b.push_back(d);
     }
     SDL_MessageBoxData m{};
@@ -301,7 +301,7 @@ void SDLCALL AskOnMain(void* ud) {
 // A question with buttons (the first one the default, the last one Esc's), on the main thread; the button chosen, -1 none.
 // MH4U_TEST_ANSWER=<n> (a test) answers every question with button n, unasked; <n>;<m>;... one answer for each question
 // in turn (the last one for every question after it)
-int Ask(const std::string& title, const std::string& text, const std::vector<std::string>& buttons) {
+int Ask(const std::string& title, const std::string& text, const std::vector<std::string>& buttons, bool closable = true) {
     Log("asked: " + title + ": " + OneLine(text));
     if (std::string forced = TestEnv("MH4U_TEST_ANSWER"); !forced.empty()) {
         if (const size_t cut = forced.find(';'); cut != std::string::npos) {
@@ -312,7 +312,7 @@ int Ask(const std::string& title, const std::string& text, const std::vector<std
         Log("answered by MH4U_TEST_ANSWER: " + std::to_string(n));
         return n < static_cast<int>(buttons.size()) ? n : static_cast<int>(buttons.size()) - 1;
     }
-    AskArg a{title, text, buttons};
+    AskArg a{title, text, buttons, -1, closable};
     if (SDL_IsMainThread()) AskOnMain(&a);
     else SDL_RunOnMainThread(AskOnMain, &a, true);
     Log("answer: " + std::to_string(a.answer));
@@ -1153,20 +1153,24 @@ void ExportSave(const std::string& picked) {
     const bool es = Spanish();
     const fs::path out = P(picked) / ("MH4U save " + Stamp());
     try {
-        if (!DescribeSave(SaveRoot()).valid) throw std::runtime_error("No save yet");
+        bool any = false;  // (a damaged file is exported too)
+        for (const char* t : TITLES) any |= IsFile(DataDir(SaveRoot(), t) / "system");
+        if (!any) throw std::runtime_error("No save yet");
         auto stage = out; stage += ".partial";
         saves::Require(fs::create_directory(stage));
         auto tag = saves::Tree(SaveRoot(),stage);
-        saves::Files checked;
-        saves::Require(saves::Tree(stage,{},&checked) == tag);
+        saves::Require(saves::Tree(stage) == tag);
         saves::Move(stage,out);
     } catch (const std::exception& e) {
         Ask(es ? "EXPORTAR PARTIDA" : "EXPORT SAVE", std::string(es ? "No se pudo copiar: " : "Could not copy it: ") + e.what(), {es ? "Entendido" : "OK"});
         return;
     }
     Log("save export: " + U(out));
-    Notice("Done: folder \"" + Name(out) + "\". Copy its sdmc folder over Azahar's or Citra's.",
-           "Listo: carpeta \"" + Name(out) + "\". Copia su carpeta sdmc sobre la de Azahar o Citra.", 12);
+    const bool sound = Copies(SaveRoot()).Sound();
+    Notice("Done: folder \"" + Name(out) + "\". Copy its sdmc folder over Azahar's or Citra's." +
+               (sound ? "" : " This copy holds a damaged file."),
+           "Listo: carpeta \"" + Name(out) + "\". Copia su carpeta sdmc sobre la de Azahar o Citra." +
+               (sound ? "" : " Esta copia contiene un archivo dañado."), 12);
     Explore(out, false);
 }
 
@@ -2057,19 +2061,21 @@ void ImportProfile(const std::string& picked) {
 }
 }  // namespace
 
-void pc_save_choice(bool es) {
+bool pc_save_choice(bool es) {
     auto store = Copies(SaveRoot());
     auto q = store.Offer(es);
-    if (q.id.empty()) return;
+    if (q.id.empty()) return true;
     const char* title = es ? "PARTIDA" : "SAVE DATA";
     try {
-        int answer = Ask(title,q.message,{q.restore,q.keep});
-        if (answer >= 0) store.Answer(q.id, answer == 0);
+        int answer = Ask(title,q.message,{q.restore,q.keep},false);
+        if (answer < 0) return false;  // (closed: nothing changes, the game doesn't start, the next start asks again)
+        store.Answer(q.id, answer == 0);
     } catch (const std::exception&) {
         Ask(title,(es ? "No se pudo completar el cambio. " : "The change could not be completed. ") +
             store.Status(es), {es ? "Continuar" : "Continue"});
     }
     pc_paths_reload_saves();
+    return true;
 }
 
 std::vector<std::pair<std::string, std::string>> pc_files_before_game(const std::string& game_folder) {

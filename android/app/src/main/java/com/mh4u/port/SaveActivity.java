@@ -781,18 +781,21 @@ public class SaveActivity extends Activity {
         say(es ? "Copiando..." : "Copying...", false);
         new Thread(() -> {
             String folder = null, error = null;
+            boolean damaged = false;
             try {
                 folder = doExport(tree);
+                damaged = Snapshots.apply("sound",SaveFolder.active(this),SaveFolder.home(this),null) != null;
             } catch (IOException | RuntimeException e) {
                 android.util.Log.e("MH4U", "save export: " + e);
                 error = e.getMessage();
             }
             final String done = folder, why = error;
+            final String warning = !damaged ? "" : es ? " Esta copia contiene un archivo dañado." : " This copy holds a damaged file.";
             runOnUiThread(() -> {
                 exportButton.setEnabled(true);
                 if (done != null)
-                    say(es ? "Listo: carpeta \"" + done + "\". Copia su carpeta sdmc sobre la de Azahar o Citra."
-                           : "Done: folder \"" + done + "\". Copy its sdmc folder over Azahar's or Citra's.", false);
+                    say(es ? "Listo: carpeta \"" + done + "\". Copia su carpeta sdmc sobre la de Azahar o Citra." + warning
+                           : "Done: folder \"" + done + "\". Copy its sdmc folder over Azahar's or Citra's." + warning, !warning.isEmpty());
                 else
                     say((es ? "No se pudo copiar: " : "Could not copy it: ") + why, true);
             });

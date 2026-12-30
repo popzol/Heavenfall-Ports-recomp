@@ -1378,7 +1378,10 @@ int main(int argc, char* argv[]) {
     }
     // END heavenfall
     OpenLog();
-    pc_save_choice(settings_spanish());
+    if (!pc_save_choice(settings_spanish())) {
+        SDL_Quit();
+        return 0;
+    }
     std::fprintf(stderr, "[Info] App: MH4U Heavenfall PC %s\n", MH4U_APP_VERSION);
     diag_log_env();
     Logf("home %s, saves in %s", g_paths.home.c_str(), g_paths.save_folder.c_str());
