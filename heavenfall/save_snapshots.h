@@ -120,7 +120,7 @@ inline Files Inventory(const Path& root, bool moving = false) {
                 Require(!it->is_symlink() && it->is_regular_file());
                 files.insert(it->path().lexically_relative(root));
             } else {
-                Require(!moving || (i>=2 && !rel.starts_with("00000001/")));
+                Require(!moving || (i<2 ? rel=="hf_seed" : !rel.starts_with("00000001/")));  // (hf_seed: the program's own)
                 it.disable_recursion_pending();
             }
         }
@@ -193,11 +193,11 @@ struct Store {
         }
         return {};
     }
-    // "Play as it is" holds for that file as it is now.
+    // "Play as it is" holds for that file as it is now, until a newer good copy of it exists.
     Path Accepted() const { return Note().parent_path()/"accepted"; }
     Text Mark(const Path& n) const {
         auto bytes = Read(root/n);
-        return Utf(root/n)+"\t"+std::to_string(bytes.size())+"\t"+std::to_string(Hash(bytes))+"\n";
+        return Utf(root/n)+"\t"+std::to_string(bytes.size())+"\t"+std::to_string(Hash(bytes))+"\t"+Utf(Latest(n).filename())+"\n";
     }
     // A missing slot is normal. An empty file is ambiguous until a checked copy shows it was occupied.
     Path Damaged() const {
@@ -389,8 +389,8 @@ struct Store {
             auto op = Pending();
             if (op.path==Utf(root) && Valid(Group()/op.id))
                 result += Read(Group()/op.id/".complete")==Seal(op.id,tag) ?
-                    (es ? " Coincide con la copia anterior." : "This matches the earlier copy.") :
-                    (es ? " Es distinta de la copia anterior." : "This differs from the earlier copy.");
+                    (es ? " Coincide con la copia anterior." : " This matches the earlier copy.") :
+                    (es ? " Es distinta de la copia anterior." : " This differs from the earlier copy.");
         } catch (...) {}
         return result;
     } catch (...) { return es ? "No se pudo verificar la partida actual." : "The current save could not be verified."; }

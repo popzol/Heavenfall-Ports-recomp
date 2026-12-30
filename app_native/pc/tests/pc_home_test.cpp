@@ -1123,6 +1123,32 @@ static void CheckedRegion(const fs::path& root, const std::string& region, const
         Spit(DataOf(root, region) / ("user" + std::to_string(u)), SampleRecord(81408, tag.front()));
 }
 
+// The answer "Play as it is" ends with the next good copy of that file, and the program's own hf_seed folder, left by a
+// game closed before it made its extdata, does not stop a region move (any other unknown file there does).
+static void save_answers_end(const fs::path& work) try {
+    auto root = work/"again", slot = DataOf(root,kEur)/"user1";
+    saves::Store store(root,work/"again_backups",work);
+    CheckedRegion(root,kEur,"A",1);
+    store.Seed();
+    Spit(slot,"");
+    store.Answer(store.Offer(false).id,false);
+    CHECK(store.Offer(false).id.empty());
+    Spit(slot,SampleRecord(81408,'B'));
+    store.Seed();
+    CHECK(store.List().size()==2);
+    Spit(slot,"");
+    CHECK(!store.Offer(false).id.empty());
+    Spit(slot,SampleRecord(81408,'B'));
+    Spit(ExtOf(root,kEur)/"hf_seed"/"hfoption","own");
+    store.Begin("region");
+    CHECK(store.Status(false)=="Verified hunters: 1 (EUR). This matches the earlier copy.");
+    store.Clear();
+    Spit(ExtOf(root,kEur)/"mine"/"notes","keep");
+    bool refused = false;
+    try { store.Begin("region"); } catch (const std::exception&) { refused = true; }
+    CHECK(refused && !fs::exists(store.Note()));
+} catch (const std::exception& e) { std::printf("save answers: %s\n",e.what()); CHECK(false); }
+
 static void save_choices(const fs::path& work) try {
     auto root = work/"local", data = DataOf(root,kEur), slot = data/"user1", sys = data/"system";
     auto ext = ExtOf(root,kEur)/"user", box = ext/"cardbox", card = ext/"card1";
@@ -1487,6 +1513,7 @@ int main(int argc, char** argv) {
     small_things(work);
     updates(work, fixtures);
     save_choices(work/"choices");
+    save_answers_end(work/"choices");
     import_and_restore(work/"import_restore");
     copy_that_fails(work/"copy_fails");
     region_change(work, fixtures);
