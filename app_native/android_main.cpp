@@ -51,6 +51,7 @@
 #include "app_palette.h"
 #include "app_live.h"
 #include "app_settings.h"
+#include "auto_save.h"
 #include "app_version.h"
 #include "colour_filter.h"
 #include "cache_clear.h"
@@ -71,7 +72,6 @@
 #include "present_pacing.h"
 #include "perfstats.h"
 #include "settings_panel.h"
-#include "save_error.h"
 #include "quick_items.h"
 #include "second_screen.h"
 #include "android_screen.h"
@@ -360,7 +360,6 @@ std::atomic<int> g_game_status{0};
 // The display GPU is made in the `devices` phase; this step, after it, hands it the window's sink and
 // keeps the runtime for the input.
 void AttachWindow(mh4n::Runtime& rt) {
-    mh4n::save_error_notice = ShowSaveError;
     if (auto* display = mh4n::present::FindDisplay(rt.Interfaces().gpu)) {
         display->AddScreenSink(&g_sink);
     } else {
@@ -744,6 +743,7 @@ int main(int argc, char* argv[]) {
     if (!own_user && FileExists(ext + "/save_folder.txt")) {
         Logf("a test run's user folder (%s): the player's save folder is not used", user.c_str());
     }
+    saves::AutoSave automatic(save_folder.empty() ? user : save_folder, ext + "/save_backups");
     SaveFolderMark mark;
     if (!save_folder.empty()) {
         auto device = ReadKeyValues(ext + "/device.txt");
@@ -1425,6 +1425,7 @@ int main(int argc, char* argv[]) {
                 quitting = true;
                 break;
             case SDL_EVENT_DID_ENTER_BACKGROUND:
+                automatic.worker->Request();
                 // the game stops where it is while the app is away (its clock stands still: no time is made up), unless
                 // the player wants it to go on ([Interface] PauseInBackground off: a hunt with others online)
                 if (auto* rt = g_runtime.load(); rt != nullptr && app_setting_bool("Interface", "PauseInBackground", true)) {
@@ -1915,6 +1916,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (auto* rt = g_runtime.load()) {
+        automatic.worker->Request();
         rt->RequestExit(0, "the app is closing");
     }
     // the screens' pictures go before the game does (the renderer's buffers are its own)

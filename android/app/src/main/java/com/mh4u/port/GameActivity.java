@@ -82,22 +82,9 @@ public class GameActivity extends SDLActivity {
         getExternalFilesDir(null);  // (makes the folder, so the native side and adb can find it)
         if (!entered) AppHome.ensure(this);  // (a test run started with adb: the app's folder checked, as the entry does)
         if (!optionsOnly()) {  // BEGIN heavenfall: Home's Options starts no game, so nothing is moved under a save
-            try {
-                SaveFolder.prepareStart(this);
-                String error = SaveFolder.applyPending(this);
-                if (error != null) throw new java.io.IOException(error);
-                String[] result = SaveActivity.applyPending(this);
-                ExtraImportActivity.applyPending(this);
-                if (io.github.popzol.heavenfall.SaveIO.present(new java.io.File(SaveFolder.home(this), "save_import/ready")))
-                    throw new java.io.IOException(result == null ? "Save import pending" : result[1]);
-                if (io.github.popzol.heavenfall.SaveIO.present(new java.io.File(SaveFolder.home(this), "save_import_extra/ready")))
-                    throw new java.io.IOException("Quest import pending");
-            } catch (java.io.IOException e) {
-                super.onCreate(savedInstanceState);
-                android.widget.Toast.makeText(this, e.toString(), android.widget.Toast.LENGTH_LONG).show();
-                finish();
-                return;
-            }
+            SaveFolder.applyPending(this);  // (Settings -> Save folder, before the game reads the save: done by the gate already)
+            SaveActivity.applyPending(this);  // (an imported save, before the game reads it: done by the gate already)
+            ExtraImportActivity.applyPending(this);  // (imported event quests, before the game reads its extra data)
             writeHeavenfallFlags(this);  // (A16: Heavenfall's run-time options, before every game start)
         }  // END heavenfall
         super.onCreate(savedInstanceState);

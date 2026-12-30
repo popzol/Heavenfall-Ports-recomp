@@ -20,7 +20,6 @@
 
 #include "mh4n/clock.h"
 #include "mh4n/log.h"
-#include "../src/services/fs/host_files.h"
 #include "mh4n/options.h"
 #include "mh4n/runtime.h"
 
@@ -103,16 +102,6 @@ std::vector<std::string> Layout(const stdfs::path& root) {
 }
 
 }  // namespace
-
-TEST_CASE("A failed play coin installation retries as a whole on the next boot") {
-    TempDir dir;
-    stdfs::create_directories(dir.UserPath());
-    mh4n::fs::host::FailNextFileOperation(mh4n::fs::host::FileFault::Flush);
-    Start({"--user", dir.User()});
-    CHECK_FALSE(stdfs::exists(dir.Archive() / "user"));
-    Start({"--user", dir.User()});
-    CHECK(ReadAll(dir.Archive() / "user" / "gamecoin.dat") == kDefaultCoin);
-}
 
 TEST_CASE("an empty user folder gets Azahar's play coin archive: folders, metadata, gamecoin.dat") {
     TempDir dir;

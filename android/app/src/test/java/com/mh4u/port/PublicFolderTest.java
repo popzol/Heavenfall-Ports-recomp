@@ -32,11 +32,15 @@ public class PublicFolderTest {
         assertTrue(original.mkdirs());
         File backups = new File(debug, "backups");
         assertTrue(new File(backups, first).mkdirs());
-        for (int i = 1; i <= SaveBackup.KEEP; i++) {
-            assertTrue(new File(backups, "2026-01-01_120" + i + "_daily").mkdirs());
+        for (int i = 1; i <= SaveBackup.KEEP + 1; i++) {
+            File made = new File(backups, "2026-01-01_120" + i + "_daily");
+            assertTrue(made.mkdirs());
+            assertTrue(new File(made, ".heavenfall-backup").createNewFile());
         }
         SaveBackup.prune(backups, "_daily");
-        assertFalse(new File(backups, first).exists());
+        assertFalse(new File(backups, "2026-01-01_1201_daily").exists());
+        assertTrue(new File(backups, "2026-01-01_1202_daily").isDirectory());
+        assertTrue(new File(backups, first).exists());
         assertTrue(original.isDirectory());
     }
 }

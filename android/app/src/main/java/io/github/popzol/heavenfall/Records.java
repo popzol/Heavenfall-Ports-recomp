@@ -69,12 +69,7 @@ public final class Records {
         }
     }
 
-    static void requireSync(File dir) throws IOException {
-        folderSync.sync(dir);
-    }
-
     private static void channelSync(File dir) throws IOException {
-        if (File.separatorChar == '\\') return; // Windows host tests cannot open directory channels.
         try (FileChannel channel = FileChannel.open(dir.toPath(), StandardOpenOption.READ)) {
             channel.force(true);
         }

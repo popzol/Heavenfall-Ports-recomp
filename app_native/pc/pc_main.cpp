@@ -54,6 +54,7 @@
 #include "mods/mod_list.h"
 #include "net_rooms.h"
 #include "pc_app.h"
+#include "../auto_save.h"
 #include "pc_input.h"
 #include "pc_net.h"
 #include "pc_display.h"
@@ -69,7 +70,6 @@
 #include "quick_items.h"
 #include "services/fs/dump_source.h"
 #include "settings_panel.h"
-#include "save_error.h"
 #include "shared_screens.h"
 #include "town.h"
 #include "ui.h"
@@ -369,7 +369,6 @@ std::atomic<bool> g_game_done{false};
 std::atomic<int> g_game_status{0};
 
 void AttachWindow(mh4n::Runtime& rt) {
-    mh4n::save_error_notice = ShowSaveError;
     if (auto* display = mh4n::present::FindDisplay(rt.Interfaces().gpu)) {
         display->AddScreenSink(&g_sink);
     } else {
@@ -1112,6 +1111,8 @@ int MountMode(int argc, char* argv[]) {
         return end(1);
     }
     report.log("mount: the " + f.region + " game, " + f.base + ", its update " + f.update);
+    auto notice = saves::Store(P(g_paths.save_folder), P(g_paths.backups), P(g_paths.home)).Start();
+    if (!notice.empty()) { pc_paths_reload_saves(); report.log(notice); }
     const int rc = hfhome::mount(m, HfPlaces(), f.base, f.update, f.region, es, MH4U_APP_VERSION, report);
     if (rc == 0) WriteText(g_paths.home + "/game_folder.txt", f.folder + "\n");
     return end(rc);
@@ -1379,6 +1380,12 @@ int main(int argc, char* argv[]) {
     }
     // END heavenfall
     OpenLog();
+    auto recovered = saves::Store(P(g_paths.save_folder), P(g_paths.backups), P(g_paths.home)).Start();
+    if (!recovered.empty()) {
+        pc_paths_reload_saves();
+        Logf("%s", recovered.c_str());
+        if (Env("MH4U_TEST_ANSWER").empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, kPcTitle, recovered.c_str(), nullptr);
+    }
     std::fprintf(stderr, "[Info] App: MH4U Heavenfall PC %s\n", MH4U_APP_VERSION);
     diag_log_env();
     Logf("home %s, saves in %s", g_paths.home.c_str(), g_paths.save_folder.c_str());
@@ -1472,16 +1479,12 @@ int main(int argc, char* argv[]) {
     WriteText(g_paths.home + "/game_folder.txt", game_folder.folder + "\n");
     g_game_folder = game_folder.folder;
     // a change of save folder, a save or event quests imported (each waits for this start), the game folder's mods/
-    bool save_ready = false;
-    for (const auto& [title, text] : pc_files_before_game(game_folder.folder, save_ready)) {
+    for (const auto& [title, text] : pc_files_before_game(game_folder.folder)) {
         Logf("%s: %s", title.c_str(), text.c_str());
         if (Env("MH4U_TEST_ANSWER").empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title.c_str(), text.c_str(), nullptr);
     }
-    if (!save_ready) {
-        SDL_Quit();
-        return 1;
-    }
     HeavenfallRegionNotice(es);  // heavenfall: the save moved to the game folder's region (or why not), once
+    saves::AutoSave automatic(g_paths.save_folder, g_paths.backups);
     HeavenfallFlags();  // heavenfall: the options the game reads at its start, before every start (GameActivity's)
     SetEnv("MH4N_SAVE_BACKUPS", g_paths.backups);  // (the runtime's own backups there too: DLC in every save)
     const std::string game = g_paths.game_files, user = g_paths.user, code = game_folder.library;
@@ -2397,6 +2400,7 @@ int main(int argc, char* argv[]) {
                 quitting = true;
                 break;
             case SDL_EVENT_WINDOW_MINIMIZED:
+                automatic.worker->Request();
                 // the game stops where it is while the window is minimized ([Interface] PauseInBackground, as Android's)
                 if (auto* rt = g_runtime.load(); rt != nullptr && app_setting_bool("Interface", "PauseInBackground", true)) {
                     rt->Clock().Pause();
@@ -2456,6 +2460,7 @@ int main(int argc, char* argv[]) {
         frame_once(false);
     }
 
+    automatic.worker->Request();
     SDL_RemoveEventWatch(LiveResizeWatch, &live_draw);
     if (g_touch_window.window != nullptr) {  // (kept open for the next start: its place)
         CloseTouchWindow();

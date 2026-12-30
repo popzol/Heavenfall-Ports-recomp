@@ -2,6 +2,7 @@ package io.github.popzol.heavenfall;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 
 /**
  * The two small files the game reads at its start, in its extra data ({@code .../extdata/00000000/<00001263 or
@@ -106,10 +107,13 @@ public final class HeavenfallFlags {
         seed.delete();
     }
 
-    /** Keep the previous flag if a disk write fails. */
+    /** The bytes written over the file's own (made when missing), then synced. */
     static boolean put(File file, byte[] data) {
-        try {
-            SaveIO.write(file, data);
+        try (RandomAccessFile f = new RandomAccessFile(file, "rw")) {
+            f.seek(0);
+            f.write(data);
+            f.setLength(data.length);
+            f.getFD().sync();
             return true;
         } catch (IOException e) {
             return false;

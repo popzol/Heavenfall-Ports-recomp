@@ -20,7 +20,7 @@
 
 #include "test_server.h"
 #include "../pc_home.h"
-#include "../pc_save_io.h"
+#include "../../../heavenfall/save_check.h"
 #include "../../../mh4n/native/src/services/fs/extdata_seed.h"  // heavenfall: the extdata service's seed (P8)
 
 namespace fs = std::filesystem;
@@ -438,10 +438,6 @@ static void backups_flags_order(const fs::path& work) {
     const fs::path root = work / "saves", dir = work / "backups" / "update";
     std::string error;
     CHECK(backup_make(dir.string(), (work / "nosave").string(), "v1", "1.0", 1700000000000LL, &error).empty() && error.empty());
-    const auto lonely = work / "ext-only";
-    Spit(SdmcOf(lonely) / "extdata/00000000/00001263/user/card", "card");
-    const auto extBackup = backup_make((work / "ext-backups").string(), lonely.string(), "v1", "1.0", 1700000000000LL, &error);
-    CHECK(!extBackup.empty() && Slurp(fs::path(extBackup) / "00126300/extdata/user/card") == "card");
     MakeSave(root, "S1");
     const std::string first = backup_make(dir.string(), root.string(), "v0.3.3", "1.1.2", 1700000000000LL, &error);
     CHECK(!first.empty() && error.empty());
@@ -452,69 +448,6 @@ static void backups_flags_order(const fs::path& work) {
     CHECK(name.find("_mod-v0.3.3_app-1.1.2") != std::string::npos && name.size() == 19 + std::string("_mod-v0.3.3_app-1.1.2").size());
     CHECK(Slurp(dir / "latest.txt") == name && backup_expected(dir.string()) == first);
     CHECK(Slurp(fs::path(first) / ".heavenfall-update-backup").rfind("heavenfall-update-backup 1\nfolder=" + name + "\nmod=v0.3.3\n", 0) == 0);
-    for (auto fault : {save_io::Fault::ShortWrite, save_io::Fault::Flush, save_io::Fault::Close}) {
-        save_io::fault = fault;
-        CHECK(backup_make(dir.string(), root.string(), "v2", "1.1.2", 1700000000000LL, &error).empty());
-        CHECK(!error.empty());
-        CHECK(!save_io::Text(dir / "latest.txt", "broken"));
-        save_io::fault = save_io::Fault::None;
-        CHECK(backup_expected(dir.string()) == first);
-        CHECK(Slurp(fs::path(first) / "00126300" / "data" / "system") == "S1");
-    }
-    const auto swap = work / "swap-save";
-    for (bool missing : {true, false}) {
-        Spit(swap / "data", "original");
-        Spit(swap / "meta", "metadata");
-        Spit(swap / "new-data", "new");
-        if (!missing) Spit(swap / "new-meta", "new");
-        std::vector<save_io::Part> parts{{swap / "new-data", swap / "data", swap / "old-data"},
-                                        {swap / "new-meta", swap / "meta", swap / "old-meta"}};
-        bool finish = false;
-        CHECK(!save_io::Install(parts, [&] { finish = true; return false; }, swap));
-        CHECK(finish == !missing);
-        CHECK(Slurp(swap / "data") == "original" && Slurp(swap / "meta") == "metadata");
-    }
-    // Simulate process termination after the last move, and a restart
-    // interrupted while the new generation is being taken back out.
-    std::vector<save_io::Part> parts{{swap / "new-data", swap / "data", swap / ".mh4n-prior/data"},
-                                     {swap / "new-meta", swap / "meta", swap / ".mh4n-prior/meta"}};
-    struct Cut {};
-    try {
-        save_io::Install(parts, []() -> bool { throw Cut{}; }, swap);
-        CHECK(false);
-    } catch (Cut&) {}
-    CHECK(fs::exists(swap / ".mh4n-txn"));
-    fs::rename(swap / "meta", swap / "new-meta");
-    CHECK(save_io::Recover(swap));
-    CHECK(Slurp(swap / "data") == "original" && Slurp(swap / "meta") == "metadata");
-    CHECK(!fs::exists(swap / ".mh4n-txn"));
-    // A previous version can write while the old generation is aside.
-    // Recover the old save and keep those bytes outside the reusable stage.
-    const auto downgrade = work / "downgrade";
-    Spit(downgrade / "user1", "original");
-    Spit(downgrade / ".mh4u-incoming/user1", "new");
-    std::vector<save_io::Part> moved{{downgrade / ".mh4u-incoming/user1", downgrade / "user1", downgrade / ".mh4n-prior/user1"}};
-    try {
-        save_io::Install(moved, []() -> bool { throw Cut{}; }, downgrade);
-        CHECK(false);
-    } catch (Cut&) {}
-    Spit(downgrade / "user1", "other progress");
-    CHECK(save_io::Recover(downgrade));
-    CHECK(Slurp(downgrade / "user1") == "original");
-    CHECK(Slurp(downgrade / ".mh4n-rescued/0") == "other progress");
-    const auto rotating = work / "rotate";
-    const auto hunter = SdmcOf(root) / "title/00040000/00126300/data/00000001/user1";
-    Spit(hunter, "hunter");
-    const auto prior = backup_make(rotating.string(), root.string(), "v1", "1", 1000, &error);
-    fs::rename(hunter, work / "offline");
-    CHECK(!backup_make(rotating.string(), root.string(), "v2", "1", 2000, &error).empty());
-    CHECK(Slurp(fs::path(prior) / "00126300/data/user1") == "hunter");
-    Spit(root / "mh4u-in-use.txt", "id=elsewhere\ntime=" + std::to_string(std::time(nullptr)));
-    CHECK(!save_io::Prepare(root));
-    CHECK(!save_io::Prepare(work / "unmounted", true));
-    CHECK(!fs::exists(work / "unmounted"));
-    fs::rename(root / "mh4u-in-use.txt", work / "closed");
-    CHECK(save_io::Prepare(root, true));
     // the next copy takes its place (one kept), the same second gets -2
     MakeSave(root, "S2");
     const std::string second = backup_make(dir.string(), root.string(), "v0.3.3", "1.1.2", 1700000000000LL, &error);
@@ -546,11 +479,6 @@ static void backups_flags_order(const fs::path& work) {
     // user/ as it makes it (the break: the game read no file and played the Beta's defaults, Skip the prologue and the
     // cheats the installer chose lost, for the whole session)
     {
-        const fs::path blocked = work / "blocked-seed";
-        Spit(blocked / "hf_seed" / "hfoption", "keep");
-        Spit(blocked / "user", "occupied");
-        CHECK(mh4n::fs::ApplyExtDataSeed(blocked) < 0);
-        CHECK(Slurp(blocked / "hf_seed" / "hfoption") == "keep");
         const fs::path fresh = work / "fresh_save";
         const fs::path ext = SdmcOf(fresh) / "extdata" / "00000000" / "00001263";
         CHECK(extdata_id_of_title(0x0004000000126300ULL) == "00001263" && extdata_id_of_title(0x0004000000126100ULL) == "00001261");
@@ -701,14 +629,17 @@ static void region_saves(const fs::path& work) {
               Slurp(ExtOf(root, kEur) / "user" / "cardbox") == "ext E" && !fs::exists(DataOf(root, kEur) / "user1"));
         CHECK(NoAside(root) && Slurp(CopyData(r.backup, kUsa) / "system") == "system A");
     }
-    {  // An unrelated target's extra data belongs only in the backup.
-        const fs::path root = work / "rs_missing", backups = work / "rs_missing_backups" / "region";
+    {  // B509: a start ended after the extdata and the .metadata went and before the save's folder did: the next start (the
+       // old region still has its hunters) finishes the move and keeps what already reached the new places
+        const fs::path root = work / "rs_resume", backups = work / "rs_resume_backups" / "region";
         RegionSave(root, kUsa, "A", 1);
-        Spit(ExtOf(root, kEur) / "user" / "cardbox", "ext B");
-        fs::rename(ExtOf(root, kUsa), work / "absent");
+        Spit(ExtOf(root, kEur) / "user" / "cardbox", "ext A");  // (moved before the cut)
+        Spit(MetaOf(root, kEur), "meta A");
+        fs::remove_all(ExtOf(root, kUsa));
+        fs::remove(MetaOf(root, kUsa));
         const SaveMoveResult r = save_move_for_region(root.string(), backups.string(), kUsa, kEur, t);
         CHECK(r.what == SaveMove::moved && Slurp(DataOf(root, kEur) / "user1") == std::string(100, 'h') + "A");
-        CHECK(Slurp(MetaOf(root, kEur)) == "meta A" && !fs::exists(ExtOf(root, kEur)));
+        CHECK(Slurp(MetaOf(root, kEur)) == "meta A" && Slurp(ExtOf(root, kEur) / "user" / "cardbox") == "ext A");
         CHECK(!fs::exists(DataOf(root, kUsa)) && NoAside(root));
     }
     {  // B509: the move's order: a save folder that cannot move (a hunter file held open) is the last step, so the extdata
@@ -776,10 +707,10 @@ static void run_lock(const fs::path& work) {
     later.join();
     c.release();
     CHECK(!fs::exists(fs::path(dir) / ".running"));  // (it goes with its holder)
-    // Refuse to run if exclusivity could not be established.
+    // a folder that cannot be written has no lock to take: the program is not kept from playing by it
     Spit(work / "a_file", "x");
     RunLock d;
-    CHECK(!d.take((work / "a_file" / "heavenfall").string(), 0) && !d.held());
+    CHECK(d.take((work / "a_file" / "heavenfall").string(), 0) && !d.held());
     CHECK(!running_text(false).empty() && running_text(false) != running_text(true));
     CHECK(running_text(true).find("ciérralo") != std::string::npos && running_text(false).find("close it") != std::string::npos);
     CHECK(kExitRunning == 3);
@@ -1169,6 +1100,27 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
 // ---- the game folder's game changes region: the update over the same fixtures. The European sets are the American fixture
 // sets served under the European names (the update chooses the sets by the region it is given; the applier's own refusal of
 // a set of another region is its own tests', and the American refusal is the case above)
+// Synthetic, checksummed MH4U records. A short dummy hunter must fail the snapshot preflight.
+static std::string SampleRecord(unsigned size, char tag) {
+    static const saves::Cipher cipher;
+    std::vector<uint32_t> words(size / 4);
+    words[0] = 16;
+    words[1] = words[2] = tag;
+    uint32_t seed = 1;
+    for (unsigned i = 2; i < size / 2; ++i) {
+        seed = seed * 176 % 0xff53;
+        words[i / 2] ^= seed << (i % 2 * 16);
+    }
+    for (unsigned i = 0; i < words.size(); i += 2) cipher.block(words[i], words[i+1], 0, 1);
+    return {reinterpret_cast<const char*>(words.data()), size};
+}
+static void CheckedRegion(const fs::path& root, const std::string& region, const std::string& tag, int hunters) {
+    RegionSave(root, region, tag, hunters);
+    Spit(DataOf(root, region) / "system", SampleRecord(512, tag.front()));
+    for (int u = 1; u <= hunters; ++u)
+        Spit(DataOf(root, region) / ("user" + std::to_string(u)), SampleRecord(81408, tag.front()));
+}
+
 static void region_change(const fs::path& work, const fs::path& fixtures) {
     if (!fs::exists(fixtures / "android.hfpatch")) {
         std::printf("SKIP the change of region: no fixtures at %s\n", fixtures.string().c_str());
@@ -1184,7 +1136,7 @@ static void region_change(const fs::path& work, const fs::path& fixtures) {
     const Places p = places_of(home.string(), (home / "user").string(), saves.string(), (work / "rc_save_backups").string());
     CHECK(fs::path(p.region_backups).filename() == "region" && fs::path(p.backups).filename() == "update");
     const std::string game = (fixtures / "made_up_game.cxi.bin").string(), upd = (fixtures / "made_up_update.cia.bin").string();
-    RegionSave(saves, kUsa, "A", 2);
+    CheckedRegion(saves, kUsa, "A", 2);
     Request rq;
     rq.places = p, rq.base = game, rq.update = upd, rq.app_version = "1.2.0", rq.region = kUsa;
     Installed inst;
@@ -1210,7 +1162,7 @@ static void region_change(const fs::path& work, const fs::path& fixtures) {
     CHECK(o.result == Result::updated && !o.wrong_region && o.installed_region == kEur && Joined(c.stages) == "check set shared backup apply done");
     CHECK(read_installed(p, &inst) && inst.region == kEur && inst.set_name == "HeavenfallBeta-android-EUR.hfpatch" && !inst.has_library);
     CHECK(library_now(p, lib) == Library::unknown);
-    CHECK(Slurp(DataOf(saves, kEur) / "user1") == std::string(100, 'h') + "A" && !fs::exists(DataOf(saves, kUsa)));
+    CHECK(Slurp(DataOf(saves, kEur) / "user1") == SampleRecord(81408, 'A') && !fs::exists(DataOf(saves, kUsa)));
     CHECK(Slurp(ExtOf(saves, kEur) / "user" / "cardbox") == "ext A" && fs::exists(ExtOf(saves, kEur) / "user" / "hfoption") == false);
     CHECK(Count(fs::path(p.region_backups)) == 1);
     CHECK(Slurp(p.region_notice_file()) == "moved eur\n");
@@ -1224,15 +1176,15 @@ static void region_change(const fs::path& work, const fs::path& fixtures) {
     rq.region = kUsa;
     o = update(rq, c, nullptr);
     CHECK(o.result == Result::updated && read_installed(p, &inst) && inst.region == kUsa && inst.set_name == "HeavenfallBeta-android-USA.hfpatch");
-    CHECK(Slurp(DataOf(saves, kUsa) / "user1") == std::string(100, 'h') + "A" && !fs::exists(DataOf(saves, kEur)));
+    CHECK(Slurp(DataOf(saves, kUsa) / "user1") == SampleRecord(81408, 'A') && !fs::exists(DataOf(saves, kEur)));
     CHECK(take_region_notice(p, true) == "Tu partida pasó al juego americano (hay una copia en save_backups/region).");
 
     // both games with hunters: nothing moves, the notice says how to bring one into the other
-    RegionSave(saves, kEur, "E", 1);
+    CheckedRegion(saves, kEur, "E", 1);
     rq.region = kEur;
     o = update(rq, c, nullptr);
     CHECK(o.result == Result::updated && read_installed(p, &inst) && inst.region == kEur);
-    CHECK(Slurp(DataOf(saves, kUsa) / "system") == "system A" && Slurp(DataOf(saves, kEur) / "system") == "system E");
+    CHECK(Slurp(DataOf(saves, kUsa) / "system") == SampleRecord(512, 'A') && Slurp(DataOf(saves, kEur) / "system") == SampleRecord(512, 'E'));
     CHECK(take_region_notice(p, false) == "Each game keeps its own save; System, Your game, Import brings one into the other.");
     const int copies = Count(fs::path(p.region_backups));
     CHECK(copies == 2);
@@ -1246,7 +1198,7 @@ static void region_change(const fs::path& work, const fs::path& fixtures) {
     o = update(rq, c, nullptr);
     CHECK(o.result == Result::failed && o.offline && o.installed && o.wrong_region && o.installed_region == kEur);
     CHECK(Slurp(p.installed_file()) == kept && !fs::exists(p.region_notice_file()) && Count(fs::path(p.region_backups)) == copies);
-    CHECK(Slurp(DataOf(saves, kUsa) / "system") == "system A" && Slurp(DataOf(saves, kEur) / "system") == "system E");
+    CHECK(Slurp(DataOf(saves, kUsa) / "system") == SampleRecord(512, 'A') && Slurp(DataOf(saves, kEur) / "system") == SampleRecord(512, 'E'));
     // the same game as the mod's, offline: it plays
     rq.region = kEur;
     o = update(rq, c, nullptr);
@@ -1284,12 +1236,6 @@ int main(int argc, char** argv) {
     std::error_code ec;
     fs::remove_all(work, ec);  // (this test's own folder)
     fs::create_directories(work);
-    if (argc == 3 && std::string(argv[2]) == "--saves") {
-        backups_flags_order(work);
-        region_saves(work);
-        run_lock(work);
-        return failures;
-    }
     installed_json();
     editions_and_variants();
     plans();

@@ -47,8 +47,5 @@ mh4n_module(
         mh4n_loader
         mh4n_runtime
 )
-if (MH4N_TESTS)
-    target_compile_definitions(mh4n_services_fs PRIVATE MH4N_FS_TESTS)
-endif()
 # The generated sources are not our code: no -Werror for them.
 set_source_files_properties(${embedded_sources} PROPERTIES COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/w,-w>")

@@ -11,10 +11,13 @@
 //   archive_extsavedata.cpp)
 // Copyright 2016 Citra Emulator Project (errors.h)
 //
-// Save data and extdata (N1-13). Writes go to a private generation on
-// the scheduler thread. Flush makes it durable. Only Close publishes it.
-// A failed size query must never be treated as an empty file.
-//  - Host failures, including partial writes and failed flushes, are reported to the game.
+// The files of the save data archives (N1-13). Write goes to the file at once, on the scheduler thread, and
+// answers in the request's tick (see fs_file.cpp); with the flush flag, Flush and Close it is made durable
+// (fsync) before the reply, so a Close that returned is a save that is on the disk. Departures from Azahar:
+//  - A file that was closed answers a read with 0 bytes and a write with "invalid open flags". Azahar's
+//    closed FILE* gives a count of (size_t)-1, which File::Read then copies out of an uninitialised buffer.
+//  - A write that the host refuses part-way (a full disk) answers the bytes that were written, as
+//    Azahar's does, and logs an error.
 #pragma once
 
 #include <memory>
@@ -22,15 +25,17 @@
 
 #include "fs_types.h"
 #include "host_files.h"
+#include "mh4n/save_activity.h"
 
 namespace mh4n::fs {
 
 class DiskFile : public FileBackend {
 public:
-    DiskFile(std::shared_ptr<WritableFile> file, u32 mode) : file_(std::move(file)), mode_(mode) {}
-    ~DiskFile() override;
-    static bool Recover(const std::string& folder);
-    static bool SyncOpen(const std::string& folder);
+    DiskFile(std::shared_ptr<WritableFile> file, u32 mode) : file_(std::move(file)), mode_(mode) {
+        if (CanWrite()) ++save_activity::writers;
+    }
+    ~DiskFile() override { Retire(); }
+    void Retire() { if (counted_) { counted_ = false; --save_activity::writers; } }
 
     // Mode bits: 0 read, 1 write, 2 create.
     bool CanRead() const { return (mode_ & 1) != 0; }
@@ -39,24 +44,17 @@ public:
     Result Read(u64 offset, std::size_t length, u8* buffer, std::size_t* read) override;
     Result Write(u64 offset, std::size_t length, bool flush, bool update_timestamp, const u8* buffer,
                  std::size_t* written) override;
-    u64 GetSize() override { return file_->Size(&size_failed_); }
-    bool SizeFailed() const override { return size_failed_; }
-    virtual bool SetSize(u64 size);
-    bool SetSessionSize(u64 size) override { return !CanWrite() || SetSize(size); }
+    u64 GetSize() override { return file_->Size(); }
+    bool SetSize(u64 size) override;
     bool Close() override;
-    bool Flush() override;
+    void Flush() override;
     bool ReadsOnSchedulerThread() const override { return true; }
     u64 GetReadDelayNs(std::size_t length) override { return SaveReadDelayNs(length); }
 
 protected:
     std::shared_ptr<WritableFile> file_;
     u32 mode_;
-
-private:
-    bool Begin();
-    void Discard();
-    std::shared_ptr<WritableFile> original_;
-    bool failed_ = false, size_failed_ = false;
+    bool counted_ = CanWrite();
 };
 
 // An extdata file: it never grows or shrinks.
@@ -64,7 +62,6 @@ class FixSizeDiskFile final : public DiskFile {
 public:
     FixSizeDiskFile(std::shared_ptr<WritableFile> file, u32 mode) : DiskFile(std::move(file), mode), size_(file_->Size()) {}
 
-    bool SetSessionSize(u64) override { return true; }  // only the session size changes
     bool SetSize(u64 size) override {
         (void)size;
         return false;

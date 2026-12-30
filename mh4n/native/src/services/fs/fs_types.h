@@ -102,15 +102,9 @@ inline constexpr Result kResultNotAuthorized = MakeResult(1002, kModuleFs, kSumm
 static_assert(kResultInvalidArchiveHandle == 0xC8804465);
 
 // Not an Azahar code: the host could not do what was asked (an allocation failed on the I/O thread).
+// Azahar has no such case; a read that fails on the host gives a short count there, as it does here.
 inline constexpr Result kResultHostFailure =
     MakeResult(1000, kModuleFs, kSummaryInternal, kLevelPermanent);
-
-// MH4U handles media loss at save mount (C19264) separately from a
-// file operation (64BD80). Never signal corrupt/unformatted media for
-// host I/O errors: the write machine can answer by formatting the save.
-inline constexpr Result kSaveMediaUnavailable = MakeResult(130, kModuleFs, kSummaryInvalidState, kLevelStatus);
-inline constexpr Result kSaveAccessFailed = MakeResult(200, kModuleFs, kSummaryInvalidState, kLevelStatus);
-inline constexpr Result kSaveWriteFailed = MakeResult(390, kModuleFs, kSummaryInvalidState, kLevelStatus);
 
 // ---- archive ids (Azahar ArchiveIdCode) ------------------------------------------------------------------
 
@@ -241,10 +235,12 @@ public:
         return kResultSuccess;
     }
     virtual u64 GetSize() = 0;
-    virtual bool SizeFailed() const { return false; }
-    virtual bool SetSessionSize(u64) { return true; }
+    virtual bool SetSize(u64 size) {
+        (void)size;
+        return false;
+    }
     virtual bool Close() { return true; }
-    virtual bool Flush() { return true; }
+    virtual void Flush() {}
 
     // True for a backend that can change under the game (a save or extdata file). Its Read is done on the
     // scheduler thread, in the request's tick, and only the reply waits for the delay: what a read returns
@@ -326,8 +322,8 @@ public:
     // optional: with none no icon file is made (the play coin archive of the ptm step); a game's
     // CreateExtSaveData passes the icon it sent (possibly empty, which makes an empty file).
     virtual Result FormatAsExtData(const Path& path, const ArchiveFormatInfo& info,
-                                   std::optional<std::span<const u8>> icon, std::span<const u8> coin = {}) {
-        (void)path, (void)info, (void)icon, (void)coin;
+                                   std::optional<std::span<const u8>> icon) {
+        (void)path, (void)info, (void)icon;
         return kResultUnimplementedFs;
     }
     virtual Result DeleteExtData(u32 media_type, u32 high, u32 low) {
