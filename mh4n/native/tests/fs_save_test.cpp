@@ -49,6 +49,7 @@ TEST_CASE("fs_save_test needs recomp.h (the repository around native/)" * doctes
 #include "../src/services/fs/disk_file.h"
 #include "../src/services/fs/fs_state.h"
 #include "../src/services/fs/host_files.h"
+#include "mh4n/save_activity.h"
 #include "../src/services/fs/save_archives.h"
 #include "ipc_replay/tool.h"
 #include "mh4n/clock.h"
@@ -653,6 +654,26 @@ Entry Decode(const std::vector<u8>& raw) {
 
 // ---- the folder layout --------------------------------------------------------------------------------------------
 
+TEST_CASE("copying the save observes create, resize, metadata, Windows rename-on-delete and directories") {
+    TempDir dir;
+    auto path = dir.SaveFolder().generic_string();
+    auto changed = [](auto action) {
+        auto n = save_activity::writes.load();
+        REQUIRE(action());
+        CHECK(save_activity::writes > n);
+        CHECK(save_activity::writers == 0);
+    };
+    changed([&]{return fs::host::CreateFullPath(path + "/");});
+    changed([&]{return fs::host::CreateEmptyFile(path + "/user1");});
+    auto file = fs::WritableFile::Open(path + "/user1", true, nullptr);
+    REQUIRE(file);
+    changed([&]{return file->Resize(19);});
+    changed([&]{return fs::host::RemoveFile(path + "/user1");});
+    file->Close();
+    changed([&]{return fs::host::WriteFileDurably(path + "/metadata","data",4);});
+    changed([&]{return fs::host::DeleteDirectoryRecursively(path);});
+}
+
 TEST_CASE("the folders are Azahar's: title ids in lower case, extdata ids in upper case, 32 zeros for the ids") {
     CHECK(fs::SaveDataPath("/u/sdmc/", 0x0004000000155400ULL) ==
           "/u/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/"
@@ -667,6 +688,30 @@ TEST_CASE("the folders are Azahar's: title ids in lower case, extdata ids in upp
 }
 
 // ---- save data (archive 4) ------------------------------------------------------------------------------------------------
+
+TEST_CASE("save completion waits for the written system file to close") {
+    Fixture f;
+    TempDir dir;
+    save_activity::saved_system = false;
+    bool before = false;
+    const int status = BootWith(f, dir, {"--ms", "1000", "--io-latency", "none"}, [&] {
+        Guest g(f, dir);
+        g.Format();
+        const u64 archive = g.MustOpen(4, kEmpty, kEmptyPath);
+        auto slot = g.OpenFile(archive, "/user1", 6);
+        g.Write(slot.session, 0, Pattern(16, 1));
+        g.CloseFile(slot.session);
+        auto system = g.OpenFile(archive, "/system", 6);
+        g.Write(system.session, 0, Pattern(512, 1), 1);
+        before = save_activity::saved_system;
+        g.CloseFile(system.session);
+        g.CloseArchive(archive);
+        ExitProcess(*f.runtime);
+    });
+    CHECK(status == 0);
+    CHECK_FALSE(before);
+    CHECK(save_activity::saved_system.exchange(false));
+}
 
 TEST_CASE("SaveData: not formatted, FormatSaveData, create, write, read back, list, delete") {
     Fixture f;

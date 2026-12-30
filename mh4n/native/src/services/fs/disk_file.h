@@ -31,7 +31,8 @@ namespace mh4n::fs {
 
 class DiskFile : public FileBackend {
 public:
-    DiskFile(std::shared_ptr<WritableFile> file, u32 mode) : file_(std::move(file)), mode_(mode) {
+    DiskFile(std::shared_ptr<WritableFile> file, u32 mode, bool system = false)
+        : file_(std::move(file)), mode_(mode), system_(system) {
         if (CanWrite()) ++save_activity::writers;
     }
     ~DiskFile() override { Retire(); }
@@ -54,7 +55,7 @@ public:
 protected:
     std::shared_ptr<WritableFile> file_;
     u32 mode_;
-    bool counted_ = CanWrite();
+    bool counted_ = CanWrite(), system_, wrote_ = false;
 };
 
 // An extdata file: it never grows or shrinks.

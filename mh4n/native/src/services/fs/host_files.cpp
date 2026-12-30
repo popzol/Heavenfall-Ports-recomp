@@ -18,6 +18,7 @@
 
 #include "../../common/utf8.h"
 #include "mh4n/log.h"
+#include "mh4n/save_activity.h"
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -124,6 +125,7 @@ u64 FileSize(const std::string& path) {
 }
 
 bool CreateDir(const std::string& path) {
+    save_activity::Change change;
     std::error_code ec;
     if (std::filesystem::create_directory(ToPath(path), ec)) {
         return true;
@@ -200,6 +202,7 @@ bool CreateFullPath(const std::string& path) {
 }
 
 bool CreateEmptyFile(const std::string& path) {
+    save_activity::Change change;
 #if defined(_WIN32)
     HANDLE handle = CreateFileW(ToPath(path).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                 nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -220,6 +223,7 @@ bool CreateEmptyFile(const std::string& path) {
 }
 
 bool RemoveFile(const std::string& path) {
+    save_activity::Change change;
     std::error_code ec;
     const std::filesystem::path native = ToPath(path);
     const auto status = std::filesystem::symlink_status(native, ec);
@@ -237,7 +241,7 @@ bool RemoveFile(const std::string& path) {
     const std::wstring wide = native.wstring();
     const std::wstring deleted =
         wide + L".deleted." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(counter++);
-    if (MoveFileExW(wide.c_str(), deleted.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    if (MoveFileExW(wide.c_str(), deleted.c_str(), 0)) {
         DeleteFileW(deleted.c_str());
         return true;
     }
@@ -310,6 +314,7 @@ std::size_t RemoveStaleDeletedFiles(const std::string& folder) {
 }
 
 bool RemoveEmptyDirectory(const std::string& path) {
+    save_activity::Change change;
     if (!IsDirectory(path)) {
         return false;
     }
@@ -400,6 +405,7 @@ bool DeleteDirectoryRecursively(const std::string& path) {
 }
 
 bool WriteFileDurably(const std::string& path, const void* data, std::size_t size) {
+    save_activity::Change change;
 #if defined(_WIN32)
     HANDLE handle = CreateFileW(ToPath(path).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                 nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -606,6 +612,7 @@ std::size_t WritableFile::WriteAt(u64 offset, const void* buffer, std::size_t le
 }
 
 bool WritableFile::Resize(u64 size) const {
+    save_activity::Change change;
     if (!writable_ || impl_->closed.load()) {
         return false;
     }
@@ -719,6 +726,7 @@ std::size_t WritableFile::WriteAt(u64 offset, const void* buffer, std::size_t le
 }
 
 bool WritableFile::Resize(u64 size) const {
+    save_activity::Change change;
     if (!writable_ || impl_->closed.load() || ::ftruncate(impl_->fd, static_cast<off_t>(size)) != 0) {
         return false;
     }
