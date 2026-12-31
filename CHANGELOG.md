@@ -78,6 +78,7 @@
 - Importing a save without extra data sets the old hunters’ Heavenfall files aside.
 - The app warns you if it cannot make an automatic backup.
 - After an interrupted import or folder change, you choose between the earlier save and the current one.
+- When Heavenfall updates, the time left no longer says under a minute with several to go.
 
 ### 1.3.0
 
@@ -1046,6 +1047,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Al importar una partida sin datos adicionales, los archivos de Heavenfall de los cazadores anteriores se guardan aparte.
 - La aplicación te avisa si no puede hacer una copia automática.
 - Tras una importación o un cambio de carpeta interrumpidos, eliges entre la partida anterior y la actual.
+- Al actualizar Heavenfall, el tiempo restante ya no dice menos de un minuto cuando faltan varios.
 
 ### 1.3.0
 

@@ -40,6 +40,7 @@
     "build_before_compile_s": 230,
     "build_unit_ms": 1000,
     "build_after_compile_s": 20,
-    "build_units": 1741
+    "build_units": 1741,
+    "build_changed_units": 400
   }
 }

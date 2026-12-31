@@ -15,11 +15,11 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>Before the compile (the tools, the extraction, the translation to C): the time those take, less the time they
  *       have run, plus the units to compile at the expected time each, plus the link. The units to compile are the
- *       expected total less the objects the builder keeps ({@link #start}: its cache and its work folder), so a
- *       rebuild is told minutes and a first build the whole; a cache of other tools' objects is told as a rebuild
- *       until the cache's line says otherwise.</li>
+ *       expected total less the objects the builder keeps ({@link #start}: its cache and its work folder), and no
+ *       fewer than a new mod version usually changes, so a rebuild is told minutes and a first build the whole; a
+ *       cache of other tools' objects is told as a rebuild until the cache's line says otherwise.</li>
  *   <li>Compiling, before the cache's line (the units being looked up): the units without their object, no more
- *       than the expected total less the objects kept, at the expected time each, plus the link.</li>
+ *       than the ones expected before the compile, at the expected time each, plus the link.</li>
  *   <li>After it, before {@link #MIN_UNITS} units compiled: the units left to compile at the expected time each, plus
  *       the link; from then on the pace of the latest half of the units compiled times the units left.</li>
  *   <li>Every unit done (the link and the install): the link's expected time less the time since.</li>
@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
  * KiB to over 500 KiB, so ten small units done say nothing about twenty big ones left); before enough units are
  * compiled, the units to compile are scaled by the share of the bytes left. An older builder says no bytes: units.
  * The expected times are {@code tuning.json}'s ({@code build_before_compile_s}, {@code build_unit_ms},
- * {@code build_after_compile_s}, {@code build_units}).
+ * {@code build_after_compile_s}, {@code build_units}, {@code build_changed_units}).
  */
 public final class BuildEta {
     /** Units this run must have compiled before its own pace is used. */
@@ -40,6 +40,7 @@ public final class BuildEta {
     private final long unitMs;
     private final long afterMs;
     private final long expectedUnits;
+    private final long changedUnits;   // the units a new mod version usually changes
     private final List<long[]> samples = new ArrayList<>();   // (time in ms, units done), since the pace's start
     private long startedMs = -1;
     private long kept;
@@ -52,22 +53,28 @@ public final class BuildEta {
     private final List<long[]> byteSamples = new ArrayList<>();   // (time in ms, bytes of C done), since the cache's line
     private long bytesTotal;
 
-    public BuildEta(long beforeCompileMs, long unitMs, long afterCompileMs, long expectedUnits) {
+    public BuildEta(long beforeCompileMs, long unitMs, long afterCompileMs, long expectedUnits, long changedUnits) {
         this.beforeMs = Math.max(0, beforeCompileMs);
         this.unitMs = Math.max(0, unitMs);
         this.afterMs = Math.max(0, afterCompileMs);
         this.expectedUnits = Math.max(0, expectedUnits);
+        this.changedUnits = Math.max(0, changedUnits);
     }
 
     public static BuildEta of(Tuning t) {
         return new BuildEta(t.buildBeforeCompileSeconds * 1000L, t.buildUnitMs, t.buildAfterCompileSeconds * 1000L,
-                t.buildUnits);
+                t.buildUnits, t.buildChangedUnits);
     }
 
     /** The build starts; the builder keeps {@code objectsKept} objects of earlier runs (0 for none). */
     public void start(long nowMs, long objectsKept) {
         startedMs = nowMs;
         kept = Math.max(0, objectsKept);
+    }
+
+    /** The units to compile, before the cache's line says how many. */
+    private long unitsGuess() {
+        return Math.min(expectedUnits, Math.max(changedUnits, expectedUnits - kept));
     }
 
     /** One reading of the build: its stage and, in "compile", the units done of the total. */
@@ -119,13 +126,12 @@ public final class BuildEta {
         if (startedMs < 0) return -1;
         if (allDoneMs >= 0) return Math.max(0, afterMs - (nowMs - allDoneMs));
         if (!compiling) {
-            long units = Math.max(0, expectedUnits - kept);
-            return Math.max(0, beforeMs - (nowMs - startedMs)) + units * unitMs + afterMs;
+            return Math.max(0, beforeMs - (nowMs - startedMs)) + unitsGuess() * unitMs + afterMs;
         }
         if (baseline < 0) {
-            // looking the units up in the cache: those without their object yet, no more than the builder keeps
-            // objects for, at the expected time each
-            long units = Math.min(Math.max(0, total - done), Math.max(0, expectedUnits - kept));
+            // looking the units up in the cache: those without their object yet, no more than the guess, at the
+            // expected time each
+            long units = Math.min(Math.max(0, total - done), unitsGuess());
             return units * unitMs + afterMs;
         }
         long[] last = samples.get(samples.size() - 1);

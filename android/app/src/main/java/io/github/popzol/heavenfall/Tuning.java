@@ -35,6 +35,7 @@ public final class Tuning {
     public final long buildUnitMs;            // a build's time per unit compiled, with its compilers together
     public final long buildAfterCompileSeconds;    // a build's time after the last unit (the link, the install)
     public final long buildUnits;             // the units a whole build compiles
+    public final long buildChangedUnits;      // the units a new mod version usually changes
     public final Heat heat;                   // the compilers a build may run by the phone's heat
     public final KeepAlive keepAlive;         // what keeps a build alive when the phone's cleaners would end it
     public final int fullBuildMinPercent;     // a build that compiled this percent of the units or more is a "from zero" one (FullBuild)
@@ -59,6 +60,7 @@ public final class Tuning {
         buildUnitMs = range(expected, "build_unit_ms", 0, 1L << 24);
         buildAfterCompileSeconds = range(expected, "build_after_compile_s", 0, 1L << 20);
         buildUnits = range(expected, "build_units", 1, 1L << 20);
+        buildChangedUnits = range(expected, "build_changed_units", 0, 1L << 20);
         JSONObject skip = Json.child(o, "skip");
         if (skip == null) throw new InvalidException("tuning.json: no skip");
         fullBuildMinPercent = (int) range(skip, "full_build_min_percent", 1, 100);

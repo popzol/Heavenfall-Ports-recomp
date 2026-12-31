@@ -16,10 +16,11 @@ public class BuildEtaTest {
     private static final long MIN = 60 * S;
     private static final long UNIT = 1650;
     private static final long UNITS = 1742;
+    private static final long CHANGED = 400;
 
     // a phone like the first one measured: 3.5 min of tools and translation, 1.65 s a unit, 40 s to link
     private static BuildEta eta() {
-        return new BuildEta(210 * S, UNIT, 40 * S, UNITS);
+        return new BuildEta(210 * S, UNIT, 40 * S, UNITS, CHANGED);
     }
 
     /** Catches a first build told as minutes, and a time shown before the build started. */
@@ -34,18 +35,20 @@ public class BuildEtaTest {
     }
 
     /**
-     * Catches a rebuild that reuses nearly every object told as a whole build ("about 38 min" at its first second):
-     * the objects the builder keeps count before the compile and while the units are looked up in the cache, and the
-     * cache's line says what is left.
+     * Catches a rebuild told as a whole build ("about 38 min" at its first second) and one told as under a minute until
+     * the cache's line: the objects the builder keeps count before it, less the units a new mod version changes.
      */
     @Test
     public void aRebuildIsToldFromTheCache() {
         BuildEta e = eta();
         e.start(0, UNITS);
-        assertEquals((210 + 40) * S, e.msLeft(0));
-        assertTrue(e.msLeft(0) < 5 * MIN);
+        assertEquals((210 + 40) * S + CHANGED * UNIT, e.msLeft(0));
+        assertTrue(e.msLeft(0) < 16 * MIN);
+        assertEquals("a slow translation", CHANGED * UNIT + 40 * S, e.msLeft(320 * S));
         e.sample(200 * S, "compile", 0, UNITS + 1);
-        assertEquals("looking the units up: no whole build told", 40 * S, e.msLeft(200 * S));
+        assertEquals("looking the units up: no whole build told", CHANGED * UNIT + 40 * S, e.msLeft(200 * S));
+        e.sample(203 * S, "compile", UNITS - 9, UNITS + 1);
+        assertEquals("no more than the units without their object", 10 * UNIT + 40 * S, e.msLeft(203 * S));
         e.cache(205 * S, UNITS - 1, 1);
         assertEquals(UNIT + 40 * S, e.msLeft(205 * S));
         e.sample(206 * S, "compile", UNITS, UNITS + 1);
@@ -114,7 +117,7 @@ public class BuildEtaTest {
 
     /** A build of 40 units to compile: 20 small ones (10 KB, 1 s each) first, then 20 big ones (100 KB, 10 s each). */
     private static BuildEta halfwayThroughTheSmallUnits(boolean bytes) {
-        BuildEta e = new BuildEta(0, 1000, 0, 40);
+        BuildEta e = new BuildEta(0, 1000, 0, 40, 0);
         e.start(0, 0);
         e.cache(0, 0, 40);
         long total = 20 * 10 * KB + 20 * 100 * KB;
@@ -144,7 +147,7 @@ public class BuildEtaTest {
     /** Catches the bytes taken from before the cache's line (the cache's objects are not compiled ones). */
     @Test
     public void theBytesOfTheCacheDoNotMakeThePace() {
-        BuildEta e = new BuildEta(0, 1000, 0, 40);
+        BuildEta e = new BuildEta(0, 1000, 0, 40, 0);
         e.start(0, 40);
         e.sample(1 * S, "compile", 30, 41);
         e.bytes(1 * S, 3000 * KB, 4000 * KB);
@@ -181,6 +184,6 @@ public class BuildEtaTest {
         BuildEta again = BuildEta.of(t);
         again.start(0, t.buildUnits);
         assertTrue(first.msLeft(0) > 20 * MIN && first.msLeft(0) < 120 * MIN);
-        assertTrue(again.msLeft(0) < first.msLeft(0) / 4);
+        assertTrue(again.msLeft(0) > 5 * MIN && again.msLeft(0) < first.msLeft(0) / 2);
     }
 }
