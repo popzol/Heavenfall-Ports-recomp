@@ -89,6 +89,8 @@ public class RegionSaveTest {
     @Test
     public void americanSaveMovesToTheEuropeanGameAfterItsCopy() throws IOException {
         save("00126300", "00001263", 1, "user1", "user2");
+        write(new File(ext("00001263"), "user/hfkeep100"), bytes(17, 7));
+        write(new File(ext("00001263"), "user/hfkeep102"), bytes(0xe000, 8));
         byte[] system = read(new File(data("00126300"), "system"));
         byte[] user1 = read(new File(data("00126300"), "user1"));
         byte[] user2 = read(new File(data("00126300"), "user2"));
@@ -112,6 +114,8 @@ public class RegionSaveTest {
         assertArrayEquals("the old system file replaces the leftover one", system, read(new File(data("00126100"), "system")));
         assertArrayEquals(meta, read(new File(sdmc(), "title/00040000/00126100/data/00000001.metadata")));
         assertArrayEquals(card, read(new File(ext("00001261"), "user/guild1")));
+        assertArrayEquals(bytes(17, 7), read(new File(ext("00001261"), "user/hfkeep100")));
+        assertArrayEquals(bytes(0xe000, 8), read(new File(ext("00001261"), "user/hfkeep102")));
         // the old place has nothing left
         assertFalse(new File(data("00126300"), "user1").exists());
         assertFalse(new File(sdmc(), "title/00040000/00126300/data/00000001.metadata").exists());
@@ -130,6 +134,8 @@ public class RegionSaveTest {
         assertArrayEquals(user1, read(new File(copy, rel + "title/00040000/00126300/data/00000001/user1")));
         assertArrayEquals(meta, read(new File(copy, rel + "title/00040000/00126300/data/00000001.metadata")));
         assertArrayEquals(card, read(new File(copy, rel + "extdata/00000000/00001263/user/guild1")));
+        assertArrayEquals(bytes(17, 7), read(new File(copy, rel + "extdata/00000000/00001263/user/hfkeep100")));
+        assertArrayEquals(bytes(0xe000, 8), read(new File(copy, rel + "extdata/00000000/00001263/user/hfkeep102")));
         assertArrayEquals("the other region's leftovers are in the copy too", bytes(10, 9),
                 read(new File(copy, rel + "title/00040000/00126100/data/00000001/system")));
         assertArrayEquals(bytes(8, 9), read(new File(copy, rel + "extdata/00000000/00001261/user/hfoption")));

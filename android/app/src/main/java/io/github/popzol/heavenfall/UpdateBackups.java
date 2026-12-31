@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
@@ -125,6 +126,15 @@ public final class UpdateBackups implements SaveBackup {
     /** Retain copies with extra files, including anything added by hand after publication. */
     public static boolean covers(File newer, File old) {
         if (Files.isSymbolicLink(old.toPath()) || Files.isSymbolicLink(newer.toPath())) return false;
+        // The same archive number can hold a different hunter or an unfinished replacement.
+        if (old.isFile() && old.getName().matches("hfkeep[123]([0-5][0-9]|6[0-3])")) {
+            try {
+                return newer.isFile() && old.length() <= 0xe000 && newer.length() == old.length()
+                        && Arrays.equals(Files.readAllBytes(old.toPath()), Files.readAllBytes(newer.toPath()));
+            } catch (IOException e) {
+                return false;
+            }
+        }
         if (old.isFile()) return newer.isFile() && (old.length()==0 || newer.length()>0);
         File[] children = old.listFiles();
         if (children==null || !newer.isDirectory()) return false;

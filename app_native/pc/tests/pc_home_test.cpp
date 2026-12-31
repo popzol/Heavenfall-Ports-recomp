@@ -583,6 +583,8 @@ static void region_saves(const fs::path& work) {
     {  // 1. the new region has no save with hunters: the copy of both first, then the old region's save and extdata move
         const fs::path root = work / "rs_move", backups = work / "rs_move_backups" / "region";
         RegionSave(root, kUsa, "A", 2);
+        Spit(ExtOf(root,kUsa)/"user/hfkeep100","partial");
+        Spit(ExtOf(root,kUsa)/"user/hfkeep102","archive");
         Spit(DataOf(root, kEur) / "system", "system E");  // (the European game started once: no hunter yet)
         Spit(ExtOf(root, kEur) / "user" / "hfoption", "flags E");
         Spit(SdmcOf(root) / "title" / "00040000" / "0004008c" / "keep.txt", "another title");  // (never touched)
@@ -592,6 +594,7 @@ static void region_saves(const fs::path& work) {
         CHECK(Slurp(DataOf(root, kEur) / "system") == "system A" && Slurp(DataOf(root, kEur) / "user1") == std::string(100, 'h') + "A");
         CHECK(Slurp(DataOf(root, kEur) / "user2") == std::string(100, 'h') + "A" && fs::exists(DataOf(root, kEur) / "user3"));
         CHECK(Slurp(MetaOf(root, kEur)) == "meta A" && Slurp(ExtOf(root, kEur) / "user" / "cardbox") == "ext A");
+        CHECK(Slurp(ExtOf(root,kEur)/"user/hfkeep100")=="partial" && Slurp(ExtOf(root,kEur)/"user/hfkeep102")=="archive");
         CHECK(!fs::exists(ExtOf(root, kEur) / "user" / "hfoption"));
         CHECK(!fs::exists(DataOf(root, kUsa)) && !fs::exists(MetaOf(root, kUsa)) && !fs::exists(ExtOf(root, kUsa)));
         CHECK(save_has_hunters(root.string(), kEur) && !save_has_hunters(root.string(), kUsa));
@@ -602,6 +605,7 @@ static void region_saves(const fs::path& work) {
         CHECK(fs::equivalent(copy.parent_path(), backups, ec) && copy.filename().string().size() == 19 && Count(backups) == 1);
         CHECK(Slurp(CopyData(copy, kUsa) / "system") == "system A" && Slurp(CopyData(copy, kUsa) / "user1") == std::string(100, 'h') + "A");
         CHECK(Slurp(CopyMeta(copy, kUsa)) == "meta A" && Slurp(CopyExt(copy, kUsa) / "user" / "cardbox") == "ext A");
+        CHECK(Slurp(CopyExt(copy,kUsa)/"user/hfkeep100")=="partial" && Slurp(CopyExt(copy,kUsa)/"user/hfkeep102")=="archive");
         CHECK(Slurp(CopyData(copy, kEur) / "system") == "system E" && Slurp(CopyExt(copy, kEur) / "user" / "hfoption") == "flags E");
         CHECK(!fs::exists(fs::path(copy) / "title" / "00040000" / "0004008c"));
         // and back: the American game has none now, so it moves back; a second copy in the same second is -2
@@ -1370,7 +1374,7 @@ static void extra_copies(const fs::path& work) try {
     const auto old = Bank(true,2), user = Bank(true,3), card = Bank(false,4);
     std::vector<std::pair<std::string,std::string>> files = {
         {"hfxu1a",user},{"hfxu1b",old},{"hfxc1a",card},{"hfxc1b",Bank(false,3)},
-        {"hfkeep1",user+card},{"hfheav1",Heav()},{"hfold1",SampleRecord(81408,'A')}};
+        {"hfkeep1",user+card},{"hfkeep102",user+card},{"hfheav1",Heav()},{"hfold1",SampleRecord(81408,'A')}};
     std::string sets(0x2000,0), pool(0x1e000,0), dex(0x800,0);
     for (auto b : {&sets,&pool,&dex}) {
         (*b)[4]=(*b)[24]=1;
@@ -1386,6 +1390,7 @@ static void extra_copies(const fs::path& work) try {
     files.emplace_back("hfgqp1b",pool);
     files.emplace_back("hfdex1b",dex);
     for (auto& [name,b] : files) saves::Write(ext/name,b);
+    saves::Write(ext/"hfkeep100",user+card);
     CHECK(store.Sound() && store.Seed());
     std::string error;
     auto update = [&] { return backup_make((deep/"update").string(),store.root.string(),"v1","1.4.0",1700000000000LL,&error); };
@@ -1393,6 +1398,11 @@ static void extra_copies(const fs::path& work) try {
     CHECK(!before.empty() && error.empty());
     auto checked = saves::PathOf(before)/"00126100/extdata/user/hfxu1a";
     CHECK(saves::Read(checked)==user);
+    saves::Write(ext/"hfkeep100",user);
+    auto during = update();
+    CHECK(store.Sound() && !during.empty() && error.empty());
+    CHECK(saves::Read(checked.parent_path()/"hfkeep100")==user+card);
+    checked = saves::PathOf(during)/"00126100/extdata/user/hfxu1a";
     auto first = store.Latest();
     CHECK(!first.empty() && store.Valid(first) && saves::Read(ExtOf(first,kEur)/"user/hfxu1a")==user);
     for (auto& [name,b] : files) {
@@ -1432,6 +1442,62 @@ static void extra_copies(const fs::path& work) try {
     CHECK(store.Sound());
 } catch (const std::exception& e) { std::printf("Extra copies: %s\n",e.what()); CHECK(false); }
 
+static void numbered_copies(const fs::path& work) try {
+    saves::Store store(work/"live",work/"backups",work);
+    auto ext = ExtOf(store.root,kEur)/"user";
+    auto slot1 = Bank(true,3)+Bank(false,4);
+    auto card = Bank(false,4);
+    card[6]=2; PutWord(card,60,0x37f7060c);
+    auto slot2 = std::string(0x9000,0)+card;
+    card[6]=3; PutWord(card,60,0x2b88ac2a);
+    auto slot3 = std::string(0x9000,0)+card;
+    Spit(ext/"hfkeep100",slot1);
+    Spit(ext/"hfkeep102",slot1);
+    Spit(ext/"hfkeep201",slot2);
+    Spit(ext/"hfkeep363",slot3);
+    CHECK(store.Sound() && store.Seed());
+    auto first = store.Latest();
+    CHECK(saves::Inventory(first).size()==4);
+    store.Begin("region"); store.Done();
+    // A replacement in progress is copied verbatim but never triggers a damage prompt.
+    Spit(ext/"hfkeep100","partial");
+    CHECK(store.Sound() && store.Offer(false).id.empty() && store.Seed());
+    auto copy = store.Latest();
+    CHECK(saves::Read(ExtOf(copy,kEur)/"user/hfkeep100")=="partial");
+    CHECK(saves::Read(ExtOf(copy,kEur)/"user/hfkeep201")==slot2);
+    Spit(ext/"hfkeep100",std::string(0xe000,0));
+    CHECK(store.Sound() && store.Offer(true).id.empty());
+    Spit(ext/"hfkeep100","partial");
+    Spit(ext/"hfkeep102",slot2);
+    CHECK(!store.Sound() && store.Damaged().filename()=="hfkeep102");
+    for (int i=0; i<4; ++i) {
+        Spit(ext/"hfkeep102",slot1.substr(0,20+i));
+        CHECK(store.Seed());
+    }
+    CHECK(store.Valid(first) && store.Offer(false).id==copy.filename());
+    Spit(ext/"hfkeep163",slot1);
+    store.Answer(store.Offer(false).id,true);
+    CHECK(store.Sound() && Slurp(ext/"hfkeep102")==slot1 && Slurp(ext/"hfkeep163")==slot1);
+    // Import and undo replace matching archives without losing ones missing from either side.
+    auto source = work/"source";
+    Spit(ExtOf(source,kEur)/"user/hfkeep100",slot1);
+    Spit(ExtOf(source,kEur)/"user/hfkeep101",slot1);
+    Spit(ext/"quest1","event");
+    store.Begin("import");
+    auto undo = store.Latest();
+    store.Restore(source); store.Done();
+    CHECK(Slurp(ext/"hfkeep100")==slot1 && Slurp(ext/"hfkeep363")==slot3 && Slurp(ext/"quest1")=="event");
+    store.Begin("undo"); store.Restore(undo); store.Done();
+    CHECK(Slurp(ext/"hfkeep100")=="partial" && Slurp(ext/"hfkeep101")==slot1);
+    auto known = saves::Inventory(store.root,true);
+    for (auto name : {"hfkeep010","hfkeep164","hfkeep199","hfkeep3010","hfkeep10","hfkeep20x"})
+        Spit(ext/name,"unknown");
+    CHECK(saves::Inventory(store.root)==known);
+    bool refused = false;
+    try { saves::Inventory(store.root,true); } catch (...) { refused=true; }
+    CHECK(refused);
+} catch (const std::exception& e) { std::printf("Numbered copies: %s\n",e.what()); CHECK(false); }
+
 static void import_and_restore(const fs::path& work) try {
     auto root = work/"live", ext = ExtOf(root,kEur)/"user", data = DataOf(root,kEur);
     saves::Store store(root,work/"backups",work);
@@ -1439,6 +1505,7 @@ static void import_and_restore(const fs::path& work) try {
     Spit(ext/"card1",SampleRecord(494592,'A'));
     Spit(ext/"hfxu1a",Bank(true,3)); Spit(ext/"hfxc1b",Bank(false,4)); Spit(ext/"hfheav1",Heav());
     Spit(ext/"hfkeep1",Bank(true,2)+Bank(false,3)); Spit(ext/"quest1","event"); Spit(ext/"hfoption","options");
+    Spit(ext/"hfkeep102",Bank(true,3)+Bank(false,4));
     Spit(ExtOf(root,kUsa)/"user/hfxu1a",Bank(true,3));
     Spit(data.parent_path()/"00000001.metadata","meta");
     // The title's hunter files leave play together. Shared data and the other title stay.
@@ -1449,6 +1516,7 @@ static void import_and_restore(const fs::path& work) try {
     CHECK(Slurp(data/"user1")==SampleRecord(81408,'B'));
     CHECK(Slurp(ext/"card1")==SampleRecord(494592,'A') && Slurp(ext/"quest1")=="event" && Slurp(ext/"hfoption")=="options");
     CHECK(!fs::exists(ext/"hfxu1a") && !fs::exists(ext/"hfxc1b") && !fs::exists(ext/"hfheav1") && !fs::exists(ext/"hfkeep1"));
+    CHECK(Slurp(ext/"hfkeep102")==Bank(true,3)+Bank(false,4));
     CHECK(Slurp(ExtOf(root,kUsa)/"user/hfxu1a")==Bank(true,3));
     CHECK(Asides(root)==1);
     for (auto& f : fs::directory_iterator(root)) if (f.path().filename().string().starts_with("save-damaged-")) {
@@ -1666,6 +1734,7 @@ int main(int argc, char** argv) {
     save_choices(work/"choices");
     save_answers_end(work/"choices");
     extra_copies(work/"extras");
+    numbered_copies(work/"numbered");
     import_and_restore(work/"import_restore");
     copy_that_fails(work/"copy_fails");
     region_change(work, fixtures);

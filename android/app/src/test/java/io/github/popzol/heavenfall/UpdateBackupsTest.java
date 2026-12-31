@@ -65,6 +65,21 @@ public class UpdateBackupsTest {
         assertEquals(second, backups().expected());
     }
 
+    @Test
+    public void aReplacementInProgressDoesNotDisplaceTheLastCompleteCopy() throws IOException {
+        File old = new File(tmp.newFolder(), "hfkeep100");
+        File newer = new File(tmp.newFolder(), "hfkeep100");
+        byte[] full = new byte[0xe000];
+        full[full.length - 1] = 1;
+        Files.write(old.toPath(), full);
+        Files.write(newer.toPath(), new byte[17]);
+        assertFalse(UpdateBackups.covers(newer, old));
+        Files.write(newer.toPath(), new byte[full.length]);
+        assertFalse(UpdateBackups.covers(newer, old));
+        Files.write(newer.toPath(), full);
+        assertTrue(UpdateBackups.covers(newer, old));
+    }
+
     private String[] folders() {
         File[] kids = updates.listFiles(File::isDirectory);
         String[] names = kids == null ? new String[0] : Arrays.stream(kids).map(File::getName).toArray(String[]::new);

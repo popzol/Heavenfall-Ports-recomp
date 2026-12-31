@@ -120,7 +120,7 @@ inline Files Inventory(const Path& root, bool moving = false) {
             if (owned && disk::is_directory(entry)) {
                 SafeDir(entry,entry);
                 for (auto& child : disk::Children(entry)) self(child,self);
-            } else if (std::regex_match(rel,i<2 ? extra : data)) {
+            } else if (std::regex_match(rel,i<2 ? extra : data) || (i<2 && extras::Numbered(Utf(entry.filename())))) {
                 Require(!disk::is_symlink(entry) && disk::is_regular_file(entry));
                 files.insert(entry.lexically_relative(root));
             } else {
@@ -143,12 +143,14 @@ inline uint64_t CheckFile(const Text& name, const Text& bytes) {
     if (name.starts_with("hf") && !extras::Valid(name,bytes)) throw std::invalid_argument("Damaged Heavenfall data");
     return 0;
 }
-// Files are copied even when damaged. A whole restore replaces everything, so a partially good
+// Files are copied even when damaged. A restore replaces the playable save, so a partially good
 // snapshot must never displace the last fully checked one (marked "." in the in-memory set).
-inline Text Tree(const Path& root, const Path& to = {}, Files* good = nullptr, Files* bad = nullptr) {
+inline Text Tree(const Path& root, const Path& to = {}, Files* good = nullptr, Files* bad = nullptr,
+                 const Files& preserved = {}) {
     uint64_t tag = 0;
     bool sound = true;
     for (auto& n : Inventory(root)) {
+        if (preserved.contains(n)) continue;
         auto bytes = Read(root/n);
         auto name = Utf(n.filename());
         bool hunter = name.starts_with("user");
@@ -158,6 +160,8 @@ inline Text Tree(const Path& root, const Path& to = {}, Files* good = nullptr, F
                 Require(disk::exists(root/n.parent_path()/"system"));
                 good->insert(n/std::to_string(identity));
             }
+            // The same number can hold a different hunter or an unfinished replacement.
+            if (extras::Numbered(name)) good->insert(n/std::to_string(Hash(bytes)));
             good->insert(n);
         } catch (...) { sound = false; if (bad) bad->insert(n); }
         tag = Hash(bytes,Hash(std::to_string(bytes.size()),Hash(Utf(n),tag)));
@@ -352,28 +356,35 @@ struct Store {
         };
         // A system file replaces all slots of that title. A foreign bank would be ignored, but an
         // older import of the same hunter can match it. Keep the old set together outside play.
+        auto recovery = [](const Path& n) { return extras::Numbered(Utf(n.filename())); };
         bool ext[2]{};
-        for (auto& n : next) if (int i = part(n); i<2) ext[i] = true;
+        for (auto& n : next) if (int i = part(n); i<2 && !recovery(n)) ext[i] = true;
         auto stale = [&](const Path& n) {
             int i = part(n);
             if (i>=2 || ext[i] || !next.contains(parts[i+2]/"00000001/system")) return false;
             auto name = Utf(n.filename());
-            return name.starts_with("hf") && name.find_first_of("123")!=Text::npos;
+            return name.starts_with("hf") && !extras::Numbered(name) && name.find_first_of("123")!=Text::npos;
         };
         if (importing && std::any_of(live.begin(),live.end(),stale)) KeepAside(Stamp());
         auto replacing = [&](const Path& n) {
+            if (recovery(n)) return next.contains(n);
             if (!importing) return true;
             int i = part(n);
             if (i<2) return ext[i] || stale(n);
             return next.contains(parts[i]/"00000001/system") && (n.filename()!="00000001.metadata" || next.contains(n));
         };
         for (auto& n : next) SafeDir((root/n).parent_path(),root);
-        for (auto& n : live) if (replacing(n)) Require(disk::remove(root/n));
+        // Older copies can predate the numbered archives. They never select a live bank.
+        Files preserved;
+        for (auto& n : live) {
+            if (replacing(n)) Require(disk::remove(root/n));
+            else if (!importing) preserved.insert(n);
+        }
         for (auto& n : next) if (replacing(n)) {
             Move(stage/n,root/n);
             Require(Read(root/n)==Read(copy/n));
         }
-        if (!importing) Require(Tree(root)==tag);
+        if (!importing) Require(Tree(root,{},nullptr,nullptr,preserved)==tag);
     }
     // A prompt is read-only. Echo its snapshot id on the explicit choice to avoid acting on a different copy.
     struct Prompt { Text id, message, restore, keep; };

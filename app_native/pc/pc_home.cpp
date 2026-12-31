@@ -852,7 +852,11 @@ static bool CoversSave(const fs::path& newer, const fs::path& old) {
     for (auto& f : disk::Children(old)) {
         auto next = newer/f.filename();
         if (disk::is_symlink(f) || disk::Type(f)!=disk::Type(next)) return false;
-        if (disk::is_directory(f) ? !CoversSave(next,f) : disk::file_size(f) && !disk::file_size(next)) return false;
+        if (disk::is_directory(f)) {
+            if (!CoversSave(next,f)) return false;
+        } else if (saves::extras::Numbered(saves::Utf(f.filename()))) {
+            if (saves::Read(f)!=saves::Read(next)) return false;
+        } else if (disk::file_size(f) && !disk::file_size(next)) return false;
     }
     return true;
 }

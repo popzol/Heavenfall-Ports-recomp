@@ -40,8 +40,18 @@ inline bool Bank(View b, bool user, int slot) {
 }
 
 inline bool Empty(View b) { return b.find_first_not_of('\0')==View::npos; }
-inline bool Kept(View b, int slot) {
-    if (b.size()!=0xb000 && b.size()!=0xe000) return false;
+// hfkeepN00 stages the replacement of hfkeepN. 01..63 hold further hunters from slot N.
+inline bool Numbered(View name) {
+    return name.size()==9 && name.starts_with("hfkeep") && name[6]>='1' && name[6]<='3' &&
+        name.substr(7).find_first_not_of("0123456789")==View::npos && name.substr(7)<="63";
+}
+inline bool Kept(View name, View b) {
+    if (name.size()!=7) {
+        if (!Numbered(name)) return false;
+        if (name.ends_with("00")) return true; // An interrupted write is normal here.
+    }
+    if (b.size()!=0xe000 && !(name.size()==7 && b.size()==0xb000)) return false;
+    int slot = name[6]-'0';
     auto user = b.substr(0,b.size()-0x5000), card = b.substr(user.size());
     // Either half can still be free.
     return Empty(user) ? Bank(card,false,slot) : Bank(user,true,slot) && (Empty(card) || Bank(card,false,slot));
@@ -67,7 +77,7 @@ inline bool Heav(View b, int slot) {
 }
 inline bool Valid(View name, View b) {
     if (name.starts_with("hfheav")) return Heav(b,name.back()-'0');
-    if (name.starts_with("hfkeep")) return Kept(b,name.back()-'0');
+    if (name.starts_with("hfkeep")) return Kept(name,b);
     int slot = name[name.size()-2]-'0';
     if (name.starts_with("hfxu") || name.starts_with("hfxc")) return Bank(b,name[3]=='u',slot);
     // Layered Sets, Quest Pool and Shiny Dex checksum just the body.
