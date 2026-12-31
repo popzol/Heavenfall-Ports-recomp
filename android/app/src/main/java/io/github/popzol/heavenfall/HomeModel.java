@@ -113,6 +113,8 @@ public final class HomeModel {
         public Source update = Source.MISSING;
         public Source xx = Source.MISSING;
         public Source mh4g = Source.MISSING;
+        /** The edition has sets with MH4G ({@link Editions.Edition#offersMh4g}); without them the app never names that game's content. */
+        public boolean mh4gOffered = true;
         /**
          * The name of the file each of the three was judged by (null when none): a problem names it, so a folder with
          * several copies shows which one is wrong (B563).
@@ -555,7 +557,7 @@ public final class HomeModel {
         // the update's dump is always a setup need: the library's build and the game's start both read it, installed or not
         list.add(sourceCheck("update", in.update, true, in.updateFile));
         list.add(sourceCheck("xx", in.xx, false, in.xxFile));
-        list.add(sourceCheck("mh4g", in.mh4g, false, in.mh4gFile));
+        if (in.mh4gOffered) list.add(sourceCheck("mh4g", in.mh4g, false, in.mh4gFile));
         return list;
     }
 
@@ -661,6 +663,7 @@ public final class HomeModel {
     private static void more(Input in, Output out) {
         out.moreShown = EnumSet.allOf(More.class);
         if (!in.undoImport) out.moreShown.remove(More.UNDO_IMPORT);
+        if (!in.mh4gOffered) out.moreShown.remove(More.MH4G);
         out.more = EnumSet.noneOf(More.class);
         out.moreWhy = new EnumMap<>(More.class);
         for (More m : out.moreShown) {

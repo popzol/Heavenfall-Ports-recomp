@@ -16,7 +16,7 @@ import org.junit.Test;
 
 public class UpdateCheckTest {
     private FakeServer server;
-    private final Editions editions = Support.editions();
+    private final Editions editions = Support.editionsWithMh4g();
     private final Editions.Edition beta = editions.first();
 
     @Before

@@ -308,6 +308,11 @@ std::string Edition::set(const std::string& key) const {
 std::string Edition::set_name(const std::string& region, bool xx, const std::string& variant, bool mh4g) const {
     return set(variant_set_key(region, xx, variant, mh4g));
 }
+bool Edition::offers_mh4g() const {
+    for (const auto& kv : sets)
+        if (kv.first.find("_4g") != std::string::npos) return true;
+    return false;
+}
 std::vector<std::string> Edition::wanted_names() const {
     std::vector<std::string> names;
     for (const auto& kv : sets) names.push_back(kv.second);
@@ -1601,7 +1606,8 @@ Outcome update(const Request& rq, Report& report, const std::atomic<bool>* cance
     in.variant = rq.variant;
     // MH XX as the player gave it: a file moved or deleted since is not a reason to fail at every start (below)
     const bool xx_given = !rq.xx.empty(), want_xx = xx_given && IsFile(rq.xx);
-    const bool mh4g_given = !rq.mh4g.empty(), want_mh4g = mh4g_given && IsFile(rq.mh4g);
+    // (a file kept from a program that offered MH4G is left alone, unless --mount asked for it)
+    const bool mh4g_given = !rq.mh4g.empty() && (rq.mh4g_required || ed->offers_mh4g()), want_mh4g = mh4g_given && IsFile(rq.mh4g);
     if (latest.ok) {
         const pcrel::Release& rel = latest.release;
         in.has_release = true;

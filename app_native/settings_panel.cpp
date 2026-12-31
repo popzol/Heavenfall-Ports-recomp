@@ -5105,7 +5105,7 @@ void heavenfall_rows(std::vector<Row>& r) {
     }
 #ifndef __ANDROID__
     pc_game_rows(r, pc_xx_game(), hf_installed_xx());  // heavenfall: MH XX's file, chosen or forgotten (pc/settings_pc_files.inc)
-    pc_game_rows(r, pc_mh4g_game(), hf_installed_mh4g());  // and MH4G's
+    if (pc_mh4g_offered()) pc_game_rows(r, pc_mh4g_game(), hf_installed_mh4g());  // and MH4G's
 #endif
     header(r, "hf.head.content", say("Content", "Contenido"));
     add_bool(r, "hf.layered", "Layered Gear", &o.layered_gear);

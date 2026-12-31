@@ -46,6 +46,11 @@ PcOptionalGame pc_xx_game() {
                 "Heavenfall se hace sin MH XX desde el próximo inicio. El archivo no se toca."),
             []() { app_call_activity("showXxPick"); }, []() { app_call_activity("forgetXx"); }, file};
 }
+// The mod's edition has sets with it (editions.json)
+bool pc_mh4g_offered() {
+    const auto& list = hfhome::editions().list;
+    return !list.empty() && list[0].offers_mh4g();
+}
 PcOptionalGame pc_mh4g_game() {
     static std::string file;
     static Uint64 read_at;

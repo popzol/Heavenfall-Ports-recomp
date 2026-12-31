@@ -50,6 +50,27 @@ public class ScreenLogicTest {
         assertEquals(Source.GOOD, in.xx);
     }
 
+    /** An edition without MH4G's sets: the file in the folder is as none, and nothing names it. */
+    @Test
+    public void mh4gIsNeverNamedWhenTheEditionHasNoSetsWithIt() {
+        PhoneFacts f = new PhoneFacts();
+        f.permission = true;
+        f.folder = new File("x");
+        f.found = new DumpScan.Found(Source.GOOD, new File("g"), Source.GOOD, new File("u"), Source.MISSING, null,
+                Source.GOOD, new File("4g"), "usa", new java.util.ArrayList<>(), new java.util.ArrayList<>());
+        HomeModel model = new HomeModel(Support.tuning(), null);
+        for (boolean offered : new boolean[] {true, false}) {
+            HomeModel.Input in = new HomeModel.Input();
+            f.applyTo(in, offered);
+            assertEquals(offered ? Source.GOOD : Source.MISSING, in.mh4g);
+            HomeModel.Output out = model.compute(in);
+            assertEquals(offered, out.moreShown.contains(HomeModel.More.MH4G));
+            boolean named = false;
+            for (HomeModel.Check c : out.checks) named |= c.label.key.equals("hf_check_mh4g");
+            assertEquals(offered, named);
+        }
+    }
+
     /** The library: none, built by other tools, for another mod, good. */
     @Test
     public void libraryStates() {

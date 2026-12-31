@@ -47,6 +47,19 @@ final class Support {
         throw new IllegalStateException("no assets from " + new File(".").getAbsolutePath());
     }
 
+    /** The app's table as an edition that also publishes MH4G's sets would have it. */
+    static Editions editionsWithMh4g() {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("\"((?:usa|eur)(?:_xx)?)(\\.\\w+)?\": \"(HeavenfallBeta-android-(?:USA|EUR)(?:-XX)?)([-\\w]*)\\.hfpatch\"").matcher(editionsJson());
+        StringBuffer out = new StringBuffer();
+        while (m.find()) {
+            String variant = m.group(2) == null ? "" : m.group(2);
+            m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(m.group() + ", \"" + m.group(1) + "_4g" + variant
+                    + "\": \"" + m.group(3) + "-4G" + m.group(4) + ".hfpatch\""));
+        }
+        return Editions.parse(m.appendTail(out).toString());
+    }
+
     static Editions editions() {
         return Editions.parse(editionsJson());
     }

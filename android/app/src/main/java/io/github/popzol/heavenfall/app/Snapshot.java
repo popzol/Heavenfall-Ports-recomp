@@ -27,7 +27,7 @@ final class Snapshot {
         Context c = context.getApplicationContext();
         PhoneReader.readAsync(c, facts -> {
             HomeModel.Input in = new HomeModel.Input();
-            facts.applyTo(in);
+            facts.applyTo(in, Config.editions(c).first().offersMh4g());
             UpdateCheck.Latest last = UpdateChecker.last();
             if (last != null) UpdateCheck.fill(last, Config.editions(c), in);
             if (UpdateService.running()) in.job = HomeModel.Job.RUNNING;

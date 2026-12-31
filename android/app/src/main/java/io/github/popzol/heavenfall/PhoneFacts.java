@@ -73,12 +73,18 @@ public final class PhoneFacts {
     }
 
     public void applyTo(HomeModel.Input in) {
+        applyTo(in, true);
+    }
+
+    /** {@code mh4gOffered}: the edition has sets with MH4G ({@link Editions.Edition#offersMh4g}); without them its file counts as none. */
+    public void applyTo(HomeModel.Input in, boolean mh4gOffered) {
+        in.mh4gOffered = mh4gOffered;
         in.storage = storage();
         boolean ready = in.storage == HomeModel.Storage.READY;
         in.game = ready ? found.game : HomeModel.Source.MISSING;
         in.update = ready ? found.update : HomeModel.Source.MISSING;
-        in.mh4g = ready ? found.mh4g : HomeModel.Source.MISSING;
-        in.mh4gFile = ready && found.mh4gFile != null ? found.mh4gFile.getName() : null;
+        in.mh4g = ready && mh4gOffered ? found.mh4g : HomeModel.Source.MISSING;
+        in.mh4gFile = ready && mh4gOffered && found.mh4gFile != null ? found.mh4gFile.getName() : null;
         in.xx = ready ? found.xx : HomeModel.Source.MISSING;
         in.gameFile = ready && found.gameFile != null ? found.gameFile.getName() : null;
         in.updateFile = ready && found.updateFile != null ? found.updateFile.getName() : null;

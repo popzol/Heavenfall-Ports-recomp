@@ -6,8 +6,6 @@
 
 ### 1.4.0
 
-- Heavenfall Beta 0.5.1 can add Monster Hunter 4G's exclusive looks and event quests, and its gear as a cheat.
-- Choose your own copy of Monster Hunter 4G 1.2 (Rev 1) in the installer or on the Heavenfall page of the settings.
 - Compatible builds use 178 MiB of game memory by default when enough RAM is available.
 - You can restore the original limit under System by turning off Expanded game memory.
 - After Continue, the loading screen stays visible briefly while missing village textures finish loading.
@@ -64,8 +62,6 @@
 
 ### 1.4.0
 
-- Heavenfall Beta 0.5.1 can add Monster Hunter 4G's exclusive looks and event quests, and its gear as a cheat.
-- They come from your own copy of Monster Hunter 4G 1.2 (Rev 1): More, Monster Hunter 4G.
 - Compatible builds use 178 MiB of game memory by default when enough RAM is available.
 - You can restore the original limit under System by turning off Expanded game memory.
 - After Continue, the loading screen stays visible briefly while missing village textures finish loading.
@@ -975,8 +971,6 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ### 1.4.0
 
-- Heavenfall Beta 0.5.1 puede añadir los aspectos y misiones de evento exclusivos de Monster Hunter 4G, y su equipo como truco.
-- Elige tu propia copia de Monster Hunter 4G 1.2 (Rev 1) en el instalador o en la página Heavenfall de los ajustes.
 - Las versiones compatibles usan 178 MiB para el juego por defecto si hay suficiente RAM disponible.
 - Puedes recuperar el límite original desactivando Memoria ampliada del juego en Sistema.
 - Tras Continuar, la pantalla de carga permanece unos instantes mientras terminan de cargarse las texturas del pueblo.
@@ -1033,8 +1027,6 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ### 1.4.0
 
-- Heavenfall Beta 0.5.1 puede añadir los aspectos y misiones de evento exclusivos de Monster Hunter 4G, y su equipo como truco.
-- Salen de tu propia copia de Monster Hunter 4G 1.2 (Rev 1): Más, Monster Hunter 4G.
 - Las versiones compatibles usan 178 MiB para el juego por defecto si hay suficiente RAM disponible.
 - Puedes recuperar el límite original desactivando Memoria ampliada del juego en Sistema.
 - Tras Continuar, la pantalla de carga permanece unos instantes mientras terminan de cargarse las texturas del pueblo.

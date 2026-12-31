@@ -68,7 +68,7 @@ public class UpdateRunnerTest {
     @Before
     public void start() throws IOException {
         server = new FakeServer();
-        editions = Support.editions();
+        editions = Support.editionsWithMh4g();
         beta = editions.first();
         File root = tmp.newFolder("job");
         gameFolder = tmp.newFolder("game folder");

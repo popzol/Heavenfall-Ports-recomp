@@ -210,15 +210,13 @@ static void editions_and_variants() {
                     const std::string name = beta.set_name(region, xx, v), up = region == std::string(kEur) ? "EUR" : "USA";
                     CHECK(name == "HeavenfallBeta-android-" + up + (xx ? "-XX" : "") + (*v ? std::string("-") + v : "") + ".hfpatch");
                 }
-        // and as many with Monster Hunter 4G's exclusives: never one of the names above
+        // none with Monster Hunter 4G's exclusives in this edition; one that has them names them apart
+        CHECK(beta.sets.size() == 28 && !beta.offers_mh4g() && beta.set_name(kEur, false, "", true).empty());
+        Edition with;
         for (const char* v : {"", "HUD90", "HUD80", "HUD70", "HUD60", "HUD50", "TwoScreens"})
             for (bool xx : {false, true})
-                CHECK(beta.set_name(kEur, xx, v, true) == std::string("HeavenfallBeta-android-EUR") + (xx ? "-XX" : "") + "-4G" +
-                                                              (*v ? std::string("-") + v : "") + ".hfpatch");
-        const auto with_4g = std::count_if(beta.sets.begin(), beta.sets.end(), [](const auto& kv) {
-            return kv.first.find("_4g") != std::string::npos && kv.second.find("-4G") != std::string::npos;
-        });
-        CHECK(with_4g == 28 && beta.sets.size() == 28 + 28);
+                with.sets.push_back({variant_set_key(kEur, xx, v, true), std::string(v) + (xx ? "-XX" : "") + "-4G"});
+        CHECK(with.offers_mh4g() && with.set_name(kEur, true, "HUD80", true) == "HUD80-XX-4G" && with.set_name(kEur, true, "HUD80").empty());
         CHECK(beta.title == "0004000000126300" && beta.update_title == "0004000E00126300" && beta.titles.size() == 2);
         CHECK(beta.titles.size() == 2 && beta.titles[0].first == kUsa && beta.titles[0].second.first == "0004000000126300" &&
               beta.titles[0].second.second == "0004000E00126300");

@@ -106,6 +106,8 @@ struct Edition {
     // The file of the region's set, with MH XX or not, of a variant ("" its default set). With MH4G's exclusives it is a
     // difference over the region's default set (with MH XX or not) that holds the variant too
     std::string set_name(const std::string& region, bool xx, const std::string& variant = "", bool mh4g = false) const;
+    // Whether it publishes sets with MH4G's exclusives: without them the program never asks for that game's file
+    bool offers_mh4g() const;
     // Every file a release of this edition may carry: the sets, then the shared file
     std::vector<std::string> wanted_names() const;
 };

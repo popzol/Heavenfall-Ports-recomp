@@ -1,6 +1,7 @@
 package io.github.popzol.heavenfall;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -102,7 +103,9 @@ public class EditionsTest {
 
     @Test
     public void mh4gNamesFollowTheRegionAndXxAndPrecedeTheVariant() {
-        Editions.Edition e = Support.editions().first();
+        assertFalse("0.5.1 has no sets with MH4G", Support.editions().first().offersMh4g());
+        Editions.Edition e = Support.editionsWithMh4g().first();
+        assertTrue(e.offersMh4g());
         for (String region : new String[] {"usa", "eur"}) {
             for (boolean xx : new boolean[] {false, true}) {
                 String prefix = e.setName(region, xx).replace(".hfpatch", "-4G");

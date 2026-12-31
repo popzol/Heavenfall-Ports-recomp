@@ -73,8 +73,8 @@
     <string name="hf_advice_game_region">Heavenfall needs the American or the European Monster Hunter 4 Ultimate.</string>
     <string name="hf_problem_game_version">This is not Monster Hunter 4 Ultimate</string>
     <string name="hf_advice_game_version">Choose the American or the European Monster Hunter 4 Ultimate.</string>
-    <string name="hf_problem_game_mh4g">Monster Hunter 4G cannot replace MH4U</string>
-    <string name="hf_advice_game_mh4g">Copy the American or European Monster Hunter 4 Ultimate and its update here. Keep MH4G for its extra content.</string>
+    <string name="hf_problem_game_mh4g">Monster Hunter 4G works with Heavenfall on an emulator only</string>
+    <string name="hf_advice_game_mh4g">This app needs the American or European Monster Hunter 4 Ultimate. For Monster Hunter 4G, use Heavenfall\'s Windows program or web page.</string>
     <string name="hf_problem_game_incomplete">Your copy of the game is incomplete</string>
     <string name="hf_advice_game_incomplete">The file was cut short while it was copied or downloaded. Copy it again whole and wait for the copy to finish.</string>
     <string name="hf_problem_file">File: %1$s</string>

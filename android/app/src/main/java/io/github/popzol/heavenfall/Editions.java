@@ -100,6 +100,14 @@ public final class Editions {
         public String setName(String region, boolean withXx, boolean withMh4g, String variant) {
             return sets.get(Variants.setKey(region, withXx, withMh4g, variant));
         }
+
+        /** Whether the edition publishes sets with Monster Hunter 4G's exclusives. Without them the app never offers that game. */
+        public boolean offersMh4g() {
+            for (String key : sets.keySet()) {
+                if (key.endsWith("_4g") || key.contains("_4g.")) return true;
+            }
+            return false;
+        }
         // END heavenfall
 
         // BEGIN heavenfall (E3): the European game beside the American one

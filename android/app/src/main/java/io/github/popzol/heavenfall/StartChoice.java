@@ -57,7 +57,7 @@ public final class StartChoice {
             notes.add(new Text(in.xx == HomeModel.Source.GOOD ? "hf_note_xx_missing" : "hf_note_remove_xx"));
         }
         if (keepsMh4g(in) && !mh4g) {
-            notes.add(new Text(in.mh4g == HomeModel.Source.GOOD ? "hf_note_mh4g_missing" : "hf_note_remove_mh4g"));
+            notes.add(new Text(in.mh4g == HomeModel.Source.GOOD || !in.mh4gOffered ? "hf_note_mh4g_missing" : "hf_note_remove_mh4g"));
         }
         return notes;
     }

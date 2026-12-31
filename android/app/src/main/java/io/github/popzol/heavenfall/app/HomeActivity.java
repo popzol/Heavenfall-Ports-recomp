@@ -283,7 +283,7 @@ public final class HomeActivity extends ScreenActivity implements UpdateService.
 
     private void recompute() {
         if (!loaded) return;
-        facts.applyTo(input);
+        facts.applyTo(input, Config.editions(this).first().offersMh4g());
         // The folder can change region after the network answer arrived.
         if (UpdateChecker.last() != null) UpdateCheck.fill(UpdateChecker.last(), Config.editions(this), input);
         if (UpdateService.running()) input.job = HomeModel.Job.RUNNING;
