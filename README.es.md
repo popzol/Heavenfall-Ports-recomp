@@ -144,21 +144,23 @@ gestor del SDK (`sdkmanager "cmake;3.22.1"`), o indica otro CMake con `cmake.dir
 sale el APK de depuración, `android/app/build/outputs/apk/debug/app-debug.apk`. Las pruebas unitarias:
 `cd android && sh ./gradlew testDebugUnitTest`.
 
-Una versión publicada la hace GitHub Actions (`.github/workflows/build.yml`) en dos trabajos:
+Una versión publicada la hace GitHub Actions (`.github/workflows/build.yml`) en tres trabajos:
 
 - **build** (cada push, pull request y etiqueta) arma el APK de depuración y corre las pruebas; con una etiqueta
   `v<versión>` (la de `heavenfall/VERSION`) arma además el APK de la versión, sin firmar. Nunca ve la clave de firma.
+- **pc** (lo mismo) arma el programa de PC, `MH4UHeavenfallPC-windows.zip`, y su suma.
 - **release** (solo etiquetas) corre en el entorno de GitHub `release`, y solo para una etiqueta cuyo commit está en
   `main`. Firma ese APK con los secretos del entorno `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` y
   `KEY_PASSWORD`, lo comprueba (alineado a 16 KB, la firma, nunca la clave de depuración) y crea la versión con
-  `Heavenfall-android.apk`, `Heavenfall-android.apk.sha256` y `Heavenfall-android-release.json` (los archivos de la
-  versión con la forma de la respuesta de GitHub, que la app lee cuando no alcanza la API de GitHub). Sin los cuatro
-  secretos falla: nunca firma con la clave de depuración.
+  el APK, el programa de PC, sus sumas, `Heavenfall-android-build.json` y `Heavenfall-release.json` (los archivos de la
+  versión con la forma de la respuesta de GitHub, que las apps leen cuando no alcanzan la API de GitHub;
+  `Heavenfall-android-release.json` es lo mismo para las primeras versiones de Android). Sin los cuatro secretos falla:
+  nunca firma con la clave de depuración.
 
 Una vez, antes de la primera versión, el dueño del repositorio prepara el entorno: Settings, Environments, New
-environment `release`; en Deployment protection rules, Required reviewers (quienes aprueban cada versión) y, en
-Deployment branches and tags, solo las etiquetas `v*`; después los cuatro secretos como secretos del entorno (y
-borrados de los secretos del repositorio). Cada versión espera entonces la aprobación de un revisor antes de firmarse.
+environment `release`; en Deployment branches and tags, solo las etiquetas `v*`; después los cuatro secretos como
+secretos del entorno (y borrados de los secretos del repositorio). No hay revisor: la versión de una etiqueta se firma y
+se publica sola cuando pasan los dos armados.
 
 Las acciones van fijadas a su commit, el CMake y el Ninja de la CI a los hashes de sus wheels
 (`.github/ci-requirements.txt`) y el wrapper de Gradle a la suma de su distribución (`distributionSha256Sum`); el jar

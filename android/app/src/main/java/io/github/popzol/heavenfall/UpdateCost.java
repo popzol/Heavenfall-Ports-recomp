@@ -87,7 +87,7 @@ public final class UpdateCost {
      * no objects. The app is not replaced.
      */
     static UpdateCost ofVariant(HomeModel.Input in, Installed installed, String variant, boolean libraryBad, Tuning tuning) {
-        long bytes = modBytes(in, installed.withXx, installed.withMh4g, variant);
+        long bytes = modBytes(in, installed.withXx, installed.withMh4g && in.mh4gOffered, variant);
         Build build = libraryBad && in.objectCacheBytes <= 0 ? Build.ALL : Build.PART;
         long seconds = installed.fullBuildSeconds > 0 ? installed.fullBuildSeconds : tuning.buildSeconds;
         return new UpdateCost(bytes, false, build, Math.max(1, (seconds + 59) / 60), tuning.bigDownloadMb);

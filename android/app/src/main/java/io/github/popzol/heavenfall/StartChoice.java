@@ -25,7 +25,9 @@ public final class StartChoice {
     /** Install, Update to X, Build and Reinstall (a mod changed outside the app), from the big button. */
     public static StartChoice forAction(HomeModel.Action action, HomeModel.Input in) {
         if (action == HomeModel.Action.BUILD || action == HomeModel.Action.APPLY_OPTIONS) {   // (A16: the options keep MH XX as it is)
-            return new StartChoice(keepsXx(in), keepsMh4g(in), false, false,
+            // (options are applied from a release: an edition without MH4G's sets has none to keep it with)
+            boolean mh4g = keepsMh4g(in) && (action == HomeModel.Action.BUILD || in.mh4gOffered);
+            return new StartChoice(keepsXx(in), mh4g, false, false,
                     action == HomeModel.Action.APPLY_OPTIONS ? in.latestMod : "", "");
         }
         if (action == HomeModel.Action.REINSTALL) return reinstall(in);

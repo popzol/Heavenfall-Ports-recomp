@@ -17,7 +17,7 @@
 - Importing a save without extra data sets the old hunters’ Heavenfall files aside.
 - The app warns you if it cannot make an automatic backup.
 - After an interrupted import or folder change, you choose between the earlier save and the current one.
-- If a moderator removes you from a room, the game now always says so instead of a lost connection.
+- When a moderator removes you from a room, a slow device no longer calls it a lost connection.
 
 ### 1.3.0
 
@@ -75,7 +75,7 @@
 - Importing a save without extra data sets the old hunters’ Heavenfall files aside.
 - The app warns you if it cannot make an automatic backup.
 - After an interrupted import or folder change, you choose between the earlier save and the current one.
-- If a moderator removes you from a room, the game now always says so instead of a lost connection.
+- When a moderator removes you from a room, a slow device no longer calls it a lost connection.
 - When Heavenfall updates, the time left no longer says under a minute with several to go.
 
 ### 1.3.0
@@ -984,7 +984,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Al importar una partida sin datos adicionales, los archivos de Heavenfall de los cazadores anteriores se guardan aparte.
 - La aplicación te avisa si no puede hacer una copia automática.
 - Tras una importación o un cambio de carpeta interrumpidos, eliges entre la partida anterior y la actual.
-- Si un moderador te echa de una sala, el juego siempre lo dice ahora, en vez de hablar de una conexión perdida.
+- Si un moderador te echa de una sala, un dispositivo lento ya no dice que se perdió la conexión.
 
 ### 1.3.0
 
@@ -1042,7 +1042,7 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 - Al importar una partida sin datos adicionales, los archivos de Heavenfall de los cazadores anteriores se guardan aparte.
 - La aplicación te avisa si no puede hacer una copia automática.
 - Tras una importación o un cambio de carpeta interrumpidos, eliges entre la partida anterior y la actual.
-- Si un moderador te echa de una sala, el juego siempre lo dice ahora, en vez de hablar de una conexión perdida.
+- Si un moderador te echa de una sala, un dispositivo lento ya no dice que se perdió la conexión.
 - Al actualizar Heavenfall, el tiempo restante ya no dice menos de un minuto cuando faltan varios.
 
 ### 1.3.0

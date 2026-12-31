@@ -134,16 +134,18 @@ manager (`sdkmanager "cmake;3.22.1"`), or name another CMake with `cmake.dir` in
 `android/mh4u.keystore` you get the debug APK, `android/app/build/outputs/apk/debug/app-debug.apk`. The unit tests:
 `cd android && sh ./gradlew testDebugUnitTest`.
 
-A release is made by GitHub Actions (`.github/workflows/build.yml`) in two jobs:
+A release is made by GitHub Actions (`.github/workflows/build.yml`) in three jobs:
 
 - **build** (every push, pull request and tag) builds the debug APK and runs the tests; on a tag `v<version>` (the
   version in `heavenfall/VERSION`) it also builds the release APK, unsigned. It never sees the signing key.
+- **pc** (the same) builds the PC program, `MH4UHeavenfallPC-windows.zip`, and its checksum.
 - **release** (tags only) runs in the GitHub environment `release`, and only for a tag whose commit is on `main`. It
   signs that APK with the environment's secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and
   `KEY_PASSWORD`, checks it (16 KB alignment, the signature, never the debug key) and creates the release with
-  `Heavenfall-android.apk`, `Heavenfall-android.apk.sha256` and `Heavenfall-android-release.json` (the release's files
-  in the shape of GitHub's own answer, which the app reads when GitHub's API is out of reach). Without the four secrets
-  it fails: it never signs with the debug key.
+  the APK, the PC program, their checksums, `Heavenfall-android-build.json` and `Heavenfall-release.json` (the release's
+  files in the shape of GitHub's own answer, which the apps read when GitHub's API is out of reach;
+  `Heavenfall-android-release.json` is the same for the first Android versions). Without the four secrets it fails: it
+  never signs with the debug key.
 
 Once, before the first release, the repository's owner sets the environment up: Settings, Environments, New
 environment `release`; under Deployment branches and tags, the tags `v*` only; then the four secrets as the environment's

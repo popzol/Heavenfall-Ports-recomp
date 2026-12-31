@@ -387,6 +387,15 @@ public class HomeModelTest {
         in.mh4g = Source.GOOD;
         assertEquals(Action.APPLY_OPTIONS, run(in).action);
         assertTrue(run(in).enabled);
+        // an edition without MH4G's sets never asks for that game: the options are applied without it, and it is said
+        in.mh4gOffered = false;
+        in.mh4g = Source.MISSING;
+        out = run(in);
+        assertEquals(Action.APPLY_OPTIONS, out.action);
+        assertTrue(out.enabled && out.notes.contains(new Text("hf_note_mh4g_missing")));
+        StartChoice choice = StartChoice.forAction(out.action, in);
+        assertTrue(choice.xx && !choice.mh4g);
+        assertTrue("Build again keeps the mod as it is", StartChoice.forAction(Action.BUILD, in).mh4g);
     }
 
     /** Catches the main button staying "Play" while the chosen options need a version of the mod that is not installed. */

@@ -467,6 +467,7 @@ public final class HomeModel {
                 out.targetVersion = displayVersion(in.latestMod);
                 out.optionsQuestion = new Text("hf_ask_options_update", out.targetVersion);
             }
+            out.notes.addAll(StartChoice.forAction(out.action, in).removals(in));
             out.button = new Text("hf_btn_apply_options");
             out.state = new Text("hf_state_apply_options");
             out.includesBuild = true;
@@ -475,7 +476,7 @@ public final class HomeModel {
             if (installed.withXx && in.xx != Source.GOOD) {
                 blocks.add(requiredCopy("xx", in.xx, in.xxFile, ApplyError.Failure.XX_NEEDED));
             }
-            if (installed.withMh4g && in.mh4g != Source.GOOD) {
+            if (installed.withMh4g && in.mh4gOffered && in.mh4g != Source.GOOD) {
                 blocks.add(requiredCopy("mh4g", in.mh4g, in.mh4gFile, ApplyError.Failure.MH4G_NEEDED));
             }
             blocks.addAll(heavy(in, true, true));

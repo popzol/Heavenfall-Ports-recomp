@@ -980,16 +980,17 @@ static void updates(const fs::path& work, const fs::path& fixtures) {
     CHECK(library_now(p, lib) == Library::good);  // (the same code as the library was built from)
 
     // MH XX given: the sets with MH XX; its path kept
-    {  // MH4G asked for and this release has no set with it: --mount says so and changes nothing
+    {  // MH4G asked for and this edition has no set with it: --mount says so and changes nothing
         const std::string mh4g = (fixtures / "made_up_mh4g.cxi.bin").string();
         CHECK(run_mount({"--mount", "--game-folder", "G", "--mh4g", mh4g}, "") == 1);
         CHECK(run_mount({"--mount", "--game-folder", "G", "--mh4g", mh4g + ".gone"}, "") == 1);
         CHECK(read_installed(p, &inst) && !inst.mh4g && mh4g_path_in(p.dir).empty());
         CHECK(set_mh4g_path_in(p.dir, mh4g) && mh4g_path_in(p.dir) == mh4g && xx_path(p).empty());
-        CHECK(set_mh4g_path_in(p.dir, "") && mh4g_path_in(p.dir).empty());
     }
     const std::string xx = (fixtures / "made_up_xx.cxi.bin").string();
     CHECK(run_mount({"--mount", "--game-folder", "G", "--xx", xx}, game) == 0);
+    CHECK(!mh4g_path_in(p.dir).empty());  // the path a version with MH4G kept stays for the next one that uses it
+    CHECK(set_mh4g_path_in(p.dir, "") && mh4g_path_in(p.dir).empty());
     CHECK(read_installed(p, &inst) && inst.xx && inst.set_name == "HeavenfallBeta-android-USA-XX.hfpatch");
     CHECK(xx_path(p) == xx);
     CHECK(run_mount({"--mount", "--game-folder", "G", "--xx", (work / "none.3ds").string()}, game) == 1);

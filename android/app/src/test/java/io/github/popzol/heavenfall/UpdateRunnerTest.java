@@ -755,6 +755,28 @@ public class UpdateRunnerTest {
         assertNull(installedApkBytes);
     }
 
+    /** A test build's mod with MH4G, whose removal was skipped: changing the options makes the mod without it. */
+    @Test
+    public void applyingOptionsWithoutMh4gSetsMakesTheModWithoutIt() throws Exception {
+        editions = Support.editions();
+        writeInstalled("v0.4", false, true);
+        HomeModel.Input in = new HomeModel.Input();
+        Installed was = InstalledStore.read(paths.installedFile);
+        in.installed = was.applied(was.modVersion, was.setName, was.setSha256, false, true, was.codeSha256, was.modCodeSha256, "",
+                Regions.USA);
+        InstalledStore.write(paths.installedFile, in.installed);
+        in.mh4gOffered = false;
+        in.appVersion = "1.0.0";
+        in.latestMod = "v0.4";
+        StartChoice choice = StartChoice.forAction(HomeModel.Action.APPLY_OPTIONS, in);
+        publishModWithVariant("v0.4", "HUD70", false);
+        assertEquals(JobProgress.Phase.DONE,
+                run(new UpdateRequest(beta.id, paths, in.appVersion, choice, "HUD70", Regions.USA)).phase);
+        Installed now = InstalledStore.read(paths.installedFile);
+        assertEquals("HUD70", now.variant);
+        assertFalse(now.withMh4g);
+    }
+
     @Test
     public void anAppOnlyUpdateStaysAppOnlyAfterRestart() throws Exception {
         writeInstalled("v0.5.1", false, true);

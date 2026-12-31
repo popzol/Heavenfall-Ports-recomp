@@ -105,6 +105,11 @@ def ncch_file(path, program_id):
     data = bytearray(0x200)
     data[0x100:0x104] = b"NCCH"
     data[0x118:0x120] = program_id.to_bytes(8, "little")
+    data[0x18F] = 0x04  # the flag of a copy with no encryption: the program refuses the others
+    for title, name in ((0x0004000E00126300, "kUsaUpdateExefs"), (0x0004000E00126100, "kEurUpdateExefs")):
+        if program_id == title:  # the 1.1 update is known by its ExeFS hash
+            pick = (Path(__file__).resolve().parents[1] / "pc_folder_pick.h").read_text(encoding="utf-8")
+            data[0x1C0:0x1E0] = bytes.fromhex(re.search(name + r' = "([0-9a-f]{64})"', pick)[1])
     Path(path).write_bytes(bytes(data))
 
 

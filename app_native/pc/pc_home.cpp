@@ -1869,6 +1869,11 @@ int mount(const MountArgs& args, const Places& p, const std::string& base, const
         report.error(T(es, "MH XX was not found: ", "No se encontró MH XX: ") + args.xx);
         return 1;
     }
+    const bool offers_mh4g = !editions().list.empty() && editions().list[0].offers_mh4g();
+    if (args.has_mh4g && !offers_mh4g) {
+        report.error(T(es, "This version of Heavenfall does not use Monster Hunter 4G", "Esta versión de Heavenfall no usa Monster Hunter 4G"));
+        return 1;
+    }
     if (args.has_mh4g && !IsFile(args.mh4g)) {
         report.error(T(es, "Monster Hunter 4G was not found: ", "No se encontró Monster Hunter 4G: ") + args.mh4g);
         return 1;
@@ -1905,7 +1910,8 @@ int mount(const MountArgs& args, const Places& p, const std::string& base, const
         if (!hfopt::write(p.options_file(), options)) report.log("mount: heavenfall_options.json not written");
     }
     if (!set_xx_path(p, args.has_xx ? args.xx : "")) report.log("mount: xx_path.txt not written");
-    if (!set_mh4g_path_in(p.dir, args.has_mh4g ? args.mh4g : "")) report.log("mount: mh4g_path.txt not written");
+    // (a path kept from a version that used MH4G stays for the next one that does)
+    if (offers_mh4g && !set_mh4g_path_in(p.dir, args.has_mh4g ? args.mh4g : "")) report.log("mount: mh4g_path.txt not written");
     write_flags(p.save_root, options);
     return 0;
 }
