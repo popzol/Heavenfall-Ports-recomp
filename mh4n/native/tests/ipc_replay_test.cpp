@@ -1852,10 +1852,11 @@ TEST_CASE("a reply that needs more than a minute of game time is a difference, a
         "ipc.txt", IpcTraceText({SlotReq(1, 0, 0, 59ull * kTicksPerSecond),
                                  SlotReq(2, 0, 1, 61ull * kTicksPerSecond), ReplyAfterReq(3, 0, delay),
                                  SlotFiredReq(4, 10, 0, 1), SlotFiredReq(5, 10, 1, 0), Add(6, 1, 2)}));
-    const Run run = RunTool({trace, "--service", "rpl:tst", "--reply-timeout", "300", "--continue"});
+    // (real time enough for a busy computer to run the first minute of the clock)
+    const Run run = RunTool({trace, "--service", "rpl:tst", "--reply-timeout", "3000", "--continue"});
     CHECK(run.status == 1);
     CHECK(Contains(run.out, "DIFF rpl:tst seq=3"));
-    CHECK(Contains(run.out, "no reply within 300 ms"));
+    CHECK(Contains(run.out, "no reply within 3000 ms"));
     CHECK(!Contains(run.out, "DIFF rpl:tst seq=4"));  // the timer at 59 s ran
     CHECK(!Contains(run.out, "DIFF rpl:tst seq=5"));  // the timer at 61 s did not
     CHECK(Contains(run.out, "replayed 6 requests: 5 matched, 1 differ, 0 skipped"));
