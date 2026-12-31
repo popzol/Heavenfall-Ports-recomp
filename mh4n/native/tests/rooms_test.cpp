@@ -17,6 +17,9 @@
 #include <thread>
 #include <vector>
 
+#include <enet/enet.h>
+
+#include "../src/net/net_internal.h"
 #include "../src/net/packet.h"
 #include "mh4n/rooms.h"
 
@@ -313,6 +316,63 @@ TEST_CASE("room: the host's nickname from this machine is a moderator, and kicks
     REQUIRE(WaitFor([&] { return guest.GetState() == State::Idle; }));
     CHECK(guest.GetStatus().error == Error::HostKicked);
     REQUIRE(WaitFor([&] { return owner.GetStatus().members.size() == 1; }));
+}
+
+TEST_CASE("room: a kicked or banned member reads why, even when the message and the goodbye reach him together") {
+    REQUIRE(detail::EnsureEnet());
+    for (const bool ban : {false, true}) {
+        const u16 port = NextPort();
+        Server server;
+        HostRequest room = Room(port);
+        room.host_username = "Hall Owner";
+        REQUIRE(server.Open(room));
+        Client owner;
+        REQUIRE(owner.Join(Request(port, "Hall Owner", 1)));
+        REQUIRE(owner.WaitJoined(5000));
+
+        // a member whose device looks at the network only now and then
+        ENetHost* host = enet_host_create(nullptr, 1, 1, 0, 0);
+        REQUIRE(host != nullptr);
+        ENetAddress address{};
+        enet_address_set_host(&address, "127.0.0.1");
+        address.port = port;
+        ENetPeer* peer = enet_host_connect(host, &address, 1, 0);
+        ENetEvent event;
+        REQUIRE(enet_host_service(host, &event, 5000) > 0);
+        REQUIRE(event.type == ENET_EVENT_TYPE_CONNECT);
+        detail::Packet join;
+        join << static_cast<u8>(kIdJoinRequest) << std::string("Slow Guest") << ConsoleIdHash(2)
+             << kNoPreferredMac << kNetworkVersion << std::string() << std::string();
+        enet_peer_send(peer, 0, enet_packet_create(join.Data(), join.Size(), ENET_PACKET_FLAG_RELIABLE));
+        const auto next = [&](u8& type) {  // the next message's type; false when the link ended or nothing came
+            const int got = enet_host_service(host, &event, 2000);
+            if (got <= 0 || event.type != ENET_EVENT_TYPE_RECEIVE) {
+                return false;
+            }
+            type = event.packet->data[0];
+            enet_packet_destroy(event.packet);
+            return true;
+        };
+        u8 type = 0;
+        while (type != kIdJoinSuccess) {
+            REQUIRE(next(type));
+        }
+        while (enet_host_service(host, &event, 200) > 0) {  // its acknowledgements out, and nothing left to read
+            if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                enet_packet_destroy(event.packet);
+            }
+        }
+        REQUIRE((ban ? owner.Ban("Slow Guest") : owner.Kick("Slow Guest")));
+        REQUIRE(WaitFor([&] { return owner.GetStatus().members.size() == 1; }));
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        bool told = false;
+        while (next(type)) {
+            told = told || type == (ban ? kIdHostBanned : kIdHostKicked);
+        }
+        CHECK(told);
+        CHECK(event.type == ENET_EVENT_TYPE_DISCONNECT);  // and the room did end the link
+        enet_host_destroy(host);
+    }
 }
 
 TEST_CASE("room: closing the room drops its members with LostConnection") {
